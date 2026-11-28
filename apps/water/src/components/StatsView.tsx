@@ -29,30 +29,26 @@ export function StatsView({ snap, onPickDate }: { snap: WaterSnapshot; onPickDat
 
   return (
     <div className="stats">
-      <div className="summary">
-        <div className="card stat">
-          <div className="stat-num">
-            {rangeTotal.toLocaleString()}
-            <small> ml</small>
+      <section className="card">
+        <div className="stat-grid stat-grid-two">
+          <div className="stat-tile">
+            <div className="stat-label">總飲用量</div>
+            <div className="stat-value">{rangeTotal.toLocaleString()} <small>ml</small></div>
           </div>
-          <div className="muted small">總飲用量</div>
-        </div>
-        <div className="card stat">
-          <div className="stat-num">
-            {achievedDays}
-            <small> / {tracked.length} 天</small>
+          <div className="stat-tile">
+            <div className="stat-label">近 {range} 天達標</div>
+            <div className="stat-value">{achievedDays} <small>/ {tracked.length} 天</small></div>
           </div>
-          <div className="muted small">近 {range} 天達標</div>
-        </div>
-        <div className="card stat">
-          <div className="stat-num">
-            {avg.toLocaleString()}
-            <small> ml</small>
+          <div className="stat-tile">
+            <div className="stat-label">近 {range} 天平均</div>
+            <div className="stat-value">{avg.toLocaleString()} <small>ml</small></div>
           </div>
-          <div className="muted small">近 {range} 天平均</div>
+          <div className="stat-tile">
+            <div className="stat-label">達標率</div>
+            <div className="stat-value">{achievedRate}<small>%</small></div>
+          </div>
         </div>
-        <div className="card stat"><div className="stat-num">{achievedRate}<small>%</small></div><div className="muted small">達標率</div></div>
-      </div>
+      </section>
 
       <section className="card">
         <div className="chart-head">

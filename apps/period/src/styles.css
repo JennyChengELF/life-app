@@ -87,11 +87,6 @@
 .legend-line { width: 16px; height: 3px; border-radius: 3px; background: #8b6fc7; }
 .disclaimer { margin-top: 12px; }
 
-.stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.stat-tile { padding: 10px; border-radius: 12px; background: var(--bg); }
-.stat-label { color: var(--muted); font-size: .8rem; }
-.stat-value { font-size: 1.45rem; font-weight: 750; }
-.stat-value small { font-size: .75rem; font-weight: 400; color: var(--muted); }
 .prediction-date { font-size: 1.25rem; font-weight: 700; }
 .cycle-list li { border-bottom: 1px solid var(--line); padding: 7px 0; }
 .cycle-list li.history-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; }

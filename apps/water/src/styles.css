@@ -36,10 +36,6 @@
 .editor-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 
 /* ── 統計 ── */
-.summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-.stat { text-align: center; padding: 12px 6px; }
-.stat-num { font-size: 1.4rem; font-weight: 700; }
-.stat-num small { font-size: 0.75rem; font-weight: 400; color: var(--muted); }
 .chart-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .chart-head h2 { margin: 0; }
 .bars { display: flex; gap: 3px; height: 200px; align-items: stretch; }

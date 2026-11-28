@@ -116,6 +116,24 @@ body:has(.app-switcher-layer) .topbar { z-index: 30; }
 
 /* ── 共用 ── */
 .card { background: var(--card); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; border: 1px solid var(--line); box-shadow: var(--shadow); }
+
+/* （2026-11-28 使用者決定：各 APP 共用統計小卡的外觀與數字排版。欄寬依內容調整。） */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--stat-min-width, 120px)), 1fr));
+  gap: 8px;
+}
+.stat-grid-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stat-tile {
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+.stat-label { color: var(--muted); font-size: .8rem; }
+.stat-value { font-size: 1.45rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.stat-value small { display: inline-block; max-width: 100%; color: var(--muted); font-size: .75rem; font-weight: 400; }
 .muted { color: var(--muted); }
 .small { font-size: 0.85rem; }
 .center { text-align: center; padding: 48px 8px; }

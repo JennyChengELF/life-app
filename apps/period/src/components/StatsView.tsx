@@ -10,7 +10,7 @@ export function StatsView({ api, snap, openDate }: { api: PeriodApi; snap: Perio
   const years = [...new Set(ordered.map((cycle) => cycle.startDate.slice(0, 4)))];
   const currentYear = todayKey().slice(0, 4);
   return <>
-    <section className="card"><h2>週期統計</h2><div className="stat-grid"><Stat label="平均週期" value={stats.averageCycle} /><Stat label="平均經期" value={stats.averagePeriod} /><Stat label="最短週期" value={stats.shortestCycle} /><Stat label="最長週期" value={stats.longestCycle} /></div></section>
+    <section className="card"><h2>週期統計</h2><div className="stat-grid stat-grid-two"><Stat label="平均週期" value={stats.averageCycle} /><Stat label="平均經期" value={stats.averagePeriod} /><Stat label="最短週期" value={stats.shortestCycle} /><Stat label="最長週期" value={stats.longestCycle} /></div></section>
     <section className="card"><h2>下一次預測</h2>{prediction ? <><p className="prediction-date">{formatDate(prediction.nextStart)} ～ {formatDate(prediction.nextEnd)}</p><p className="muted small">週期：{prediction.cycleDays} 天（{prediction.cycleBasis === 'history' ? '最近實際紀錄' : '你的設定'}）・經期：{prediction.periodDays} 天（{prediction.periodBasis === 'history' ? '最近實際紀錄' : '你的設定'}）</p>{prediction.ovulationDate && <p className="muted small">估計排卵日 {formatDate(prediction.ovulationDate)}・估計易孕期 {formatDate(prediction.fertileFrom!)} ～ {formatDate(prediction.fertileTo!)}</p>}<p className="muted small disclaimer">僅依週期推算，不能確認實際排卵，也不適合作為避孕依據。</p></> : <p className="muted">請先到更多設定預設週期與經期天數，或補足實際紀錄。</p>}</section>
     <section className="card"><h2>歷史經期</h2>{years.length ? years.map((year) => {
       const rows = ordered.filter((cycle) => cycle.startDate.startsWith(year));
