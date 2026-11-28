@@ -12,7 +12,6 @@
   }
 }
 
-.app { max-width: 760px; }
 .home-link { text-decoration: none; padding: 2px 4px; }
 select {
   font: inherit; color: var(--text); border: 1px solid var(--line); background: var(--bg); border-radius: 10px;
@@ -298,9 +297,6 @@ button.bt-row:hover, .bt-row.open { background: var(--bg); }
 .badge.warn { background: var(--warn-soft); color: var(--warn); }
 .badge.info { background: var(--accent-soft); color: var(--accent-strong); }
 @media (prefers-color-scheme: dark) { .badge.person { background: #2c2648; color: #b6a6f2; } }
-
-/* 右下角「＋」記一筆 */
-@media (max-width: 759px) { .calendar-add-button { --calendar-add-offset: 86px; } }
 
 /* 更多 */
 .money-entry-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

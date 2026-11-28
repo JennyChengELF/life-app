@@ -52,7 +52,7 @@ export function CalendarView({ snap, date, setDate, onAdd, onEdit }: { snap: Wat
           </ul>
         )}
       </section>
-      <button type="button" className="fab" onClick={onAdd} aria-label={`新增 ${date} 喝水紀錄`}><Icon name="plus" size={28} /></button>
+      <button type="button" className="calendar-add-button" onClick={onAdd} aria-label={`新增 ${date} 喝水紀錄`}><Icon name="plus" size={28} /></button>
     </div>
   );
 }

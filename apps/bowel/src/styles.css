@@ -10,7 +10,6 @@
   }
 }
 
-.app { max-width: 720px; }
 .home-link { text-decoration: none; padding: 2px 4px; }
 .msg.bad { background: var(--danger-soft); color: var(--danger); font-weight: 600; }
 
@@ -93,7 +92,6 @@ h2.sub { margin-top: 16px; }
 .add-row .primary .icon { vertical-align: -4px; }
 
 /* 日曆唯讀紀錄與快速新增 */
-.fab { position: fixed; right: max(18px, calc((100vw - 720px) / 2 + 18px)); bottom: calc(82px + env(safe-area-inset-bottom)); width: 56px; height: 56px; border: 0; border-radius: 18px; color: #fff; background: var(--accent); box-shadow: 0 6px 18px rgb(20 55 95 / 25%); z-index: 6; padding: 0; display: grid; place-items: center; }
 .readonly-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .readonly-head h2 { margin: 0; }
 .bowel-readonly dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 12px 0; }

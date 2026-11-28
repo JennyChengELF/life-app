@@ -1,6 +1,5 @@
 @import '@life/ui/base.css';
 
-.app { max-width: 820px; }
 .home-link { text-decoration: none; padding: 2px 4px; }
 select, textarea {
   border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 10px;
@@ -221,20 +220,14 @@ input[type='color'] { width: 44px; height: 42px; padding: 3px; border: 1px solid
 .timezone-settings { max-width: 680px; }
 .timezone-settings > button { margin-bottom: 8px; text-align: left; }
 
-.fab {
-  position: fixed; right: max(20px, calc((100vw - 820px) / 2 + 20px)); bottom: calc(76px + env(safe-area-inset-bottom));
-  width: 56px; height: 56px; border-radius: 50%; padding: 0; color: #fff; background: var(--accent); border-color: var(--accent);
-  box-shadow: 0 6px 20px rgba(20, 70, 140, .3); z-index: 8;
-}
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(76px + env(safe-area-inset-bottom)); background: var(--text); color: var(--card); border-radius: 11px; padding: 10px 14px; z-index: 20; max-width: min(90vw, 520px); }
 .toast.error { background: var(--danger); color: #fff; }
 
 @media (min-width: 760px) {
-  .fab { bottom: 28px; }
   .toast { bottom: 28px; }
 }
 @media (max-width: 520px) {
-  .app { padding-inline: 10px; }
+  .calendar-app { --app-gutter: 10px; }
   .card { border-radius: 14px; padding: 13px; }
   .month-card { padding: 8px 5px 10px; }
   .month-grid { gap: 1px; }

@@ -1,6 +1,5 @@
 @import '@life/ui/base.css';
 
-.invest-app { max-width: 860px; --calendar-half-width: 430px; }
 .invest-add-menu > h2, .invest-day-list > h2 { margin: 16px 0 10px; }
 .invest-day-list { padding-bottom: 80px; }
 .invest-app .more-back { margin: 6px 0 10px; }

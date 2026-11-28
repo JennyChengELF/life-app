@@ -54,7 +54,14 @@ h1 { font-size: 1.2rem; margin: 0; }
 h2 { font-size: 1rem; margin: 0 0 0.75rem; }
 p { margin: 0.5rem 0; }
 
-.app { max-width: 1040px; margin: 0 auto; padding: 0 16px calc(80px + env(safe-area-inset-bottom)); }
+/* （2026-11-28 使用者決定：綜合頁以外的 APP 外層統一為 1040px，右下角「＋」跟著內容邊緣。） */
+.app {
+  --app-max-width: 1040px;
+  --app-gutter: 16px;
+  max-width: var(--app-max-width);
+  margin: 0 auto;
+  padding: 0 var(--app-gutter) calc(80px + env(safe-area-inset-bottom));
+}
 main { padding-top: 8px; }
 
 /* ── 上方列 ── */
@@ -286,7 +293,19 @@ button.link { border: 0; background: none; color: var(--accent); padding: 4px 6p
 .sticky-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: sticky; bottom: var(--form-actions-bottom, env(safe-area-inset-bottom)); background: var(--card); margin-top: 10px; padding: 10px 0 4px; z-index: 4; }
 .sticky-form-actions .primary { flex: 1; max-width: 320px; padding: 12px; font-size: 1.05rem; border-radius: 14px; }
 .sticky-form-actions .spacer { flex: 1; }
-.calendar-add-button { position: fixed; right: max(18px, calc(50% - var(--calendar-half-width, 380px) + 18px)); bottom: calc(var(--calendar-add-offset, 28px) + env(safe-area-inset-bottom)); width: 60px; height: 60px; border: 0; border-radius: 20px; background: var(--accent); color: #fff; box-shadow: 0 6px 18px rgba(31, 111, 209, .35); z-index: 9; padding: 0; }
+.app-corner-action, .calendar-add-button {
+  position: fixed;
+  right: calc(max(0px, 50% - var(--app-max-width) / 2) + var(--app-gutter));
+  bottom: calc(var(--app-corner-offset, 28px) + env(safe-area-inset-bottom));
+  z-index: 9;
+}
+@media (width < 760px) {
+  .app:has(> .tabs-bottom) { --app-corner-offset: 86px; }
+}
+.calendar-add-button {
+  width: 60px; height: 60px; border: 0; border-radius: 20px;
+  background: var(--accent); color: #fff; box-shadow: 0 6px 18px rgba(31, 111, 209, .35); padding: 0;
+}
 .app-row-list { list-style: none; padding: 0; margin: 0; }
 .app-row-list li + li { border-top: 1px solid var(--line); }
 .app-row { width: 100%; display: flex; justify-content: flex-start; align-items: center; gap: 10px; padding: 10px 4px; border: 0; border-radius: 0; background: transparent; text-align: left; white-space: normal; }

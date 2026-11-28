@@ -264,7 +264,7 @@ export function App() {
           {tab === 'timezones' && <><MoreBack onClick={() => setTab('more')} /><TimeZoneSettingsView api={api} snap={snap} /></>}
           {tab === 'data' && <><MoreBack onClick={() => setTab('more')} /><DataView api={api} /></>}
           {tab === 'issues' && <><MoreBack onClick={() => setTab('more')} /><IssuesView snap={snap} /></>}
-          {tab === 'calendar' && <button className="fab" onClick={() => goTab('add')} aria-label="新增行程"><Icon name="plus" size={28} /></button>}
+          {tab === 'calendar' && <button className="calendar-add-button" onClick={() => goTab('add')} aria-label="新增行程"><Icon name="plus" size={28} /></button>}
         </>
       )}
     </Shell>

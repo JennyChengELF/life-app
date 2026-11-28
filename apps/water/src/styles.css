@@ -94,7 +94,3 @@
 .more-row.warn > .icon:first-child, .more-row.warn b { color: var(--warn); }
 .more-back { margin-bottom: 8px; }
 .more-back .icon { vertical-align: -4px; }
-
-/* 日曆右下角快速新增 */
-.fab { position: fixed; right: max(18px, calc((100vw - 640px) / 2 + 18px)); bottom: calc(82px + env(safe-area-inset-bottom)); width: 56px; height: 56px; border: 0; border-radius: 18px; color: #fff; background: var(--accent); box-shadow: 0 6px 18px rgb(20 55 95 / 25%); z-index: 6; padding: 0; display: grid; place-items: center; }
-@media (min-width: 760px) { .fab { bottom: 28px; } }
