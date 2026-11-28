@@ -319,7 +319,6 @@ button.bt-row:hover, .bt-row.open { background: var(--bg); }
 .total-big { font-size: 2.3rem; font-weight: 700; line-height: 1.15; color: var(--out); }
 .total-big.in { color: var(--in); }
 .chip-add { border: 1px dashed var(--accent); color: var(--accent); background: none; border-radius: 999px; padding: 6px 14px; font-size: 0.9rem; margin-top: 6px; }
-@media (max-width: 759px) { .editor > .sticky-form-actions { --form-actions-bottom: calc(60px + env(safe-area-inset-bottom)); } }
 
 /* 需要補齊的資料：整批補齊（2026-11-19） */
 .batch h3 { font-size: 1rem; margin: 0 0 8px; }

@@ -157,7 +157,7 @@ export function LogEditor(props: { api: BowelApi; log: BowelLog; onClose: () => 
         </>
       )}
 
-      <div className="editor-actions">
+      <div className="sticky-form-actions">
         <button className="primary" onClick={close}>
           完成
         </button>

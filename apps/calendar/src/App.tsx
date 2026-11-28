@@ -685,7 +685,10 @@ function EventForm({ snap, event, initialDate, parentId, busy, hideStartDate = f
     <ReminderFields rules={form.reminders ?? []} allDay={form.timeType === 'allDay'} startDate={form.startDate} startTime={form.startTime} onChange={(rules) => set('reminders', rules)} />
     <label className="calendar-bujo-option"><input type="checkbox" checked={form.bujoEnabled ?? false}
       onChange={(e) => set('bujoEnabled', e.target.checked)} /> 同時加入子彈筆記待辦</label>
-    <div className="form-actions"><button type="button" onClick={onCancel}>取消</button><button className="primary" disabled={busy}>儲存</button></div>
+    <div className="sticky-form-actions">
+      <button type="submit" className="primary" disabled={busy}>儲存</button>
+      <button type="button" onClick={onCancel}>取消</button>
+    </div>
   </form>;
 }
 

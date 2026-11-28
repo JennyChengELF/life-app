@@ -297,8 +297,28 @@ button.link { border: 0; background: none; color: var(--accent); padding: 4px 6p
 .app-menu-row .more-label { display: grid; gap: 2px; overflow-wrap: anywhere; }
 .app-menu-row small { color: var(--muted); }
 .app-menu-row.warn > .icon:first-child, .app-menu-row.warn b { color: var(--warn); }
-.sticky-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: sticky; bottom: var(--form-actions-bottom, env(safe-area-inset-bottom)); background: var(--card); margin-top: 10px; padding: 10px 0 4px; z-index: 4; }
-.sticky-form-actions .primary { flex: 1; max-width: 320px; padding: 12px; font-size: 1.05rem; border-radius: 14px; }
+/* （2026-11-28 使用者決定：新增與編輯表單共用底部操作列，手機避開底部分頁。） */
+.sticky-form-actions {
+  position: sticky;
+  bottom: calc(var(--form-actions-offset, 0px) + env(safe-area-inset-bottom));
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 0 4px;
+  border-top: 1px solid var(--line);
+  background: var(--card);
+}
+.sticky-form-actions > button { min-height: 44px; white-space: normal; }
+.sticky-form-actions > .primary {
+  flex: 1 1 auto;
+  max-width: min(320px, 100%);
+  padding: 12px;
+  font-size: 1.05rem;
+  border-radius: 14px;
+}
 .sticky-form-actions .spacer { flex: 1; }
 .app-corner-action, .calendar-add-button {
   position: fixed;
@@ -307,7 +327,10 @@ button.link { border: 0; background: none; color: var(--accent); padding: 4px 6p
   z-index: 9;
 }
 @media (width < 760px) {
-  .app:has(> .tabs-bottom) { --app-corner-offset: 86px; }
+  .app:has(> .tabs-bottom) {
+    --app-corner-offset: 86px;
+    --form-actions-offset: 64px;
+  }
 }
 .calendar-add-button {
   width: 60px; height: 60px; border: 0; border-radius: 20px;

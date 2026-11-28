@@ -76,7 +76,7 @@ function OccForm({ api, snap, focusItem, initialTime, onDone }: { api: HealthApi
         備註
         <input value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
-      <div className="editor-actions"><button className="primary big" onClick={save} disabled={api.busy}>儲存</button>{onDone && <button type="button" onClick={onDone}>取消</button>}</div>
+      <div className="sticky-form-actions"><button className="primary" onClick={save} disabled={api.busy}>儲存</button>{onDone && <button type="button" onClick={onDone}>取消</button>}</div>
     </section>
   );
 }

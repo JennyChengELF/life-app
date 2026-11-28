@@ -65,7 +65,7 @@ function ItemEditor({ api, item, onClose }: { api: MedApi; item?: MedItem; onClo
       {switching && <p className="muted small">這個數量會成為庫存起點，切換前的服用紀錄會保留。</p>}
       {!item && input.mode === 'batch' && <p className="muted small">品項儲存後，點進品項就能新增第一批。</p>}
       <label className="field">備註<textarea rows={2} value={input.note} onChange={(e) => update({ note: e.target.value })} /></label>
-      <div className="med-actions med-footer"><button type="submit" className="primary">儲存</button><button type="button" onClick={onClose}>取消</button></div>
+      <div className="sticky-form-actions"><button type="submit" className="primary">儲存</button><button type="button" onClick={onClose}>取消</button></div>
     </fieldset>
   </form>;
 }

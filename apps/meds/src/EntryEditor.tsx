@@ -197,7 +197,7 @@ export function EntryEditor({ api, snap, date, log, combo, editingCombo, onDateC
       })}
       {!editingCombo && itemPicker}
       {problem && <p className="error-text" role="alert">{problem}</p>}
-      <div className="med-actions med-footer">
+      <div className="sticky-form-actions">
         <button className="primary" type="submit">儲存</button>
         <button type="button" onClick={onClose}>取消</button>
         {isEdit && <button type="button" className="danger med-push" onClick={() => void remove()}>刪除</button>}

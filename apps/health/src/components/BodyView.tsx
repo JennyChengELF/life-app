@@ -113,8 +113,8 @@ export function BodyView({ api, snap, editing, initialTime, nav }: { api: Health
           備註
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="例：吃完早餐後量" />
         </label>
-        <div className="editor-actions">
-          <button className="primary big" onClick={save} disabled={api.busy}>
+        <div className="sticky-form-actions">
+          <button className="primary" onClick={save} disabled={api.busy}>
             儲存
           </button>
           <button onClick={() => nav.closeBody()}>取消</button>

@@ -49,8 +49,6 @@
 .condition-more .field { margin: 0; }
 .time-row { display: flex; gap: 6px; margin-top: 5px; }
 .time-row input { min-width: 0; }
-.daily-save-bar { position: sticky; bottom: calc(74px + env(safe-area-inset-bottom)); z-index: 4; display: flex; align-items: center; justify-content: center; gap: 12px; margin: 16px 0; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: color-mix(in srgb, var(--card) 94%, transparent); box-shadow: 0 5px 18px rgb(20 55 95 / 14%); backdrop-filter: blur(8px); }
-.daily-save-bar .big { min-width: 190px; }
 .condition-list, .condition-admin, .cycle-list { list-style: none; padding: 0; margin: 0 0 12px; }
 .condition-list li, .condition-admin li { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .condition-list small { display: block; color: var(--muted); }
@@ -126,5 +124,4 @@
   .history-values { grid-template-columns: 1fr; }
   .row.split { flex-direction: column; }
   .condition-draft .row.split { flex-direction: row; }
-  .daily-save-bar { flex-wrap: wrap; }
 }

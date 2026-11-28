@@ -343,8 +343,8 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
         )}
         <p className="muted small">清單裡沒有的項目，先到「項目清單」新增。</p>
       </section>
-      <div className="editor-actions sticky-actions">
-        <button className="primary big" onClick={save} disabled={api.busy}>
+      <div className="sticky-form-actions">
+        <button className="primary" onClick={save} disabled={api.busy}>
           儲存
         </button>
         <button onClick={() => nav.closeLab(report ? { mode: 'detail', id: report.id } : undefined)}>取消</button>
@@ -560,7 +560,7 @@ function LabItemEditor({ api, snap, item, onDone }: { api: HealthApi; snap: Heal
         </>
       )}
       {item && <p className="muted small">改名稱的話，已記的結果也會一起改。</p>}
-      <div className="editor-actions">
+      <div className="sticky-form-actions">
         <button className="primary" onClick={save} disabled={api.busy || !v.name.trim()}>
           儲存
         </button>

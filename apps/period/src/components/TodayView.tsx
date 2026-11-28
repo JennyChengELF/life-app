@@ -104,7 +104,11 @@ function PeriodControlCard({ api, date, cycle, cycles, settings }: { api: Period
   if (editing && cycle) return <section className="card cycle-card"><h2>修改正式經期</h2>
     <div className="two-cols"><label className="field">開始日<input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label><label className="field">最後一天<input type="date" min={start} value={end} onChange={(e) => setEnd(e.target.value)} /></label></div>
     <label className="field">整次備註<input value={note} onChange={(e) => setNote(e.target.value)} /></label>
-    <div className="editor-actions"><button className="primary" disabled={!start || (!!end && end < start) || api.busy} onClick={() => void api.run(async (p) => { await p.updateCycle(cycle, { startDate: start, endDate: end || null, note }); return true; }).then((ok) => ok && setEditing(false))}>儲存</button><button onClick={() => setEditing(false)}>取消</button><button className="danger" onClick={() => { if (confirm('刪除這次正式經期？每日出血與身體狀況會保留。')) void api.run((p) => p.deleteCycle(cycle)); }}>刪除這次經期</button></div>
+    <div className="sticky-form-actions">
+      <button className="primary" disabled={!start || (!!end && end < start) || api.busy} onClick={() => void api.run(async (p) => { await p.updateCycle(cycle, { startDate: start, endDate: end || null, note }); return true; }).then((ok) => ok && setEditing(false))}>儲存</button>
+      <button onClick={() => setEditing(false)}>取消</button>
+      <button className="danger" onClick={() => { if (confirm('刪除這次正式經期？每日出血與身體狀況會保留。')) void api.run((p) => p.deleteCycle(cycle)); }}>刪除這次經期</button>
+    </div>
   </section>;
 
   const canStart = !cycle && date <= todayKey();
@@ -172,7 +176,7 @@ function DailyDetails({ api, conditions, date, day, onDirtyChange, onSaved }: { 
     onSaved();
   };
 
-  return <>
+  return <div>
     <section className="card"><h2>這天的出血</h2>
       <Choice label="經血量" options={PERIOD_FLOWS} value={flow} setValue={setFlow} />
       <div className="field"><span>血色（可複選）</span><div className="choice">{PERIOD_COLORS.map((x) => <button key={x} className={colors.includes(x) ? 'active' : ''} onClick={() => toggleColor(x)}>{x}</button>)}</div></div>
@@ -184,8 +188,12 @@ function DailyDetails({ api, conditions, date, day, onDirtyChange, onSaved }: { 
       {drafts.length === 0 ? <p className="muted small">點選上方症狀後會新增一列；程度、時間與備註都可留白。</p>
         : <div className="condition-drafts">{drafts.map((draft) => <ConditionDraftRow key={draft.key} date={date} draft={draft} update={(patch) => updateCondition(draft.key, patch)} remove={() => removeCondition(draft.key)} />)}</div>}
     </section>
-    <div className="daily-save-bar"><button onClick={cancel}>取消</button><button className="primary big" disabled={!dirty || api.busy} onClick={() => void save()}>{api.busy ? '儲存中…' : '儲存這天的紀錄'}</button>{dirty && <span className="muted small">尚未儲存</span>}</div>
-  </>;
+    <div className="sticky-form-actions">
+      <button className="primary" disabled={!dirty || api.busy} onClick={() => void save()}>{api.busy ? '儲存中…' : '儲存這天的紀錄'}</button>
+      <button onClick={cancel}>取消</button>
+      {dirty && <span className="muted small">尚未儲存</span>}
+    </div>
+  </div>;
 }
 
 function ConditionDraftRow({ date, draft, update, remove }: { date: string; draft: DraftCondition; update: (patch: Partial<DraftCondition>) => void; remove: () => void }) {

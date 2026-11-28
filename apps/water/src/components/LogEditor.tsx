@@ -81,7 +81,7 @@ export function LogEditor(props: {
         )}
       </div>
       {err && <p className="error-text small">{err}</p>}
-      <div className="editor-actions">
+      <div className="sticky-form-actions">
         <button className="primary" onClick={save}>
           儲存
         </button>

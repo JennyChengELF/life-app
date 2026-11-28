@@ -79,9 +79,9 @@ export function TaskEditor({ api, date, task, schedule, onDirty, onClose, onSave
         <TagPicker tags={api.snap?.tags ?? []} selected={tags} busy={api.busy}
           onChange={(ids) => { setTags(ids); onDirty(); }} onAdd={api.addTag} />
       </fieldset>
-      <div className="bujo-actions">
-        <button className="link" type="button" onClick={onClose} disabled={api.busy}>取消</button>
+      <div className="sticky-form-actions">
         <button className="primary" type="submit" disabled={api.busy}>儲存</button>
+        <button type="button" onClick={onClose} disabled={api.busy}>取消</button>
       </div>
     </form>
   </section>;

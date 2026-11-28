@@ -21,7 +21,6 @@
 .med-entry { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 10px 0; }
 .med-group { margin: 12px 0; }
 .med-group h3 { margin-bottom: 7px; }
-.med-footer { padding-top: 12px; border-top: 1px solid var(--line); }
 .med-stock-fields { padding: 8px 0 0; margin-top: 8px; border-top: 1px solid var(--line); }
 .med-check { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: .9rem; }
 .med-check input { width: 18px; height: 18px; }

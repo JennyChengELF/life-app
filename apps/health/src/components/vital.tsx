@@ -94,16 +94,16 @@ export function VitalFormShell(props: {
         備註
         <input value={props.note} onChange={(e) => props.setNote(e.target.value)} />
       </label>
-      <div className="editor-actions">
-        <button className="primary big" onClick={() => save(false)} disabled={api.busy}>
+      <div className="sticky-form-actions">
+        <button className="primary" onClick={() => save(false)} disabled={api.busy}>
           儲存
         </button>
+        <button onClick={props.onClose}>取消</button>
         {props.onSaveAgain && !props.editing && (
           <button onClick={() => save(true)} disabled={api.busy}>
             儲存，再量一次
           </button>
         )}
-        <button onClick={props.onClose}>取消</button>
         {props.editing && (
           <button
             className="danger"
