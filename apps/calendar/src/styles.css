@@ -207,11 +207,6 @@ input[type='color'] { width: 44px; height: 42px; padding: 3px; border: 1px solid
 .icon-small { padding: 5px 9px; }
 
 /* 更多 */
-.more-menu { display: grid; gap: 8px; max-width: 680px; }
-.more-menu > h2 { margin: 4px 2px; }
-.more-menu-item { width: 100%; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 14px; text-align: left; background: var(--card); }
-.more-menu-item > span { display: grid; gap: 2px; }
-.more-menu-item small { color: var(--muted); font-weight: 400; }
 .more-back { margin-bottom: 10px; }
 .issue-row { padding: 10px 0; border-top: 1px solid var(--line); }
 .issue-row p { margin: 3px 0 0; color: var(--muted); }

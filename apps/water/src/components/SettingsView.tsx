@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Icon } from '@life/ui/icon';
+import { MoreMenuRow } from '@life/ui/more-menu-row';
 import type { Cup, WaterSnapshot } from '@life/db';
 import { computeGoal, FACTOR_MAX, FACTOR_MIN, goalWeight, latestWeight, toDateKey, todayKey, toHHmm } from '@life/db';
 import type { WaterApi } from '../useWater';
@@ -17,14 +18,14 @@ export function SettingsView({ api, snap }: { api: WaterApi; snap: WaterSnapshot
   if (page === 'cups') return <SubPage title="常用杯子" onBack={() => setPage('menu')}><CupsCard api={api} snap={snap} /></SubPage>;
   if (page === 'data') return <SubPage title="資料與試算表" onBack={() => setPage('menu')}><DataCard api={api} /></SubPage>;
   return (
-    <div className="settings more-menu">
+    <nav className="app-menu-rows" aria-label="更多功能">
       <h2>更多</h2>
-      <button type="button" className="more-row" onClick={() => setPage('goal')}><Icon name="droplet" /><span><b>每日目標</b><small>體重、每公斤係數與額外加量</small></span><Icon name="right" /></button>
-      <button type="button" className="more-row" onClick={() => setPage('drinks')}><Icon name="book" /><span><b>飲品清單</b><small>新增、改名與預設飲品</small></span><Icon name="right" /></button>
-      <button type="button" className="more-row" onClick={() => setPage('cups')}><Icon name="cup" /><span><b>常用杯子</b><small>管理杯子名稱與容量</small></span><Icon name="right" /></button>
-      <button type="button" className="more-row" onClick={() => setPage('data')}><Icon name="clipboard" /><span><b>資料與試算表</b><small>開啟資料或中斷 Google 連線</small></span><Icon name="right" /></button>
-      {issueCount > 0 && <button type="button" className="more-row warn" onClick={() => setPage('issues')}><Icon name="alert" /><span><b>需要處理的資料</b><small>{issueCount} 筆資料需要補齊</small></span><Icon name="right" /></button>}
-    </div>
+      <MoreMenuRow icon="droplet" title="每日目標" detail="體重、每公斤係數與額外加量" onClick={() => setPage('goal')} />
+      <MoreMenuRow icon="book" title="飲品清單" detail="新增、改名與預設飲品" onClick={() => setPage('drinks')} />
+      <MoreMenuRow icon="cup" title="常用杯子" detail="管理杯子名稱與容量" onClick={() => setPage('cups')} />
+      {issueCount > 0 && <MoreMenuRow icon="alert" title="需要處理的資料" detail={`${issueCount} 筆資料需要補齊`} onClick={() => setPage('issues')} warn />}
+      <MoreMenuRow icon="clipboard" title="資料與試算表" detail="開啟資料或中斷 Google 連線" onClick={() => setPage('data')} />
+    </nav>
   );
 }
 

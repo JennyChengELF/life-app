@@ -110,11 +110,6 @@
 .history-year summary { display: flex; justify-content: space-between; align-items: center; cursor: pointer; color: var(--accent-strong); }
 .history-year summary span { color: var(--muted); font-size: .82rem; font-weight: 400; }
 .history-year .cycle-list { margin-top: 8px; }
-.more-menu { display: grid; gap: 8px; max-width: 640px; }
-.more-menu > h2 { margin: 4px 2px; }
-.more-menu-item { width: 100%; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 14px; text-align: left; background: var(--card); }
-.more-menu-item > span { display: grid; gap: 2px; }
-.more-menu-item small { color: var(--muted); font-weight: 400; }
 .more-back { margin-bottom: 10px; }
 .check.compact { font-size: .8rem; color: var(--muted); padding-left: 4px; }
 .issue-row { border-top: 1px solid var(--line); padding-top: 8px; }

@@ -281,15 +281,22 @@ button.link { border: 0; background: none; color: var(--accent); padding: 4px 6p
 .entry-card-grid button b { font-size: 1rem; }
 .entry-card-grid button small { color: var(--muted); line-height: 1.35; }
 @media (max-width: 420px) { .entry-card-grid { grid-template-columns: 1fr; } }
+/* （2026-11-28 使用者決定：各功能 APP 的「更多」採記帳的列式版面，資料與試算表放在最後。） */
 .app-menu-rows { padding: 4px 0; }
-.app-menu-rows button { width: 100%; border: 0; border-radius: 0; background: none; justify-content: flex-start; gap: 12px; padding: 14px 16px; font-size: 1rem; }
-.app-menu-rows button + button { border-top: 1px solid var(--line); }
-.app-menu-rows .grow { flex: 1; text-align: left; }
-.app-menu-rows .icon:last-child { color: var(--muted); }
 .app-menu-rows h2 { padding: 10px 16px 4px; margin: 0; font-size: .88rem; color: var(--muted); }
-.app-menu-rows .more-label { flex: 1; display: flex; align-items: center; gap: 12px; text-align: left; }
-.app-menu-rows .more-label span { display: flex; flex-direction: column; gap: 2px; }
-.app-menu-rows .more-label small { color: var(--muted); font-weight: 400; }
+.app-menu-row {
+  width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px; padding: 14px 16px; min-height: 48px; border: 0; border-radius: 0;
+  background: transparent; text-align: start; white-space: normal;
+}
+.app-menu-row + .app-menu-row { border-top: 1px solid var(--line); }
+.app-menu-row:hover { background: var(--accent-soft); }
+.app-menu-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.app-menu-row > .icon:first-child { color: var(--accent); }
+.app-menu-row > .icon:last-child { color: var(--muted); }
+.app-menu-row .more-label { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.app-menu-row small { color: var(--muted); }
+.app-menu-row.warn > .icon:first-child, .app-menu-row.warn b { color: var(--warn); }
 .sticky-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: sticky; bottom: var(--form-actions-bottom, env(safe-area-inset-bottom)); background: var(--card); margin-top: 10px; padding: 10px 0 4px; z-index: 4; }
 .sticky-form-actions .primary { flex: 1; max-width: 320px; padding: 12px; font-size: 1.05rem; border-radius: 14px; }
 .sticky-form-actions .spacer { flex: 1; }

@@ -6,7 +6,8 @@ import {
 } from '@life/db';
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
-import { Icon, type IconName } from '@life/ui/icon';
+import { Icon } from '@life/ui/icon';
+import { MoreMenuRow } from '@life/ui/more-menu-row';
 import { MonthCalendar } from '@life/ui/month-calendar';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import { CashBatch } from './CashBatch';
@@ -360,11 +361,11 @@ export function App() {
           snap={snap} day="" onOpen={open} />
       </>}
       {tab === 'more' && <>
-        {!morePage && <div className="app-menu-rows">
-          <MoreRow icon="trend" label="標的與保單" detail="股票、基金和保單持有紀錄" onClick={() => setMorePage('assets')} />
-          <MoreRow icon="bookOpen" label="舊資料匯入" detail="預覽並匯入試算表貼上區" onClick={() => setMorePage('import')} />
-          <MoreRow icon="clipboard" label="資料與試算表" detail="查看投資資料和估值來源" onClick={() => setMorePage('data')} />
-        </div>}
+        {!morePage && <nav className="app-menu-rows" aria-label="更多功能">
+          <MoreMenuRow icon="trend" title="標的與保單" detail="股票、基金和保單持有紀錄" onClick={() => setMorePage('assets')} />
+          <MoreMenuRow icon="bookOpen" title="舊資料匯入" detail="預覽並匯入試算表貼上區" onClick={() => setMorePage('import')} />
+          <MoreMenuRow icon="clipboard" title="資料與試算表" detail="查看投資資料和估值來源" onClick={() => setMorePage('data')} />
+        </nav>}
         {morePage && !assetId && !asset && <button type="button" className="link more-back" onClick={() => setMorePage(null)}>
           <Icon name="left" size={18} /> 返回更多
         </button>}
@@ -400,12 +401,6 @@ export function App() {
       })} />}
     </>}
   </div>;
-}
-
-function MoreRow({ icon, label, detail, onClick }: { icon: IconName; label: string; detail: string; onClick: () => void }) {
-  return <button type="button" onClick={onClick}><span className="more-label">
-    <Icon name={icon} /><span><b>{label}</b><small>{detail}</small></span>
-  </span><Icon name="right" /></button>;
 }
 
 function MoneySummary({ txn, money, group, assets, busy, onOpen, onAllocate }: {

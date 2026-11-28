@@ -85,12 +85,6 @@
 .cup-name { display: inline-flex; align-items: center; gap: 6px; }
 
 /* ── 更多 ── */
-.more-menu > h2, .more-subpage > h2 { margin: 4px 2px 12px; }
-.more-row { width: 100%; display: grid; grid-template-columns: 34px 1fr 24px; gap: 8px; align-items: center; text-align: left; background: var(--card); border-color: var(--line); padding: 13px 12px; margin-bottom: 8px; }
-.more-row > .icon:first-child { color: var(--accent); }
-.more-row > .icon:last-child { color: var(--muted); }
-.more-row span { display: flex; flex-direction: column; gap: 2px; }
-.more-row small { color: var(--muted); font-size: .78rem; }
-.more-row.warn > .icon:first-child, .more-row.warn b { color: var(--warn); }
+.more-subpage > h2 { margin: 4px 2px 12px; }
 .more-back { margin-bottom: 8px; }
 .more-back .icon { vertical-align: -4px; }

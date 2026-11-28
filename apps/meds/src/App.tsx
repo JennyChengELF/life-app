@@ -3,6 +3,7 @@ import { canPickMed, parseDateText, toDateKey, toHHmm, todayKey, type MedLog, ty
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { Icon, type IconName } from '@life/ui/icon';
+import { MoreMenuRow } from '@life/ui/more-menu-row';
 import { MonthCalendar } from '@life/ui/month-calendar';
 import { EntryEditor } from './EntryEditor';
 import { Inventory } from './Inventory';
@@ -16,10 +17,10 @@ const tabs: AppTabItem<Tab>[] = [
   { key: 'calendar', label: '日曆', icon: 'calendar' },
   { key: 'more', label: '更多', icon: 'more' },
 ];
-const moreOptions: { key: MoreSection; label: string; icon: IconName }[] = [
-  { key: 'inventory', label: '藥品與庫存', icon: 'pill' },
-  { key: 'combos', label: '常用組合', icon: 'settings' },
-  { key: 'data', label: '資料與試算表', icon: 'clipboard' },
+const moreOptions: { key: MoreSection; label: string; icon: IconName; detail: string }[] = [
+  { key: 'inventory', label: '藥品與庫存', icon: 'pill', detail: '管理品項、批次與庫存' },
+  { key: 'combos', label: '常用組合', icon: 'settings', detail: '管理常一起服用的品項' },
+  { key: 'data', label: '資料與試算表', icon: 'clipboard', detail: '開啟用藥試算表與查看資料問題' },
 ];
 const home = import.meta.env.DEV ? `http://${location.hostname}:5172/` : '../';
 
@@ -113,11 +114,9 @@ export function App() {
               ? { label: '有服用紀錄', marks: [{ kind: 'dot' }] } : null} />
             <LogList snap={snap} date={date} open={openLog} />
           </>}
-          {tab === 'more' && !more && <nav className="med-more" aria-label="更多功能">
-            {moreOptions.map(({ key, label, icon }) => (
-              <button key={key} type="button" onClick={() => setMore(key)}>
-                <Icon name={icon} /><span>{label}</span><Icon name="right" size={17} />
-              </button>
+          {tab === 'more' && !more && <nav className="app-menu-rows" aria-label="更多功能">
+            {moreOptions.map(({ key, label, icon, detail }) => (
+              <MoreMenuRow key={key} icon={icon} title={label} detail={detail} onClick={() => setMore(key)} />
             ))}
           </nav>}
           {tab === 'more' && more && !editor && <button className="link med-more-back" type="button" onClick={() => setMore(null)}>

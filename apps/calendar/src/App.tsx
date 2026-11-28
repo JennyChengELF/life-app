@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Icon } from '@life/ui/icon';
+import { MoreMenuRow } from '@life/ui/more-menu-row';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { MonthCalendar, type MonthCalendarMark } from '@life/ui/month-calendar';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
@@ -408,14 +409,21 @@ function MoreBack({ onClick }: { onClick: () => void }) {
 }
 
 function MoreView({ issues, open }: { issues: number; open: (tab: Exclude<Tab, MainTab>) => void }) {
-  const rows: { tab: Exclude<Tab, MainTab>; icon: 'clipboard' | 'settings' | 'book' | 'alert'; label: string; note: string }[] = [
+  const rows: { tab: Exclude<Tab, MainTab>; icon: 'clipboard' | 'settings'; label: string; note: string }[] = [
     { tab: 'agenda', icon: 'clipboard', label: '行程表', note: '近期、歷史與指定月份' },
     { tab: 'groups', icon: 'settings', label: '群組設定', note: '名稱、顏色、排序、隱藏與停用' },
     { tab: 'timezones', icon: 'settings', label: '時區設定', note: '主要時區、目前所在地與最近使用' },
-    { tab: 'data', icon: 'book', label: '資料與試算表', note: '行事曆資料與 Google 連線' },
   ];
-  if (issues) rows.push({ tab: 'issues', icon: 'alert', label: '需要處理的資料', note: `${issues} 列需要修正` });
-  return <div className="more-menu"><h2>行事曆功能</h2>{rows.map((row) => <button className="more-menu-item" key={row.tab} onClick={() => open(row.tab)}><Icon name={row.icon} /><span><strong>{row.label}</strong><small>{row.note}</small></span><Icon name="right" size={18} /></button>)}</div>;
+  return (
+    <nav className="app-menu-rows" aria-label="更多功能">
+      <h2>行事曆功能</h2>
+      {rows.map((row) => (
+        <MoreMenuRow key={row.tab} icon={row.icon} title={row.label} detail={row.note} onClick={() => open(row.tab)} />
+      ))}
+      {issues > 0 && <MoreMenuRow icon="alert" title="需要處理的資料" detail={`${issues} 列需要修正`} onClick={() => open('issues')} warn />}
+      <MoreMenuRow icon="clipboard" title="資料與試算表" detail="行事曆資料與 Google 連線" onClick={() => open('data')} />
+    </nav>
+  );
 }
 
 function TimeZoneNotice({ api, snap }: { api: CalendarApi; snap: CalendarSnapshot }) {

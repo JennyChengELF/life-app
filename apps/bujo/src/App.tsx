@@ -6,6 +6,7 @@ import {
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { Icon } from '@life/ui/icon';
+import { MoreMenuRow } from '@life/ui/more-menu-row';
 import { MonthCalendar } from '@life/ui/month-calendar';
 import { personLabel } from '@life/ui/people-fields';
 import { tagLabel } from '@life/ui/tag-picker';
@@ -13,6 +14,7 @@ import { TaskEditor, weekdays } from './TaskEditor';
 import { useBujo, type BujoApi } from './useBujo';
 
 type Tab = 'add' | 'calendar' | 'stats' | 'more';
+type MorePage = 'schedules' | 'data';
 type Editor = { kind: 'details' | 'task' | 'schedule'; id: string };
 const tabs: AppTabItem<Tab>[] = [
   { key: 'add', label: '新增', icon: 'plus' },
@@ -150,8 +152,8 @@ function EntryDetails({ entry, now, api, close, onEdit, onOutcome }: {
   </section>;
 }
 
-function More({ api, schedules, onEdit }: { api: BujoApi; schedules: BujoSchedule[]; onEdit: (id: string) => void }) {
-  return <>
+function ScheduleList({ api, schedules, onEdit }: { api: BujoApi; schedules: BujoSchedule[]; onEdit: (id: string) => void }) {
+  return (
     <section className="card">
       <h2>重複待辦</h2>
       {!schedules.length && <p className="muted">還沒有設定重複待辦。</p>}
@@ -170,12 +172,19 @@ function More({ api, schedules, onEdit }: { api: BujoApi; schedules: BujoSchedul
         </div>}
       </li>)}</ul>
     </section>
-    {(api.fileUrl || !!api.snap?.issues.length) && <section className="card">
+  );
+}
+
+function MoreData({ api }: { api: BujoApi }) {
+  const issues = api.snap?.issues ?? [];
+  return (
+    <section className="card">
       <h2>資料與試算表</h2>
       {api.fileUrl && <a href={api.fileUrl} target="_blank" rel="noreferrer">開啟「生活APP-子彈筆記」試算表</a>}
-      {!!api.snap?.issues.length && <ul>{api.snap.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
-    </section>}
-  </>;
+      {api.local && <p className="muted">本機測試資料存在這個瀏覽器。</p>}
+      {issues.length > 0 && <ul>{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
+    </section>
+  );
 }
 
 export function App() {
@@ -183,6 +192,7 @@ export function App() {
   const now = useClock();
   const today = toDateKey(now);
   const [tab, setTab] = useState<Tab>('calendar');
+  const [morePage, setMorePage] = useState<MorePage | null>(null);
   const [date, setDate] = useState(() => parseDateText(new URLSearchParams(location.search).get('date') ?? '') ?? today);
   const [month, setMonth] = useState(today.slice(0, 7));
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -204,6 +214,7 @@ export function App() {
   const changeTab = (next: Tab) => {
     if (next === tab || api.busy || (dirty && !confirm('目前有尚未儲存的內容，確定要離開嗎？'))) return;
     close();
+    setMorePage(null);
     setTab(next);
     window.scrollTo(0, 0);
   };
@@ -272,9 +283,17 @@ export function App() {
             onDirty={() => setDirty(true)} onClose={() => {
               if (!dirty || confirm('確定要放棄修改嗎？')) close();
             }} onSaved={close} />
-          : <More api={api} schedules={schedules} onEdit={(id) => {
-            setEditor({ kind: 'schedule', id }); window.scrollTo(0, 0);
-          }} />)}
+          : morePage ? <>
+            <button className="link" type="button" onClick={() => { setMorePage(null); window.scrollTo(0, 0); }}>
+              <Icon name="left" size={18} /> 返回更多
+            </button>
+            {morePage === 'schedules' ? <ScheduleList api={api} schedules={schedules} onEdit={(id) => {
+              setEditor({ kind: 'schedule', id }); window.scrollTo(0, 0);
+            }} /> : <MoreData api={api} />}
+          </> : <nav className="app-menu-rows" aria-label="更多功能">
+            <MoreMenuRow icon="calendar" title="重複待辦" detail="查看、修改與停用排程" onClick={() => setMorePage('schedules')} />
+            <MoreMenuRow icon="clipboard" title="資料與試算表" detail="開啟子彈筆記試算表與查看資料問題" onClick={() => setMorePage('data')} />
+          </nav>)}
       </>}
     </main>
     <AppTabs items={tabs} current={tab} placement="bottom" onChange={changeTab} />
