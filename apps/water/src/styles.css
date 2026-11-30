@@ -64,7 +64,7 @@
 .drink-tag { display: inline-flex; align-items: center; font-size: 0.9rem; gap: 4px; }
 .drink-tag .dot { margin-right: 0; }
 .log-row .drink-tag { min-width: 64px; color: var(--muted); }
-.editor select { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 9px 11px; flex: 0 1 120px; }
+.editor-fields > select { width: auto; flex: 0 1 120px; }
 .bar { display: flex; flex-direction: column-reverse; overflow: hidden; opacity: 1; background: none; }
 .bar > div { min-height: 0; }
 .bar-label.done { color: var(--ok); font-weight: 700; visibility: visible !important; }

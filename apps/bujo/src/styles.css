@@ -10,8 +10,7 @@
 .bujo-choice label { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
 .bujo-choice label:has(input:checked) { color: var(--accent-strong); border-color: var(--accent); background: var(--accent-soft); }
 .bujo-choice input { margin: 0; }
-.bujo-editor .field > :is(input, select, textarea) { display: block; width: 100%; min-width: 0; margin-top: 5px; color: var(--text); }
-.bujo-editor .field > textarea { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--bg); font: inherit; resize: vertical; }
+.bujo-editor .field > input { display: block; width: 100%; min-width: 0; margin-top: 5px; }
 .bujo-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .bujo-actions .danger { color: var(--bad); }
 .bujo-section h3 { margin: 16px 0 0; }

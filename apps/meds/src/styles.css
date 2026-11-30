@@ -9,12 +9,7 @@
 .med-row button .icon, .med-actions button .icon { vertical-align: -3px; }
 .med-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .meds-app .field { min-width: 0; }
-.meds-app .field > input, .meds-app select, .meds-app textarea { width: 100%; max-width: 100%; min-width: 0; }
-.meds-app select, .meds-app textarea {
-  display: block; margin-top: 4px; border: 1px solid var(--line); border-radius: 10px;
-  background: var(--card); color: var(--text); padding: 9px 10px; font: inherit;
-}
-.meds-app textarea { resize: vertical; }
+.meds-app .field > input { width: 100%; max-width: 100%; min-width: 0; }
 .med-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .med-push { margin-left: auto; }
 .med-form-body { border: 0; padding: 0; margin: 0; min-width: 0; }

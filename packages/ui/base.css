@@ -145,10 +145,15 @@ body:has(.app-switcher-layer) .topbar { z-index: 30; }
 .row input { flex: 1; min-width: 0; }
 .row input.narrow { flex: 0 0 90px; }
 
-input[type='number'], input[type='text'], input:not([type]), input[type='datetime-local'], input[type='date'], input[type='time'] {
+/* （2026-11-30 使用者決定：各功能 APP 的下拉選單和多行備註欄沿用共用輸入欄樣式。） */
+input[type='number'], input[type='text'], input:not([type]), input[type='datetime-local'], input[type='date'], input[type='time'],
+:where(.app:not(.hub)) :is(select, textarea) {
   border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 9px 11px; width: 100%; min-width: 0;
 }
-input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+input:focus, :where(.app:not(.hub)) :is(select, textarea):focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+:where(.app:not(.hub)) :is(select, textarea) { font: inherit; color: var(--text); max-width: 100%; }
+:where(.app:not(.hub)) select { text-overflow: ellipsis; }
+:where(.app:not(.hub)) textarea { resize: vertical; }
 
 button, .btn {
   border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 9px 14px; cursor: pointer;
@@ -176,6 +181,7 @@ button.link { border: 0; background: none; color: var(--accent); padding: 4px 6p
 .settings { max-width: 640px; }
 .field { display: block; margin-bottom: 10px; font-size: 0.9rem; color: var(--muted); }
 .field input { margin-top: 4px; color: var(--text); }
+:where(.app:not(.hub)) .field > :is(select, textarea) { display: block; margin-top: 4px; }
 .people-fields { border-top: 1px solid var(--line); padding: 8px 0; }
 .selected-people { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; padding: 0; list-style: none; }
 .selected-people li { display: flex; align-items: center; border-radius: 10px; padding: 2px 5px 2px 9px; background: var(--accent-soft); font-size: .88rem; overflow-wrap: anywhere; }

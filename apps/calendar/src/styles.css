@@ -1,12 +1,6 @@
 @import '@life/ui/base.css';
 
 .home-link { text-decoration: none; padding: 2px 4px; }
-select, textarea {
-  border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 10px;
-  padding: 9px 11px; width: 100%; min-width: 0; font: inherit;
-}
-textarea { resize: vertical; }
-select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 
 .view-head, .section-head, .form-head, .detail-head {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px;
@@ -110,7 +104,7 @@ select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset:
 .form-head { justify-content: flex-start; }
 .form-head h2 { margin: 0; }
 .field { display: block; color: var(--muted); font-size: .88rem; margin-bottom: 11px; }
-.field input, .field select, .field textarea { display: block; margin-top: 4px; color: var(--text); }
+.field input { display: block; }
 .field-help { display: block; margin-top: 5px; }
 .parent-fixed { display: flex; flex-direction: column; margin-top: 4px; padding: 10px 12px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
 .parent-fixed small { color: var(--muted); }
