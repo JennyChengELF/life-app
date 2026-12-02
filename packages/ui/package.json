@@ -7,6 +7,7 @@
     "./base.css": "./base.css",
     "./timeline": "./src/Timeline.tsx",
     "./month-calendar": "./src/MonthCalendar.tsx",
+    "./date-switcher": "./src/DateSwitcher.tsx",
     "./app-switcher": "./src/AppSwitcher.tsx",
     "./app-tabs": "./src/AppTabs.tsx",
     "./more-menu-row": "./src/MoreMenuRow.tsx",

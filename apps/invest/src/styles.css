@@ -35,8 +35,6 @@
 .invest-trade-group + .invest-trade-group { margin-top: 16px; }
 .invest-trade-group h3, .invest-trade-group h4, .invest-day-list h3 { margin: 0 0 6px; font-size: .95rem; }
 .invest-trade-group h4 { color: var(--muted); font-size: .85rem; }
-.invest-month { display: flex; justify-content: center; align-items: center; gap: 8px; margin-bottom: 12px; }
-.invest-month h2 { margin: 0; }
 .invest-allocation { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14px 28px; }
 .invest-allocation > div:last-child { flex: 1 1 240px; max-width: 420px; }
 .invest-allocation-pie { width: min(160px, 60vw); aspect-ratio: 1; border-radius: 50%; }

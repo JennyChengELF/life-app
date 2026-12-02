@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { DateSwitcher } from '@life/ui/date-switcher';
 import type { MoneySnapshot } from '@life/db';
 import { categoryBreakdown, fmtMoney, monthlyTotals, monthStats, txnReportCurrency, txnMyNet } from '@life/db';
 import { MonthNav } from './common';
@@ -40,15 +41,13 @@ function Breakdown({ byPath, currency, parent = null, depth = 0 }: { byPath: Map
 
 function YearNav({ year, setYear }: { year: string; setYear: (y: string) => void }) {
   return (
-    <div className="month-nav">
-      <button className="link" onClick={() => setYear(String(Number(year) - 1))} aria-label="前一年">
-        ◀
-      </button>
-      <span className="date-label">{year} 年</span>
-      <button className="link" onClick={() => setYear(String(Number(year) + 1))} aria-label="後一年">
-        ▶
-      </button>
-    </div>
+    <DateSwitcher
+      title={`${year} 年`}
+      previousLabel="前一年"
+      nextLabel="後一年"
+      onPrevious={() => setYear(String(Number(year) - 1))}
+      onNext={() => setYear(String(Number(year) + 1))}
+    />
   );
 }
 

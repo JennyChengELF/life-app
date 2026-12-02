@@ -5,6 +5,7 @@ import {
 } from '@life/db';
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
+import { DateSwitcher } from '@life/ui/date-switcher';
 import { Icon } from '@life/ui/icon';
 import { MoreMenuRow } from '@life/ui/more-menu-row';
 import { MonthCalendar } from '@life/ui/month-calendar';
@@ -262,16 +263,15 @@ export function App() {
               onDetails={(id) => { setEditor({ kind: 'details', id }); window.scrollTo(0, 0); }} />
           </>)}
         {tab === 'stats' && <section className="card">
-          <div className="date-calendar-nav bujo-month-nav">
-            <button className="icon-btn" type="button" aria-label="上個月" onClick={() => setMonth(shiftMonth(month, -1))}>
-              <Icon name="left" />
-            </button>
-            <button className="date-calendar-title" type="button" onClick={() => setMonth(today.slice(0, 7))}>
-              {month.slice(0, 4)} 年 {month.slice(5)} 月<small>回到本月</small>
-            </button>
-            <button className="icon-btn" type="button" aria-label="下個月" disabled={month >= today.slice(0, 7)}
-              onClick={() => setMonth(shiftMonth(month, 1))}><Icon name="right" /></button>
-          </div>
+          <DateSwitcher
+            title={`${month.slice(0, 4)} 年 ${month.slice(5)} 月`}
+            previousLabel="上個月"
+            nextLabel="下個月"
+            onPrevious={() => setMonth(shiftMonth(month, -1))}
+            onNext={() => setMonth(shiftMonth(month, 1))}
+            nextDisabled={month >= today.slice(0, 7)}
+            reset={{ label: '回到本月', onClick: () => setMonth(today.slice(0, 7)) }}
+          />
           <h2>重複待辦統計</h2>
           {counts.length ? <table className="bujo-stats">
             <thead><tr><th scope="col">待辦</th><th scope="col">完成次數</th><th scope="col">漏做次數</th></tr></thead>

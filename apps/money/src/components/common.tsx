@@ -1,5 +1,6 @@
 import type { Account, MoneySnapshot, Person } from '@life/db';
 import { accountLabel } from '@life/db';
+import { DateSwitcher } from '@life/ui/date-switcher';
 
 export function addMonths(month: string, n: number): string {
   const [y, m] = month.split('-').map(Number);
@@ -14,15 +15,13 @@ export function monthLabel(month: string) {
 
 export function MonthNav({ month, setMonth }: { month: string; setMonth: (m: string) => void }) {
   return (
-    <div className="month-nav">
-      <button className="link" onClick={() => setMonth(addMonths(month, -1))} aria-label="上個月">
-        ◀
-      </button>
-      <span className="date-label">{monthLabel(month)}</span>
-      <button className="link" onClick={() => setMonth(addMonths(month, 1))} aria-label="下個月">
-        ▶
-      </button>
-    </div>
+    <DateSwitcher
+      title={monthLabel(month)}
+      previousLabel="上個月"
+      nextLabel="下個月"
+      onPrevious={() => setMonth(addMonths(month, -1))}
+      onNext={() => setMonth(addMonths(month, 1))}
+    />
   );
 }
 

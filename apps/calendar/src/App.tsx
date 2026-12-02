@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Icon } from '@life/ui/icon';
+import { DateSwitcher } from '@life/ui/date-switcher';
 import { MoreMenuRow } from '@life/ui/more-menu-row';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { MonthCalendar, type MonthCalendarMark } from '@life/ui/month-calendar';
@@ -312,10 +313,14 @@ function CalendarDateView(props: DateViewProps & { view: CalendarView; setView: 
       ))}
     </div>
     {view === 'month' ? <MonthView {...props} /> : <>
-      <div className="card calendar-period-nav">
-        <button type="button" className="icon-btn" aria-label={`上一${unit}`} onClick={() => setDate(addDateDays(selected, -span))}><Icon name="left" /></button>
-        <h2>{heading}</h2>
-        <button type="button" className="icon-btn" aria-label={`下一${unit}`} onClick={() => setDate(addDateDays(selected, span))}><Icon name="right" /></button>
+      <div className="card">
+        <DateSwitcher
+          title={<h2>{heading}</h2>}
+          previousLabel={`上一${unit}`}
+          nextLabel={`下一${unit}`}
+          onPrevious={() => setDate(addDateDays(selected, -span))}
+          onNext={() => setDate(addDateDays(selected, span))}
+        />
         <button type="button" className="link calendar-period-today" onClick={() => setDate(todayKey())}>回到今天</button>
       </div>
       {view === 'week' ? (

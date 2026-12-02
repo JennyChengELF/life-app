@@ -49,8 +49,6 @@
 .editor-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
 
 /* 統計 */
-.month-nav { display: flex; align-items: center; justify-content: center; gap: 4px; margin-bottom: 8px; }
-.date-label { font-weight: 600; min-width: 120px; text-align: center; }
 .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .cal-head { text-align: center; font-size: 0.78rem; color: var(--muted); padding-bottom: 2px; }
 .cal-day { flex-direction: column; gap: 2px; padding: 4px 0 6px; border-radius: 10px; border-color: transparent; background: none; min-height: 52px; }

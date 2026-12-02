@@ -52,7 +52,6 @@
 .condition-admin .check { margin: 0; }
 .grow { flex: 1; }
 
-.month-nav { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 8px; }
 .period-calendar { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .period-cal-day { position: relative; min-height: 62px; padding: 5px 2px; border-color: transparent; background: transparent; flex-direction: column; gap: 1px; }
 .period-cal-day.other { opacity: .35; }

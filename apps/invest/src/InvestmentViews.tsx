@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import { fmtMoney, INVEST_KINDS, investDate, type InvestAsset, type InvestEvent, type InvestPosition, type InvestSnapshot } from '@life/db';
 import { Icon, type IconName } from '@life/ui/icon';
+import { DateSwitcher } from '@life/ui/date-switcher';
 import { dividendHint, format } from './Editor';
 
 export const assetKinds = [
@@ -162,11 +163,13 @@ export function AssetDetail({ asset, position, day, snap, shortages, onOpen, onB
       <button type="button" onClick={onEdit}><Icon name="pencil" /> 修改標的</button>
     </section>
     <section className="card">
-      <div className="invest-month">
-        <button type="button" className="icon-btn" onClick={() => changeMonth(-1)} aria-label="上個月"><Icon name="left" /></button>
-        <h2>{Number(month.slice(0, 4))} 年 {Number(month.slice(5))} 月</h2>
-        <button type="button" className="icon-btn" onClick={() => changeMonth(1)} aria-label="下個月"><Icon name="right" /></button>
-      </div>
+      <DateSwitcher
+        title={<h2>{Number(month.slice(0, 4))} 年 {Number(month.slice(5))} 月</h2>}
+        previousLabel="上個月"
+        nextLabel="下個月"
+        onPrevious={() => changeMonth(-1)}
+        onNext={() => changeMonth(1)}
+      />
       {grouped.length ? grouped.map((date) => <section className="invest-trade-group" key={date}>
         <h3>{date}</h3><TradeRows rows={dates.filter((row) => row.date === date)} snap={snap} shortages={shortages} onOpen={onOpen} />
       </section>) : <p className="hint">這個月沒有交易紀錄</p>}

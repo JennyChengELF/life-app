@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { addDays, startOfDay, todayKey } from '@life/db';
-import { Icon } from './Icon';
+import { DateSwitcher } from './DateSwitcher';
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 
@@ -68,18 +68,15 @@ export function MonthCalendar({
 
   return (
     <section className="card date-calendar-card">
-      <div className="date-calendar-nav">
-        <button className="icon-btn" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="上個月">
-          <Icon name="left" />
-        </button>
-        <button className="date-calendar-title" onClick={goToday}>
-          {month.replace('-', ' 年 ')} 月
-          <small>回到今天</small>
-        </button>
-        <button className="icon-btn" onClick={() => setMonth(nextMonth)} disabled={nextDisabled} aria-label="下個月">
-          <Icon name="right" />
-        </button>
-      </div>
+      <DateSwitcher
+        title={`${month.replace('-', ' 年 ')} 月`}
+        previousLabel="上個月"
+        nextLabel="下個月"
+        onPrevious={() => setMonth(shiftMonth(month, -1))}
+        onNext={() => setMonth(nextMonth)}
+        nextDisabled={nextDisabled}
+        reset={{ label: '回到今天', onClick: goToday }}
+      />
       <div className="date-calendar-grid">
         {WEEK.map((weekday) => <div className="date-calendar-weekday" key={weekday}>{weekday}</div>)}
         {dates.map((date) => {

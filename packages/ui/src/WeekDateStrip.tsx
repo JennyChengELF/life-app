@@ -1,5 +1,5 @@
 import { addDays, startOfDay, todayKey } from '@life/db';
-import { Icon } from './Icon';
+import { DateSwitcher } from './DateSwitcher';
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 
@@ -25,15 +25,14 @@ export function WeekDateStrip({
 
   return (
     <section className="week-strip-card" aria-label="選擇記錄日期">
-      <div className="week-strip-head">
-        <button type="button" className="icon-btn" onClick={() => setDate(addDays(selected, -7))} aria-label="上一週">
-          <Icon name="left" />
-        </button>
-        <strong>{start.slice(0, 7).replace('-', ' 年 ')} 月</strong>
-        <button type="button" className="icon-btn" onClick={() => setDate(addDays(selected, 7))} disabled={nextDisabled} aria-label="下一週">
-          <Icon name="right" />
-        </button>
-      </div>
+      <DateSwitcher
+        title={`${start.slice(0, 7).replace('-', ' 年 ')} 月`}
+        previousLabel="上一週"
+        nextLabel="下一週"
+        onPrevious={() => setDate(addDays(selected, -7))}
+        onNext={() => setDate(addDays(selected, 7))}
+        nextDisabled={nextDisabled}
+      />
       <div className="week-strip-days">
         {dates.map((date, index) => {
           const disabled = !!maxDate && date > maxDate;
