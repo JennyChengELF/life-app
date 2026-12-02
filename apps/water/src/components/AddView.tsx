@@ -5,7 +5,7 @@ import { WeekDateStrip } from '@life/ui/week-date-strip';
 import type { WaterLog, WaterSnapshot } from '@life/db';
 import { drinkOf, startOfDay, todayKey, toHHmm } from '@life/db';
 import type { WaterApi } from '../useWater';
-import { drinkColor } from '../drinkColors';
+import { drinkChoiceColors } from '../drinkColors';
 import { LogEditor } from './LogEditor';
 
 const QUICK = [150, 250, 500];
@@ -131,7 +131,7 @@ export function AddView({
                   role="radio"
                   aria-checked={drink === item.name}
                   className={drink === item.name ? 'active' : ''}
-                  style={drink === item.name ? { background: drinkColor(item.name, snap.drinks), borderColor: 'transparent' } : undefined}
+                  style={drink === item.name ? drinkChoiceColors(item.name, snap.drinks) : undefined}
                   onClick={() => setPicked(item.name)}
                 >{item.name}</button>
               ))}

@@ -54,9 +54,7 @@
 
 /* ── 飲品 ── */
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: middle; font-style: normal; }
-.drink-pick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.drink-pick button { border-radius: 999px; padding: 5px 14px; font-size: 0.95rem; }
-.drink-pick button.active { color: #fff; font-weight: 600; }
+.drink-pick { margin-bottom: 10px; }
 .by-drink { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; font-size: 0.9rem; color: var(--muted); margin: -4px 0 10px; }
 .note-input { width: 100%; margin-bottom: 10px; }
 .editor-fields .note-input { flex: 1 1 100%; margin-bottom: 0; }

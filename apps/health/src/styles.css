@@ -21,9 +21,7 @@ button.full { width: 100%; margin-bottom: 12px; }
 /* ── 總覽 ── */
 .stat-diff { font-size: 0.78rem; color: var(--muted); }
 
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.chips button, .chip { border-radius: 999px; padding: 4px 12px; font-size: 0.88rem; }
-.chips button.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.chips { margin-bottom: 10px; }
 
 /* ── 趨勢圖 ── */
 .chart-plot { position: relative; }
@@ -123,9 +121,6 @@ button.full { width: 100%; margin-bottom: 12px; }
 .quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
 .quick button { flex-direction: column; padding: 10px 4px; font-size: 0.85rem; gap: 2px; }
 .quick button .q-icon { color: var(--accent); }
-.choice { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-.choice button { border-radius: 999px; padding: 5px 12px; font-size: 0.9rem; }
-.choice button.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 
 /* ── 新增／統計入口 ── */
 .health-add, .overview { padding-bottom: 72px; }

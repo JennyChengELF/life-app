@@ -111,10 +111,7 @@ details > summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; mar
 .cat-frequent-title small { margin-left: 4px; color: var(--muted); font-size: 0.72rem; font-weight: 400; }
 .cat-frequent-options { display: flex; flex-wrap: wrap; gap: 5px; }
 .cat-frequent-option { border-radius: 999px; padding: 4px 9px; font-size: 0.78rem; line-height: 1.35; color: var(--accent-strong); background: var(--card); text-align: left; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .chips-label { font-size: 0.78rem; color: var(--muted); min-width: 2em; }
-.chip { border-radius: 999px; padding: 5px 12px; font-size: 0.9rem; color: var(--text); }
-.chip.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 .chip.add { color: var(--accent); border-style: dashed; padding: 5px 10px; }
 
 /* 分類管理 */

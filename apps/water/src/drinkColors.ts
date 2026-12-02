@@ -9,6 +9,17 @@ export function drinkColor(name: string, drinks: Drink[]): string {
   return i < 0 ? UNKNOWN : PALETTE[i % PALETTE.length];
 }
 
+export function drinkChoiceColors(name: string, drinks: Drink[]) {
+  const background = drinkColor(name, drinks);
+  const [red, green, blue] = [1, 3, 5].map((offset) => {
+    const channel = parseInt(background.slice(offset, offset + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  // 依飲品底色選黑或白，讓文字維持對比。
+  return { background, color: luminance > 0.179 ? '#000' : '#fff', borderColor: 'transparent' };
+}
+
 /** 依飲品加總，順序照清單，清單外的放最後 */
 export function totalsByDrink(items: { drink: string; ml: number }[], drinks: Drink[]) {
   const m = new Map<string, number>();
