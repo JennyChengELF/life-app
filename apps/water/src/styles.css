@@ -36,8 +36,6 @@
 .editor-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 
 /* ── 統計 ── */
-.chart-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
-.chart-head h2 { margin: 0; }
 .bars { display: flex; gap: 3px; height: 200px; align-items: stretch; }
 .bars.n90 { gap: 1px; }
 .bar-col { flex: 1; min-width: 0; display: flex; flex-direction: column; border: 0; background: none; padding: 0; border-radius: 0; gap: 2px; }

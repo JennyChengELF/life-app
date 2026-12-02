@@ -88,8 +88,6 @@ button.full { width: 100%; margin-bottom: 12px; }
 .field .hint, .field .req { color: inherit; }
 .field .hint { color: var(--accent); }
 .field .req { color: var(--danger); }
-.chart-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
-.chart-head h2 { margin: 0; }
 .field .hint.off { color: var(--warn); }
 
 /* 多條線、參考線 */

@@ -215,6 +215,27 @@ button.link { border: 0; background: none; color: var(--accent); padding: 4px 6p
 .seg button { border: 0; border-radius: 0; padding: 4px 10px; font-size: 0.85rem; }
 .seg button.active { background: var(--accent); color: #fff; }
 
+/* （2026-12-02 使用者決定：共用圖表標題與篩選列，窄畫面改為兩行。） */
+.chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.chart-head > h2 { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.chart-head > .seg { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.chart-head > .seg > button { min-height: 36px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.chart-head > .seg > button.active { color: var(--choice-selected-text, #fff); }
+.chart-head > .seg > button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+@media (width < 760px) {
+  .chart-head > .seg > button { min-height: 44px; }
+}
+@media (max-width: 380px) {
+  .chart-head { flex-direction: column; align-items: flex-start; }
+}
+
 /* （2026-12-02 使用者決定：圓角選項共用尺寸、換行與選中樣式，專用飲品色與圖示保留。） */
 :is(.choice, .chips, .drink-pick) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .choice { margin-top: 4px; }

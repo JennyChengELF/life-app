@@ -68,8 +68,6 @@
 .cal-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .cal-legend .cal-dot { width: 12px; height: 12px; }
 
-.chart-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
-.chart-head h2 { margin: 0; }
 h2.sub { margin-top: 16px; }
 .stat-grid { --stat-min-width: 140px; }
 
