@@ -22,7 +22,7 @@ export function SettingsView({ api, snap, section, onBack }: { api: BowelApi; sn
           體重比前一次多幾 kg 時，首頁說明「體重增加屬正常現象」
           <input type="number" inputMode="decimal" step={0.1} min={0.1} max={5} value={gain} onChange={(e) => setGain(e.target.value)} />
         </label>
-        <div className="editor-actions">
+        <div className="card-actions">
           <button
             className="primary"
             disabled={!changed || api.busy}

@@ -138,7 +138,7 @@ function ReportDetail({ api, snap, nav, report }: { api: HealthApi; snap: Health
             </tbody>
           </table>
         </div>
-        <div className="editor-actions">
+        <div className="card-actions">
           <button className="primary" onClick={() => nav.closeLab({ mode: 'form', id: report.id })}>
             修改
           </button>

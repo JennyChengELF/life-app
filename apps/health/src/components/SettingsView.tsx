@@ -37,7 +37,7 @@ function BpPeriodsCard({ api, snap }: { api: HealthApi; snap: HealthSnapshot }) 
         {time('es', '開始')}–{time('ee', '結束')}
       </div>
       {overlap && <p className="error-text small">早上和晚上的時段重疊了</p>}
-      <div className="editor-actions">
+      <div className="card-actions">
         <button
           className="primary"
           disabled={!changed || overlap || api.busy}
@@ -140,7 +140,7 @@ function FieldsCard({ api, snap }: { api: HealthApi; snap: HealthSnapshot }) {
           </li>
         ))}
       </ul>
-      <div className="editor-actions">
+      <div className="card-actions">
         <button
           className="primary"
           disabled={!changed || api.busy}
@@ -234,7 +234,7 @@ function ItemEditor(props: { item: OccItem; onSave: (p: { name: string; unit: st
         <input value={unit} onChange={(e) => setUnit(e.target.value)} className="narrow" placeholder="單位" />
       </div>
       <p className="muted small">改名稱的話，已記的紀錄也會一起改。</p>
-      <div className="editor-actions">
+      <div className="card-actions">
         <button className="primary" onClick={() => props.onSave({ name, unit })} disabled={!name.trim()}>
           儲存
         </button>

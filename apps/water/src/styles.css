@@ -33,7 +33,6 @@
 .editor-fields { display: flex; gap: 8px; flex-wrap: wrap; }
 .editor-fields input[type='date'] { flex: 1 1 150px; }
 .amount { display: flex; align-items: center; gap: 6px; flex: 0 1 140px; }
-.editor-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 
 /* ── 統計 ── */
 .bars { display: flex; gap: 3px; height: 200px; align-items: stretch; }

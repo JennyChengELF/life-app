@@ -153,7 +153,7 @@ function DrinksCard({ api, snap }: { api: WaterApi; snap: WaterSnapshot }) {
               <div className="row">
                 <input value={draft} onChange={(e) => setDraft(e.target.value)} />
               </div>
-              <div className="editor-actions">
+              <div className="card-actions">
                 <button
                   className="primary"
                   disabled={!draft.trim()}
@@ -275,7 +275,7 @@ function CupEditor(props: { cup: Cup; onSave: (p: { name: string; ml: number }) 
         <input value={name} onChange={(e) => setName(e.target.value)} />
         <input type="number" value={ml} onChange={(e) => setMl(e.target.value)} className="narrow" />
       </div>
-      <div className="editor-actions">
+      <div className="card-actions">
         <button className="primary" onClick={() => props.onSave({ name: name.trim(), ml: Math.round(Number(ml)) })} disabled={!name.trim() || !(Number(ml) > 0)}>
           儲存
         </button>

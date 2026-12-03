@@ -389,6 +389,10 @@ button.date-switcher-title {
 .app-menu-row .more-label { display: grid; gap: 2px; overflow-wrap: anywhere; }
 .app-menu-row small { color: var(--muted); }
 .app-menu-row.warn > .icon:first-child, .app-menu-row.warn b { color: var(--warn); }
+/* （2026-12-03 使用者決定：設定卡片內的按鈕共用間距和換行。） */
+.card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.card-actions > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+
 /* （2026-11-28 使用者決定：新增與編輯表單共用底部操作列，手機避開底部分頁。） */
 .sticky-form-actions {
   position: sticky;
