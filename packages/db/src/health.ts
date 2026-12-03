@@ -1054,17 +1054,29 @@ export class HealthStore {
 
   /** 項目清單；第一次使用（清單是空的）時建立預設項目；同名的只留第一個 */
   private async ensureItems(rows: TableRow[], now: number): Promise<OccItem[]> {
+    // 2026-12-03 使用者回報：直接在試算表新增的項目也要自動補齊系統欄位，不能因為沒有 id 而被忽略。
+    const fixes: RowUpdate[] = [];
     const all: OccItem[] = rows
-      .filter((r) => isLive(r) && r.values.id && str(r.values.name)?.trim())
-      .map((r) => ({
-        rowNumber: r.rowNumber,
-        id: String(r.values.id),
-        name: String(r.values.name).trim(),
-        unit: str(r.values.unit)?.trim() ?? '',
-        sort: num(r.values.sort) ?? 0,
-        code: str(r.values.code)?.trim() || null,
-      }))
+      .filter((r) => isLive(r) && str(r.values.name)?.trim())
+      .map((r) => {
+        const existingId = str(r.values.id)?.trim();
+        const id = existingId || newId(now);
+        if (!existingId) {
+          const values = { id, createdAt: now, updatedAt: now };
+          fixes.push({ rowNumber: r.rowNumber, values, expectId: '' });
+          Object.assign(r.values, values);
+        }
+        return {
+          rowNumber: r.rowNumber,
+          id,
+          name: String(r.values.name).trim(),
+          unit: str(r.values.unit)?.trim() ?? '',
+          sort: num(r.values.sort) ?? 0,
+          code: str(r.values.code)?.trim() || null,
+        };
+      })
       .sort((a, b) => a.sort - b.sort || a.rowNumber - b.rowNumber);
+    if (fixes.length) await this.b.update('healthOccasionalItems', fixes);
     const items: OccItem[] = [];
     const dupes: RowUpdate[] = [];
     for (const i of all) {

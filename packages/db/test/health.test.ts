@@ -195,6 +195,26 @@ describe('HealthStore', () => {
     expect(s.issues.map((i) => i.problems[0])).toEqual(['沒有填體重', expect.stringContaining('頸圍')]);
   });
 
+  it('直接在試算表新增身體尺寸項目時補上系統欄位，並接受使用該項目的紀錄', async () => {
+    const { b, store } = setup();
+    await store.load();
+    await b.appendRaw('healthOccasionalItems', { name: '頸圍', unit: 'cm', sort: 12 });
+    await b.appendRaw('healthOccasionalItems', { name: '胸圍(下方)', unit: 'cm', sort: 13 });
+    await b.appendRaw('healthOccasionalItems', { name: '左手腕', unit: 'cm', sort: 14 });
+    await b.appendRaw('healthOccasionalMeasurements', { time: at('2026-01-02 09:00'), item: '頸圍', value: 35 });
+    await b.appendRaw('healthOccasionalMeasurements', { time: at('2026-01-02 09:00'), item: '胸圍(下方)', value: 81 });
+    await b.appendRaw('healthOccasionalMeasurements', { time: at('2026-01-02 09:00'), item: '左手腕', value: 17 });
+
+    const s = await store.load();
+
+    expect(s.items.slice(-3).map((i) => i.name)).toEqual(['頸圍', '胸圍(下方)', '左手腕']);
+    expect(s.items.slice(-3).every((i) => !!i.id)).toBe(true);
+    expect(s.occ.map((o) => o.item)).toEqual(['頸圍', '胸圍(下方)', '左手腕']);
+    expect(s.issues).toEqual([]);
+    const rows = await b.read('healthOccasionalItems');
+    expect(rows.slice(-3).every((r) => !!r.values.id && !!r.values.createdAt && !!r.values.updatedAt)).toBe(true);
+  });
+
   it('項目改名，紀錄一起改；有紀錄的項目、身高不能刪', async () => {
     const { store } = setup();
     let s = await store.load();
