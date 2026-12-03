@@ -6,6 +6,7 @@ import { fieldLabel, hasTwin } from '../format';
 import { Choice } from './vital';
 import { TimeField } from '@life/ui/time-field';
 import { Icon } from '@life/ui/icon';
+import { RecordPeopleSettings } from './RecordPeople';
 
 const toMin = (hhmm: string) => {
   const [h, m] = hhmm.split(':').map(Number);
@@ -69,7 +70,7 @@ function TempSiteCard({ api, snap }: { api: HealthApi; snap: HealthSnapshot }) {
   );
 }
 
-export type HealthSettingSection = 'body' | 'bp' | 'temp' | 'occ' | 'data';
+export type HealthSettingSection = 'body' | 'bp' | 'temp' | 'occ' | 'people' | 'data';
 
 export function SettingsView({ api, snap, section, onBack }: { api: HealthApi; snap: HealthSnapshot; section: HealthSettingSection; onBack: () => void }) {
   return (
@@ -79,6 +80,7 @@ export function SettingsView({ api, snap, section, onBack }: { api: HealthApi; s
       {section === 'bp' && <BpPeriodsCard api={api} snap={snap} />}
       {section === 'temp' && <TempSiteCard api={api} snap={snap} />}
       {section === 'occ' && <ItemsCard api={api} snap={snap} />}
+      {section === 'people' && <RecordPeopleSettings api={api} snap={snap} />}
       {section === 'data' && <DataCard api={api} />}
       <p className="muted small center-text">數值僅供記錄參考，不能取代醫療建議。</p>
     </div>

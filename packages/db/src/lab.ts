@@ -11,6 +11,7 @@ export type LabKind = (typeof LAB_KINDS)[number];
 export const HBA1C_CODE = 'hba1c';
 
 export interface LabReport {
+  personId?: string | null;
   rowNumber: number;
   id: string;
   /** 檢驗日期 */

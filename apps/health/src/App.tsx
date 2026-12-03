@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Icon } from '@life/ui/icon';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
-import { parseEditHash, startOfDay, todayKey } from '@life/db';
-import type { BloodGlucose, BloodPressure, BodyMeasurement, Temperature, TempKind } from '@life/db';
+import { healthForPerson, parseEditHash, startOfDay, todayKey } from '@life/db';
+import type { BloodGlucose, BloodPressure, BodyMeasurement, OccMeasurement, Temperature, TempKind } from '@life/db';
 import { useHealth } from './useHealth';
 import { OverviewView } from './components/OverviewView';
 import { BodyTab } from './components/BodyTab';
@@ -18,6 +18,7 @@ import { LabView } from './components/LabView';
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { AddView } from './components/AddView';
 import { StatsMenu } from './components/StatsMenu';
+import { RecordPersonField } from './components/RecordPeople';
 
 /** 綜合首頁：上線時在上一層路徑；開發時是另一個 port */
 const HOME_URL = import.meta.env.DEV ? `http://${location.hostname}:5172/` : '../';
@@ -84,9 +85,14 @@ export function App() {
   const [vitalForm, setVitalForm] = useState<VitalForm | null>(() => (fromHash().form ? { rec: null, initialTime: timeForDate(initialDate) } : null));
   /** 總覽看的日期（去修改再回來時保留） */
   const [overviewDate, setOverviewDate] = useState(initialDate);
+  const [calendarPerson, setCalendarPerson] = useState<string | null | undefined>(undefined);
+  const [statsPerson, setStatsPerson] = useState<string | null>(null);
+  const statsSnap = useMemo(() => api.snap && healthForPerson(api.snap, statsPerson), [api.snap, statsPerson]);
   /** 身體尺寸畫面要先填的項目（例：BMI 不同時按「改身高」） */
   const [focusItem, setFocusItem] = useState<string | null>(null);
   const [occInitialTime, setOccInitialTime] = useState<number | null>(null);
+  const [occPerson, setOccPerson] = useState<string | null>(null);
+  const [occEditing, setOccEditing] = useState<OccMeasurement | null>(null);
   /** 輸入畫面存好 / 取消後回到哪裡（從總覽打開的回總覽；沒有就回那一種的列表） */
   const [formBack, setFormBack] = useState<Back | null>(null);
   const [labOpen, setLabOpen] = useState<LabOpen>(null);
@@ -110,7 +116,10 @@ export function App() {
   const setTab = (t: Tab) => {
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
     if (t !== 'bodyForm') setEditing(null);
-    if (t !== 'occ') setFocusItem(null);
+    if (t !== 'occ') {
+      setFocusItem(null);
+      setOccEditing(null);
+    }
     setVitalForm(null);
     setLabOpen(null);
     setFormBack(null);
@@ -132,10 +141,19 @@ export function App() {
       setFormBack(back);
     },
     closeBody: () => (formBack === 'home' ? goHome() : setTab(formBack ?? 'body')),
-    occ: (item = null, initialTime, back = null) => {
+    occ: (item = null, initialTime, back = null, personId = null) => {
       setTab('occ');
       setFocusItem(item);
       setOccInitialTime(initialTime ?? null);
+      setOccPerson(personId);
+      setOccEditing(null);
+      setFormBack(back);
+    },
+    editOcc: (record, back = 'occStats') => {
+      setTab('occ');
+      setFocusItem(null);
+      setOccInitialTime(null);
+      setOccEditing(record);
       setFormBack(back);
     },
     vital: (t, form = { rec: null }, back = null) => {
@@ -165,7 +183,7 @@ export function App() {
         return false;
       }
       if (kind === 'body') nav.edit(rec as BodyMeasurement, back);
-      else if (kind === 'occ') nav.occ();
+      else if (kind === 'occ') nav.editOcc(rec as OccMeasurement, back);
       else if (kind === 'lab') nav.lab({ mode: 'detail', id }, back);
       else nav.vital(kind, { rec: rec as VitalRecord }, back);
       return true;
@@ -201,6 +219,7 @@ export function App() {
     : tab === 'settings' || tab === 'issues' ? 'more'
     : tab;
   const vitalKey = vitalForm ? (vitalForm.rec?.id ?? `new-${vitalForm.tempKind ?? ''}`) : 'list';
+  const showStatsPerson = active === 'stats' && labOpen?.mode !== 'detail' && labOpen?.mode !== 'items';
   const changeAddKind = () => {
     if (confirm('目前輸入的內容不會儲存，確定要更換項目嗎？')) setTab('add');
   };
@@ -246,20 +265,21 @@ export function App() {
               重新載入
             </button>
           </div>
-        ) : api.snap ? (
+        ) : api.snap && statsSnap ? (
           <>
+            {showStatsPerson && <section className="card"><RecordPersonField people={api.snap.people} value={statsPerson} onChange={setStatsPerson} label="統計對象" includeInactive /></section>}
             {tab === 'add' && <AddView snap={api.snap} nav={nav} date={overviewDate} setDate={setOverviewDate} />}
-            {tab === 'calendar' && <OverviewView api={api} snap={api.snap} nav={nav} date={overviewDate} setDate={setOverviewDate} />}
+            {tab === 'calendar' && <OverviewView api={api} snap={api.snap} nav={nav} date={overviewDate} setDate={setOverviewDate} personId={calendarPerson} setPersonId={setCalendarPerson} />}
             {tab === 'stats' && <StatsMenu nav={nav} />}
-            {tab === 'body' && <StatsSubpage onBack={() => setTab('stats')}><BodyTab api={api} snap={api.snap} /></StatsSubpage>}
+            {tab === 'body' && <StatsSubpage onBack={() => setTab('stats')}><BodyTab key={statsPerson ?? ''} api={api} snap={statsSnap} onEdit={(record) => nav.edit(record, 'body')} /></StatsSubpage>}
             {tab === 'bodyForm' && <>{!editing && <button type="button" className="link more-back" onClick={changeAddKind}>更換項目</button>}<BodyView key={editing?.id ?? `new-${newBodyTime ?? ''}`} api={api} snap={api.snap} editing={editing} initialTime={newBodyTime ?? undefined} nav={nav} /></>}
-            {tab === 'bp' && <>{vitalForm && !vitalForm.rec && <button type="button" className="link more-back" onClick={changeAddKind}>更換項目</button>}{vitalForm ? <BpView key={vitalKey} api={api} snap={api.snap} nav={nav} form={vitalForm} /> : <StatsSubpage onBack={() => setTab('stats')}><BpView key={vitalKey} api={api} snap={api.snap} nav={nav} form={vitalForm} /></StatsSubpage>}</>}
-            {tab === 'glucose' && <>{vitalForm && !vitalForm.rec && <button type="button" className="link more-back" onClick={changeAddKind}>更換項目</button>}{vitalForm ? <GlucoseView key={vitalKey} api={api} snap={api.snap} nav={nav} form={vitalForm} /> : <StatsSubpage onBack={() => setTab('stats')}><GlucoseView key={vitalKey} api={api} snap={api.snap} nav={nav} form={vitalForm} /></StatsSubpage>}</>}
-            {tab === 'temp' && <>{vitalForm && !vitalForm.rec && <button type="button" className="link more-back" onClick={changeAddKind}>更換項目</button>}{vitalForm ? <TempView key={vitalKey} api={api} snap={api.snap} nav={nav} form={vitalForm} /> : <StatsSubpage onBack={() => setTab('stats')}><TempView key={vitalKey} api={api} snap={api.snap} nav={nav} form={vitalForm} /></StatsSubpage>}</>}
-            {tab === 'lab' && <>{labOpen?.mode === 'form' && !labOpen.id && <button type="button" className="link more-back" onClick={changeAddKind}>更換項目</button>}<LabView key={labOpen ? `${labOpen.mode}-${'id' in labOpen ? labOpen.id ?? '' : ''}` : 'list'} api={api} snap={api.snap} nav={nav} open={labOpen} /></>}
+            {tab === 'bp' && <>{vitalForm && !vitalForm.rec && <button type="button" className="link more-back" onClick={changeAddKind}>更換項目</button>}{vitalForm ? <BpView key={vitalKey} api={api} snap={api.snap} nav={nav} form={vitalForm} /> : <StatsSubpage onBack={() => setTab('stats')}><BpView key={statsPerson ?? ''} api={api} snap={statsSnap} nav={nav} form={null} /></StatsSubpage>}</>}
+            {tab === 'glucose' && <>{vitalForm && !vitalForm.rec && <button type="button" className="link more-back" onClick={changeAddKind}>更換項目</button>}{vitalForm ? <GlucoseView key={vitalKey} api={api} snap={api.snap} nav={nav} form={vitalForm} /> : <StatsSubpage onBack={() => setTab('stats')}><GlucoseView key={statsPerson ?? ''} api={api} snap={statsSnap} nav={nav} form={null} /></StatsSubpage>}</>}
+            {tab === 'temp' && <>{vitalForm && !vitalForm.rec && <button type="button" className="link more-back" onClick={changeAddKind}>更換項目</button>}{vitalForm ? <TempView key={vitalKey} api={api} snap={healthForPerson(api.snap, vitalForm.rec?.personId ?? null)} nav={nav} form={vitalForm} /> : <StatsSubpage onBack={() => setTab('stats')}><TempView key={statsPerson ?? ''} api={api} snap={statsSnap} nav={nav} form={null} /></StatsSubpage>}</>}
+            {tab === 'lab' && <>{labOpen?.mode === 'form' && !labOpen.id && <button type="button" className="link more-back" onClick={changeAddKind}>更換項目</button>}<LabView key={labOpen ? `${labOpen.mode}-${'id' in labOpen ? labOpen.id ?? '' : ''}` : 'list'} api={api} snap={api.snap} statsSnap={statsSnap} nav={nav} open={labOpen} /></>}
             {tab === 'more' && <MoreView snap={api.snap} nav={nav} onSettings={(section) => { setSettingSection(section); setTab('settings'); }} />}
-            {tab === 'occ' && <><button type="button" className="link more-back" onClick={changeAddKind}>更換項目</button><OccView key={`${focusItem ?? ''}-${occInitialTime ?? ''}`} api={api} snap={api.snap} focusItem={focusItem} initialTime={occInitialTime ?? undefined} onDone={nav.closeForm} /></>}
-            {tab === 'occStats' && <StatsSubpage onBack={() => setTab('stats')}><OccView api={api} snap={api.snap} focusItem={null} mode="stats" /></StatsSubpage>}
+            {tab === 'occ' && <>{!occEditing && <button type="button" className="link more-back" onClick={changeAddKind}>更換項目</button>}<OccView key={occEditing?.id ?? `${focusItem ?? ''}-${occInitialTime ?? ''}-${occPerson ?? ''}`} api={api} snap={api.snap} focusItem={focusItem} initialTime={occInitialTime ?? undefined} initialPerson={occPerson} editing={occEditing} onDone={nav.closeForm} /></>}
+            {tab === 'occStats' && <StatsSubpage onBack={() => setTab('stats')}><OccView key={statsPerson ?? ''} api={api} snap={statsSnap} focusItem={null} mode="stats" onEdit={nav.editOcc} /></StatsSubpage>}
             {tab === 'settings' && <SettingsView api={api} snap={api.snap} section={settingSection} onBack={() => setTab('more')} />}
             {tab === 'issues' && <IssuesView api={api} snap={api.snap} nav={nav} onDone={() => setTab('more')} />}
           </>
@@ -300,7 +320,8 @@ export type Nav = {
   newBody: (back?: Back | null, initialTime?: number) => void;
   /** 身體量測輸入畫面 → 回去 */
   closeBody: () => void;
-  occ: (item?: string | null, initialTime?: number, back?: Back | null) => void;
+  occ: (item?: string | null, initialTime?: number, back?: Back | null, personId?: string | null) => void;
+  editOcc: (record: OccMeasurement, back?: Back | null) => void;
   /** 打開血壓 / 血糖 / 體溫；有 form 就直接進輸入畫面 */
   vital: (t: VitalTab, form?: VitalForm, back?: Back | null) => void;
   /** 健檢頁：打開報告 / 輸入畫面 */

@@ -19,6 +19,7 @@ export interface AttentionReason {
 // ───────────── 型別 ─────────────
 
 interface Base {
+  personId?: string | null;
   rowNumber: number;
   id: string;
   time: number;

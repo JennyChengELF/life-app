@@ -3,6 +3,7 @@ import type { Backend, RowUpdate, RowValues, TableRow } from './backend';
 import { newId } from './ids';
 import type { TableName } from './schema';
 import { toDateKey } from './time';
+import { isOwnHealthRow } from './health';
 
 export const CONDITION_SEVERITIES = ['輕微', '中等', '嚴重'] as const;
 export type ConditionSeverity = (typeof CONDITION_SEVERITIES)[number];
@@ -152,7 +153,8 @@ export class ConditionStore {
     const logFixes: RowUpdate[] = [];
     const logs: ConditionLog[] = [];
     for (const r of logRows) {
-      if (!live(r)) continue;
+      // （2026-12-03 使用者決定：生理期只顯示和編輯自己的資料。）
+      if (!live(r) || !isOwnHealthRow(r)) continue;
       const problems: string[] = [];
       let date = str(r.values.date);
       const time = typeof r.values.time === 'number' ? r.values.time : null;
@@ -191,7 +193,7 @@ export class ConditionStore {
     logs.sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? 0) - (b.time ?? 0));
     // （2026-11-21 使用者決定：生理期的日期摘要顯示健康 APP 當天最後一筆體重。）
     const weights: ConditionWeight[] = weightRows
-      .filter(live)
+      .filter((row) => live(row) && isOwnHealthRow(row))
       .map((r) => ({ time: typeof r.values.time === 'number' ? r.values.time : NaN, kg: typeof r.values.kg === 'number' ? r.values.kg : NaN }))
       .filter((x) => Number.isFinite(x.time) && Number.isFinite(x.kg) && x.kg >= 2 && x.kg <= 400)
       .map((x) => ({ ...x, date: toDateKey(x.time) }))

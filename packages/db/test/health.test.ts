@@ -7,6 +7,10 @@ import {
   pctKgMismatches,
   computeBmi,
   DEFAULT_BODY_FIELDS,
+  ConditionStore,
+  healthDayCounts,
+  healthEntries,
+  healthForPerson,
   HealthStore,
   heightAt,
   LocalBackend,
@@ -23,6 +27,75 @@ const setup = () => {
   const b = new LocalBackend(storage);
   return { storage, b, store: new HealthStore(b) };
 };
+
+describe('健康家人紀錄', () => {
+  it('沿用共用人物；另存顏色，停用仍保留舊紀錄', async () => {
+    const { b, store } = setup();
+    await b.appendRaw('hubPeople', { name: '媽媽' });
+    await b.appendRaw('hubPeople', { name: '本人', isSelf: true });
+    const first = await store.load();
+    expect(first.availablePeople).toEqual([{ id: expect.any(String), name: '媽媽' }]);
+    expect(first.people.map((person) => person.name)).toEqual(['我自己']);
+    const person = { ...first.availablePeople[0], color: '#ff9dbd', enabled: true };
+    await store.saveRecordPerson(person);
+    await store.addBody({ kg: 60 }, at('2026-11-17 08:00'), null, '起床後', person.id);
+    const active = await store.load();
+    expect(active.people[1]).toEqual(person);
+
+    const [shared] = await b.read('hubPeople');
+    await b.update('hubPeople', [{ rowNumber: shared.rowNumber, expectId: person.id, values: { name: '母親' } }]);
+    await store.saveRecordPerson({ ...person, enabled: false });
+    const stopped = await store.load();
+    expect(stopped.people[1]).toEqual({ ...person, name: '母親', enabled: false });
+    expect(healthForPerson(stopped, person.id).body[0].kg).toBe(60);
+  });
+
+  it('依人物分開日曆、各項量測與報告，也保護綜合、喝水和生理期的個人資料', async () => {
+    const { b, store } = setup();
+    const date = '2026-11-17';
+    const time = at(`${date} 07:00`);
+    const later = at(`${date} 08:00`);
+    const family = 'family-id';
+    await b.appendRaw('healthBodyMeasurements', { time, kg: 50 });
+    const familyBodyId = await store.addBody({ kg: 72 }, later, null, '起床後', family);
+    await store.addOcc([{ item: '身高', value: 150 }], time);
+    await store.addOcc([{ item: '身高', value: 180 }, { item: '腰圍', value: 80 }], time, null, family);
+    await store.addBp({ systolic: 121, diastolic: 77, pulse: null }, time, null, family);
+    await store.addGlucose({ timing: '空腹', mgdl: 92 }, time, null, family);
+    await store.addTemp({ kind: '一般', site: '耳溫', celsius: 36.5 }, time, null, family);
+    const { labItems } = await store.load();
+    await store.saveLabReport({ date, kind: '健檢', place: null, note: null, personId: family },
+      [{ item: '尿酸', value: 5, text: null, refLow: null, refHigh: null }], labItems);
+    await b.appendRaw('healthConditionLogs', { date, symptom: '頭暈', note: '我的紀錄' });
+    await b.appendRaw('healthConditionLogs', { date, symptom: '頭暈', personId: family, note: '代記' });
+
+    const all = await store.load();
+    const own = healthForPerson(all, null);
+    const other = healthForPerson(all, family);
+    expect(own.body.map(({ kg }) => kg)).toEqual([50]);
+    expect(other.body.map(({ kg }) => kg)).toEqual([72]);
+    expect(bmiInfo(own.body[0], all).height).toBe(150);
+    expect(bmiInfo(other.body[0], all).height).toBe(180);
+    expect(own.labResults).toHaveLength(0);
+    expect(other.labResults).toHaveLength(1);
+    expect(healthDayCounts(own).get(date)).toBe(2);
+    expect(healthDayCounts(other).get(date)).toBe(6);
+    expect(healthEntries(other, date)).toHaveLength(6);
+    expect((await new HealthStore(b, 'hub').load()).body.map(({ kg }) => kg)).toEqual([50]);
+    expect((await new WaterStore(b).load()).weights.map(({ kg }) => kg)).toEqual([50]);
+    const period = await new ConditionStore(b).load();
+    expect(period.weights.map(({ kg }) => kg)).toEqual([50]);
+    expect(period.logs.map(({ note }) => note)).toEqual(['我的紀錄']);
+
+    await store.updateBody(other.body[0], { personId: null });
+    await store.updateBp(other.bp[0], { systolic: 125, diastolic: 78, pulse: null }, time, null);
+    await store.updateOcc(other.occ[0], { personId: null });
+    const edited = await store.load();
+    expect(healthForPerson(edited, null).body.at(-1)?.id).toBe(familyBodyId);
+    expect(healthForPerson(edited, family).bp[0].systolic).toBe(125);
+    expect(healthForPerson(edited, family).occ).toHaveLength(1);
+  });
+});
 
 describe('BMI', () => {
   it('體重 ÷ 身高²，取到小數一位', () => {

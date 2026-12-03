@@ -167,6 +167,7 @@ function BpHistory({ snap, onPick }: { snap: HealthSnapshot; onPick: (record: Bl
 }
 
 function BpForm({ api, nav, rec, initialTime }: { api: HealthApi; nav: Nav; rec: BloodPressure | null; initialTime?: number }) {
+  const [personId, setPersonId] = useState(rec?.personId ?? null);
   const [time, setTime] = useTimeInput(rec?.time ?? initialTime);
   const [note, setNote] = useState(rec?.note ?? '');
   const [sys, setSys] = useState(rec ? String(rec.systolic) : '');
@@ -182,6 +183,8 @@ function BpForm({ api, nav, rec, initialTime }: { api: HealthApi; nav: Nav; rec:
   return (
     <div className="body-form">
       <VitalFormShell
+        personId={personId}
+        setPersonId={setPersonId}
         title={rec ? '修改血壓' : count ? `記一筆血壓（第 ${count + 1} 遍）` : '記一筆血壓'}
         api={api}
         editing={!!rec}
@@ -203,7 +206,7 @@ function BpForm({ api, nav, rec, initialTime }: { api: HealthApi; nav: Nav; rec:
             api.showToast({ kind: 'error', text: '脈搏不是數字' });
             return false;
           }
-          const ok = await api.run((st) => (rec ? st.updateBp(rec, v, ms, n) : st.addBp(v, ms, n)).then(() => true));
+          const ok = await api.run((st) => (rec ? st.updateBp(rec, v, ms, n, personId) : st.addBp(v, ms, n, personId)).then(() => true));
           if (ok) api.showToast({ kind: 'info', text: rec ? '已修改' : `已記錄血壓 ${v.systolic}/${v.diastolic}（${toDateKey(ms) === toDateKey(Date.now()) ? '今天' : toDateKey(ms)}）` });
           return !!ok;
         }}

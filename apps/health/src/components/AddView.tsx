@@ -14,7 +14,7 @@ function timeForDate(date: string) {
 /** 健康新增入口：先選日期與項目，再開啟對應表單。 */
 export function AddView({ snap, nav, date, setDate }: { snap: HealthSnapshot; nav: Nav; date: string; setDate: (date: string) => void }) {
   const at = () => timeForDate(date);
-  const lastTemp = snap.temps[snap.temps.length - 1];
+  const lastTemp = [...snap.temps].reverse().find((record) => record.personId == null);
   return (
     <div className="health-add">
       <WeekDateStrip selected={date} setDate={setDate} maxDate={todayKey()} />

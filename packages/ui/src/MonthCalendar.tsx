@@ -7,6 +7,7 @@ const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 export interface MonthCalendarMark {
   /** CSS 顏色；可使用 var(--ok) 等共用色彩變數。 */
   color?: string;
+  textColor?: string;
   label?: string;
   kind?: 'dot' | 'bar' | 'text' | 'badge' | 'ring';
   /** bar 的完成比例（0～1）；未提供時維持固定寬度。 */
@@ -47,12 +48,15 @@ export function MonthCalendar({
   setDate,
   dayInfo,
   maxDate,
+  wrapMarks = false,
 }: {
   selected: string;
   setDate: (date: string) => void;
   dayInfo?: (date: string) => MonthCalendarDayInfo | null;
   /** 有值時，之後的日期不能選（維持原本不能往未來補記的規則）。 */
   maxDate?: string;
+  /** 多種標記同一天顯示時，允許換行。 */
+  wrapMarks?: boolean;
 }) {
   const [month, setMonth] = useState(monthOf(selected));
   useEffect(() => setMonth(monthOf(selected)), [selected]);
@@ -83,7 +87,7 @@ export function MonthCalendar({
           const info = dayInfo?.(date) ?? null;
           const disabled = !!maxDate && date > maxDate;
           const outside = !date.startsWith(month);
-          const marks = info?.marks?.slice(0, 3) ?? [];
+          const marks = (wrapMarks ? info?.marks : info?.marks?.slice(0, 3)) ?? [];
           return (
             <button
               key={date}
@@ -100,13 +104,14 @@ export function MonthCalendar({
               title={info?.label}
             >
               <span>{Number(date.slice(8))}</span>
-              <span className="date-calendar-marks" aria-hidden="true">
+              <span className={`date-calendar-marks${wrapMarks ? ' wrap-marks' : ''}`} aria-hidden="true">
                 {marks.map((mark, index) => (
                   <i
                     key={`${mark.label ?? mark.color ?? 'mark'}-${index}`}
                     className={`${mark.kind === 'bar' ? 'bar' : mark.kind === 'text' ? 'text' : mark.kind === 'badge' ? 'badge' : mark.kind === 'ring' ? 'ring' : 'dot'}${mark.dashed ? ' dashed' : ''}`}
                     style={{
                       '--mark-color': mark.color ?? 'var(--accent)',
+                      ...(mark.textColor ? { color: mark.textColor } : {}),
                       ...(mark.progress == null ? {} : { width: `${Math.max(8, Math.min(100, mark.progress * 100))}%` }),
                     } as CSSProperties}
                     title={mark.label}

@@ -129,6 +129,7 @@ const guessMeal = (time: number): GlucoseMeal => {
 };
 
 function GlucoseForm({ api, nav, rec, initialTime }: { api: HealthApi; nav: Nav; rec: BloodGlucose | null; initialTime?: number }) {
+  const [personId, setPersonId] = useState(rec?.personId ?? null);
   const [time, setTimeRaw] = useTimeInput(rec?.time ?? initialTime);
   const [note, setNote] = useState(rec?.note ?? '');
   const [mgdl, setMgdl] = useState(rec ? String(rec.mgdl) : '');
@@ -150,6 +151,8 @@ function GlucoseForm({ api, nav, rec, initialTime }: { api: HealthApi; nav: Nav;
   return (
     <div className="body-form">
       <VitalFormShell
+        personId={personId}
+        setPersonId={setPersonId}
         title={rec ? '修改血糖' : '記一筆血糖'}
         api={api}
         editing={!!rec}
@@ -160,7 +163,7 @@ function GlucoseForm({ api, nav, rec, initialTime }: { api: HealthApi; nav: Nav;
         onClose={nav.closeForm}
         onSave={async (ms, n) => {
           const input = { timing, meal, mgdl: parseNum(mgdl) ?? NaN };
-          const ok = await api.run((st) => (rec ? st.updateGlucose(rec, input, ms, n) : st.addGlucose(input, ms, n)).then(() => true));
+          const ok = await api.run((st) => (rec ? st.updateGlucose(rec, input, ms, n, personId) : st.addGlucose(input, ms, n, personId)).then(() => true));
           if (ok) api.showToast({ kind: 'info', text: rec ? '已修改' : `已記錄血糖 ${input.mgdl}（${timing}${meal ? `・${meal}` : ''}）` });
           return !!ok;
         }}

@@ -4,6 +4,7 @@ import { BODY_TIMINGS, bodyField, bodyTrendAverages, bodyValue, previousBodyValu
 import type { HealthApi } from '../useHealth';
 import { fieldLabel, fmt, fmtDateTime } from '../format';
 import { TrendChart } from './TrendChart';
+import { RecordHistory } from './RecordHistory';
 
 const RANGES = [
   { key: 30, label: '30 天' },
@@ -13,7 +14,7 @@ const RANGES = [
 ] as const;
 
 /** 身體分頁：最新數值、趨勢、紀錄 */
-export function BodyTab({ api, snap }: { api: HealthApi; snap: HealthSnapshot }) {
+export function BodyTab({ api, snap, onEdit }: { api: HealthApi; snap: HealthSnapshot; onEdit: (record: BodyMeasurement) => void }) {
   const fields = snap.settings.bodyFields;
   const latest = BODY_TIMINGS.map((timing) => [...snap.body].reverse().find((item) => item.timing === timing) ?? null).filter((item): item is BodyMeasurement => !!item);
 
@@ -22,7 +23,7 @@ export function BodyTab({ api, snap }: { api: HealthApi; snap: HealthSnapshot })
       {latest.length ? (
         <>
           <LatestCard snap={snap} latest={latest} fields={fields} />
-          <TrendCard snap={snap} fields={fields} />
+          <TrendCard snap={snap} fields={fields} onEdit={onEdit} />
         </>
       ) : (
         <p className="muted center-text">還沒有身體量測紀錄</p>
@@ -46,7 +47,7 @@ function LatestCard({ snap, latest, fields }: { snap: HealthSnapshot; latest: Bo
   );
 }
 
-function TrendCard({ snap, fields }: { snap: HealthSnapshot; fields: BodyFieldKey[] }) {
+function TrendCard({ snap, fields, onEdit }: { snap: HealthSnapshot; fields: BodyFieldKey[]; onEdit: (record: BodyMeasurement) => void }) {
   const [key, setKey] = useState<BodyFieldKey>(fields[0] ?? 'kg');
   const [range, setRange] = useState<number>(90);
   const [mode, setMode] = useState<'record' | BodyTrendPeriod>('record');
@@ -95,6 +96,7 @@ function TrendCard({ snap, fields }: { snap: HealthSnapshot; fields: BodyFieldKe
       </div>
       <TrendChart series={series} unit={f.unit} format={(v) => fmt(k, v)} />
       {mode !== 'record' && <p className="muted small">同一天同一時段有多筆時先取當天平均；沒有量的日期不列入平均天數。</p>}
+      <RecordHistory records={snap.body.filter((record) => record.time >= since)} describe={(record) => `${record.timing}・${fmt('kg', record.kg)} kg`} onEdit={onEdit} />
     </section>
   );
 }

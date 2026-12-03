@@ -5,6 +5,7 @@ import type { Backend, RowUpdate, RowValues, TableRow } from './backend';
 import { newId } from './ids';
 import type { TableName } from './schema';
 import { startOfDay, toDateKey, todayKey } from './time';
+import { isOwnHealthRow } from './health';
 
 // ───────────── 型別 ─────────────
 
@@ -222,7 +223,8 @@ export class WaterStore {
     const settings = parseSettings(setRows);
 
     const lt = triageTimed(logRows, 'ml', validMl, now);
-    const wt = triageTimed(weightRows, 'kg', validKg, now);
+    // （2026-12-03 使用者決定：喝水目標只使用自己的體重。）
+    const wt = triageTimed(weightRows.filter(isOwnHealthRow), 'kg', validKg, now);
     if (lt.fixes.length) await this.b.update('waterLogs', lt.fixes);
     if (wt.fixes.length) await this.b.update('healthBodyMeasurements', wt.fixes);
 

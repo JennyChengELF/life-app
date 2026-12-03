@@ -1,20 +1,21 @@
 import { useState } from 'react';
 import type { HealthSnapshot, LabItem, LabItemInput, LabKind, LabReport, LabResult, LabResultInput } from '@life/db';
-import { judgeLab, LAB_KINDS, labOrganizationOptions, rangeOf, rangeText, startOfDay, todayKey } from '@life/db';
+import { healthForPerson, judgeLab, LAB_KINDS, labOrganizationOptions, rangeOf, rangeText, startOfDay, todayKey } from '@life/db';
 import type { HealthApi } from '../useHealth';
 import type { LabOpen, Nav } from '../App';
 import { parseNum } from '../format';
 import { TrendChart } from './TrendChart';
 import { Badge, Choice } from './vital';
+import { RecordPersonField } from './RecordPeople';
 
 const itemOf = (snap: HealthSnapshot, name: string) => snap.labItems.find((i) => i.name === name) ?? null;
 const resultsOf = (snap: HealthSnapshot, reportId: string) => snap.labResults.filter((r) => r.reportId === reportId);
 const showDate = (d: string) => d.replace(/-/g, '/');
 const showResult = (r: LabResult, item: LabItem | null) => (r.value != null ? `${r.value}${item?.unit ? ` ${item.unit}` : ''}` : (r.text ?? ''));
 
-export function LabView({ api, snap, nav, open }: { api: HealthApi; snap: HealthSnapshot; nav: Nav; open: LabOpen }) {
+export function LabView({ api, snap, statsSnap, nav, open }: { api: HealthApi; snap: HealthSnapshot; statsSnap: HealthSnapshot; nav: Nav; open: LabOpen }) {
   if (open?.mode === 'items') return <div><button type="button" className="link more-back" onClick={() => nav.go('more')}>返回更多</button><LabList api={api} snap={snap} nav={nav} initialView="items" /></div>;
-  if (open?.mode === 'stats') return <div><button type="button" className="link more-back" onClick={() => nav.go('stats')}>返回健康統計</button><ItemTrend snap={snap} nav={nav} /></div>;
+  if (open?.mode === 'stats') return <div><button type="button" className="link more-back" onClick={() => nav.go('stats')}>返回健康統計</button><ItemTrend snap={statsSnap} nav={nav} /></div>;
   if (open?.mode === 'detail') {
     const report = snap.labReports.find((r) => r.id === open.id);
     if (report) return <ReportDetail api={api} snap={snap} nav={nav} report={report} />;
@@ -23,12 +24,12 @@ export function LabView({ api, snap, nav, open }: { api: HealthApi; snap: Health
     const report = open.id ? (snap.labReports.find((r) => r.id === open.id) ?? null) : null;
     return <ReportForm api={api} snap={snap} nav={nav} report={report} initialDate={open.date} />;
   }
-  return <LabList api={api} snap={snap} nav={nav} />;
+  return <LabList api={api} snap={snap} statsSnap={statsSnap} nav={nav} />;
 }
 
 // ───────────── 列表 ─────────────
 
-function LabList({ api, snap, nav, initialView = 'reports' }: { api: HealthApi; snap: HealthSnapshot; nav: Nav; initialView?: 'reports' | 'trend' | 'items' }) {
+function LabList({ api, snap, statsSnap = snap, nav, initialView = 'reports' }: { api: HealthApi; snap: HealthSnapshot; statsSnap?: HealthSnapshot; nav: Nav; initialView?: 'reports' | 'trend' | 'items' }) {
   const [view, setView] = useState<'reports' | 'trend' | 'items'>(initialView);
   return (
     <div className="vital">
@@ -48,8 +49,8 @@ function LabList({ api, snap, nav, initialView = 'reports' }: { api: HealthApi; 
           </button>
         ))}
       </div>
-      {view === 'reports' && <ReportList snap={snap} nav={nav} />}
-      {view === 'trend' && <ItemTrend snap={snap} nav={nav} />}
+      {view === 'reports' && <ReportList snap={statsSnap} nav={nav} />}
+      {view === 'trend' && <ItemTrend snap={statsSnap} nav={nav} />}
       {view === 'items' && <ItemsCard api={api} snap={snap} />}
     </div>
   );
@@ -190,13 +191,14 @@ function templateRows(snap: HealthSnapshot, kind: LabKind): Row[] {
 function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; snap: HealthSnapshot; nav: Nav; report: LabReport | null; initialDate?: string }) {
   const existing = report ? resultsOf(snap, report.id) : [];
   const [date, setDate] = useState(report?.date ?? initialDate ?? todayKey());
+  const [personId, setPersonId] = useState(report?.personId ?? null);
   const [kind, setKindRaw] = useState<LabKind>(report?.kind ?? '健檢');
   const [place, setPlace] = useState(report?.place ?? '');
   const [note, setNote] = useState(report?.note ?? '');
   const [rows, setRows] = useState<Row[]>(() =>
     report
       ? existing.map((r) => newRow(r.item, r.refLow, r.refHigh, { id: r.id, value: r.value != null ? String(r.value) : (r.text ?? '') }))
-      : templateRows(snap, '健檢'),
+      : templateRows(healthForPerson(snap, null), '健檢'),
   );
   const [touched, setTouched] = useState(!!report);
   const [adding, setAdding] = useState('');
@@ -206,7 +208,11 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
   // 新增時換種類：還沒填東西的話，換成那個種類上一次的項目
   const setKind = (k: LabKind) => {
     setKindRaw(k);
-    if (!touched) setRows(templateRows(snap, k));
+    if (!touched) setRows(templateRows(healthForPerson(snap, personId), k));
+  };
+  const changePerson = (id: string | null) => {
+    setPersonId(id);
+    if (!touched) setRows(templateRows(healthForPerson(snap, id), kind));
   };
   const update = (key: string, patch: Partial<Row>) => {
     setTouched(true);
@@ -227,7 +233,7 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
       input.push({ id: r.id, item: r.item, value: v, text: item.type === '文字' ? r.value.trim() || null : null, refLow: lo, refHigh: hi });
     }
     const id = await api.run((s) =>
-      s.saveLabReport({ date, kind, place: place || null, note: note || null }, input, snap.labItems, report ? { report, results: existing } : undefined),
+      s.saveLabReport({ date, kind, place: place || null, note: note || null, personId }, input, snap.labItems, report ? { report, results: existing } : undefined),
     );
     if (id) {
       api.showToast({ kind: 'info', text: report ? '已修改' : `已新增報告（${input.filter((r) => r.value != null || r.text).length} 項）` });
@@ -239,6 +245,7 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
     <div className="lab-form">
       <section className="card">
         <h2>{report ? '修改檢驗報告' : '新增檢驗報告'}</h2>
+        <RecordPersonField people={snap.people} value={personId} onChange={changePerson} />
         <div className="form-grid">
           <label className="field">
             檢驗日期

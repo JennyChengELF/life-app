@@ -131,3 +131,16 @@ button.full { width: 100%; margin-bottom: 12px; }
 .lab-row-inputs input { flex: 1 1 100px; min-width: 80px; margin-top: 0; }
 .lab-row-inputs input.narrow { flex: 0 1 80px; min-width: 60px; }
 .row > select { flex: 1; }
+.health-people-list { display: grid; gap: .6rem; }
+.health-person-row, .health-person-add, .health-person-legend { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
+.health-person-row { padding: .4rem 0; border-bottom: 1px solid var(--line); }
+.health-person-row strong { flex: 1; min-width: 5rem; overflow-wrap: anywhere; }
+.health-person-add { margin-top: .75rem; align-items: end; }
+.health-person-add .field { margin-bottom: 0; }
+.health-person-add .field:first-child { flex: 1; min-width: 10rem; }
+.health-person-row input[type=color], .health-person-add input[type=color] { width: 3rem; }
+.health-person-dot { display: inline-block; width: .75rem; height: .75rem; border-radius: 50%; flex: none; }
+.health-person-legend > span { display: inline-flex; align-items: center; gap: .3rem; overflow-wrap: anywhere; }
+.health-record-history { margin-top: .75rem; }
+.health-record-history ul { display: grid; gap: .5rem; margin: .5rem 0 0; padding: 0; list-style: none; }
+.health-record-history li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }

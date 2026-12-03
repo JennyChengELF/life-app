@@ -130,6 +130,7 @@ export const BODY_TIMINGS = ['起床後', '日間', '睡前'] as const;
 export type BodyTiming = (typeof BODY_TIMINGS)[number];
 
 export interface BodyMeasurement extends BodyValues {
+  personId?: string | null;
   rowNumber: number;
   id: string;
   time: number;
@@ -154,6 +155,7 @@ export interface OccItem {
 }
 
 export interface OccMeasurement {
+  personId?: string | null;
   rowNumber: number;
   id: string;
   time: number;
@@ -191,6 +193,22 @@ export interface HealthOrganization {
   sort: number | null;
 }
 
+export interface HealthPerson {
+  id: string | null;
+  name: string;
+  color: string;
+  enabled: boolean;
+}
+
+export const HEALTH_SELF_COLOR = '#2563eb';
+export const HEALTH_FAMILY_COLOR = '#db2777';
+const HEALTH_PERSON_KEY = 'health.person.';
+const validPersonColor = (color: unknown): color is string => typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color);
+
+/** （2026-12-03 使用者決定：空白是自己；家人的量測、統計與健檢分開。） */
+export const healthPersonId = (value: unknown): string | null => typeof value === 'string' ? value.trim() || null : null;
+export const isOwnHealthRow = (row: TableRow) => healthPersonId(row.values.personId) === null;
+
 /** 2026-11-23 使用者決定：健檢醫院只顯示醫療或尚未分類的啟用機構。 */
 export function labOrganizationOptions(organizations: HealthOrganization[]): HealthOrganization[] {
   return organizations
@@ -199,6 +217,8 @@ export function labOrganizationOptions(organizations: HealthOrganization[]): Hea
 }
 
 export interface HealthSnapshot {
+  people: HealthPerson[];
+  availablePeople: { id: string; name: string }[];
   loadedAt: number;
   /** 依時間排序（舊 → 新） */
   body: BodyMeasurement[];
@@ -220,6 +240,38 @@ export interface HealthSnapshot {
   issues: HealthIssue[];
 }
 
+export function healthForPerson(snap: HealthSnapshot, personId: string | null): HealthSnapshot {
+  const belongs = (record: { personId?: string | null }) => (record.personId ?? null) === personId;
+  const labReports = snap.labReports.filter(belongs);
+  const reportIds = new Set(labReports.map((report) => report.id));
+  return {
+    ...snap,
+    body: snap.body.filter(belongs),
+    occ: snap.occ.filter(belongs),
+    bp: snap.bp.filter(belongs),
+    glucose: snap.glucose.filter(belongs),
+    temps: snap.temps.filter(belongs),
+    labReports,
+    labResults: snap.labResults.filter((result) => reportIds.has(result.reportId)),
+  };
+}
+
+export function healthDayCounts(snap: HealthSnapshot): Map<string, number> {
+  const counts = new Map<string, number>();
+  const count = (date: string) => counts.set(date, (counts.get(date) ?? 0) + 1);
+  for (const records of [snap.body, snap.bp, snap.glucose, snap.temps, snap.labReports]) {
+    for (const record of records) count(record.date);
+  }
+  // 身體尺寸同一時間在當日清單合成一筆。
+  const sizes = new Set<number>();
+  for (const record of snap.occ) {
+    if (sizes.has(record.time)) continue;
+    sizes.add(record.time);
+    count(record.date);
+  }
+  return counts;
+}
+
 // ───────────── 規則 ─────────────
 
 export const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -234,10 +286,10 @@ export function computeBmi(kg: number, heightCm: number): number {
  * 某個時間點用的身高：那個時間點以前最新的身高；
  * 如果那時還沒量過身高，用最早的一筆（例：先記了體重，後來才補填身高）。
  */
-export function heightAt(snap: Pick<HealthSnapshot, 'items' | 'occ'>, time: number): number | null {
+export function heightAt(snap: Pick<HealthSnapshot, 'items' | 'occ'>, time: number, personId: string | null = null): number | null {
   const item = snap.items.find((i) => i.code === HEIGHT_CODE);
   if (!item) return null;
-  const hs = snap.occ.filter((o) => o.item === item.name);
+  const hs = snap.occ.filter((o) => o.item === item.name && (o.personId ?? null) === personId);
   if (!hs.length) return null;
   let best: OccMeasurement | null = null;
   for (const h of hs) if (h.time <= time && (!best || h.time > best.time)) best = h;
@@ -256,7 +308,7 @@ export interface BmiInfo {
 }
 
 export function bmiInfo(m: BodyMeasurement, snap: Pick<HealthSnapshot, 'items' | 'occ'>): BmiInfo {
-  const height = heightAt(snap, m.time);
+  const height = heightAt(snap, m.time, m.personId ?? null);
   const computed = height ? computeBmi(m.kg, height) : null;
   const scale = m.bmiScale ?? null;
   const differs = computed != null && scale != null && Math.abs(computed - scale) >= BMI_TOLERANCE - 1e-9;
@@ -472,6 +524,7 @@ function checkTempRow(r: TableRow): string[] {
 }
 
 const baseOf = (r: TableRow) => ({
+  personId: healthPersonId(r.values.personId),
   rowNumber: r.rowNumber,
   id: String(r.values.id),
   time: Number(r.values.time),
@@ -512,6 +565,7 @@ function triage(
 
 function toBody(r: TableRow): BodyMeasurement {
   const m: BodyMeasurement = {
+    personId: healthPersonId(r.values.personId),
     rowNumber: r.rowNumber,
     id: String(r.values.id),
     time: Number(r.values.time),
@@ -662,6 +716,7 @@ function labItemValues(d: Partial<LabItemInput> & { name: string }): RowValues {
 }
 
 export interface LabReportInput {
+  personId?: string | null;
   date: string;
   kind: LabKind;
   place: string | null;
@@ -726,7 +781,7 @@ export class HealthStore {
   }
 
   private async loadNow(now: number): Promise<HealthSnapshot> {
-    const [bodyRows, itemRows, occRows, setRows, bpRows, gluRows, tempRows, repRows, labItemRows, resRows, organizationRows] = await Promise.all([
+    const [bodyRows, itemRows, occRows, setRows, bpRows, gluRows, tempRows, repRows, labItemRows, resRows, organizationRows, peopleRows] = await Promise.all([
       this.b.read('healthBodyMeasurements'),
       this.b.read('healthOccasionalItems'),
       this.b.read('healthOccasionalMeasurements'),
@@ -738,6 +793,7 @@ export class HealthStore {
       this.b.read('healthLabItems'),
       this.b.read('healthLabResults'),
       this.b.read('hubOrganizations'),
+      this.via === 'health' ? this.b.read('hubPeople') : [],
     ]);
     const lab = await this.loadLab(repRows, labItemRows, resRows, now);
 
@@ -796,6 +852,7 @@ export class HealthStore {
     const body = bt.valid.map(toBody).sort((a, b) => a.time - b.time);
     const occ: OccMeasurement[] = ot.valid
       .map((r) => ({
+        personId: healthPersonId(r.values.personId),
         rowNumber: r.rowNumber,
         id: String(r.values.id),
         time: Number(r.values.time),
@@ -817,7 +874,7 @@ export class HealthStore {
       }))
       .filter((organization) => !!organization.name);
 
-    return {
+    const snapshot: HealthSnapshot = {
       loadedAt: now,
       body,
       items,
@@ -829,9 +886,75 @@ export class HealthStore {
       labItems: lab.items,
       labResults: lab.results,
       organizations,
+      ...await this.loadRecordPeople(peopleRows, setRows, [...body, ...occ, ...bp, ...glucose, ...temps, ...lab.reports], now),
       settings: parseSettings(setRows),
       issues: [...bt.issues, ...ot.issues, ...pt.issues, ...gt.issues, ...tt.issues, ...lab.issues],
     };
+    // （2026-12-03 使用者決定：綜合首頁與它的提醒只使用自己的量測。）
+    return this.via === 'hub' ? healthForPerson(snapshot, null) : snapshot;
+  }
+
+  private async loadRecordPeople(
+    rows: TableRow[],
+    settings: TableRow[],
+    records: { personId?: string | null }[],
+    now: number,
+  ) {
+    const shared = new Map<string, { name: string; active: boolean }>();
+    const fixes: RowUpdate[] = [];
+    const names = new Set<string>();
+    for (const row of rows.filter(isLive)) {
+      const name = str(row.values.name)?.trim();
+      if (!name || names.has(name) || row.values.isSelf === true) continue;
+      names.add(name);
+      const currentId = healthPersonId(row.values.id);
+      const id = currentId ?? newId(now);
+      if (!currentId) fixes.push({ rowNumber: row.rowNumber, expectId: '', values: { id, createdAt: now, updatedAt: now } });
+      shared.set(id, { name, active: row.values.archived !== true });
+    }
+    if (fixes.length) await this.b.update('hubPeople', fixes);
+
+    const self: HealthPerson = { id: null, name: '我自己', color: HEALTH_SELF_COLOR, enabled: true };
+    const people: HealthPerson[] = [self];
+    const configured = new Set<string>();
+    for (const row of settings.filter(isLive)) {
+      const key = str(row.values.key);
+      if (!key?.startsWith(HEALTH_PERSON_KEY)) continue;
+      try {
+        const saved = JSON.parse(String(row.values.value));
+        if (!saved || typeof saved !== 'object') continue;
+        const id = key.slice(HEALTH_PERSON_KEY.length);
+        if (!id) {
+          if (validPersonColor(saved.color)) self.color = saved.color;
+          continue;
+        }
+        if (configured.has(id)) continue;
+        configured.add(id);
+        const person = shared.get(id);
+        people.push({
+          id,
+          name: person?.name ?? (typeof saved.name === 'string' && saved.name.trim() ? saved.name : '未找到人物'),
+          color: validPersonColor(saved.color) ? saved.color : HEALTH_FAMILY_COLOR,
+          enabled: person?.active === true && saved.enabled === true,
+        });
+      } catch {
+        // 試算表的設定格式有誤時，其餘紀錄仍可讀取。
+      }
+    }
+    for (const { personId } of records) {
+      if (!personId || configured.has(personId)) continue;
+      configured.add(personId);
+      people.push({ id: personId, name: shared.get(personId)?.name ?? '未找到人物', color: HEALTH_FAMILY_COLOR, enabled: false });
+    }
+    const availablePeople = [...shared].filter(([, person]) => person.active).map(([id, { name }]) => ({ id, name }));
+    return { people, availablePeople };
+  }
+
+  /** （2026-12-03 使用者決定：從共用人物加入，選色與啟停只存健康設定。） */
+  async saveRecordPerson(person: HealthPerson) {
+    if (!validPersonColor(person.color)) throw new Error('請選擇有效的顏色');
+    const { id, name, color, enabled } = person;
+    await this.saveSetting(HEALTH_PERSON_KEY + (id ?? ''), JSON.stringify({ name, color, enabled: id == null || enabled }));
   }
 
   /** 健檢：項目清單（第一次建立預設項目）、報告、結果；補齊在試算表直接新增的列 */
@@ -858,6 +981,7 @@ export class HealthStore {
       const f = fill(r);
       if (f) repFixes.push({ rowNumber: r.rowNumber, values: f, expectId: '' });
       reports.push({
+        personId: healthPersonId(r.values.personId),
         rowNumber: r.rowNumber,
         id: String(f?.id ?? r.values.id),
         date: date!,
@@ -956,13 +1080,13 @@ export class HealthStore {
 
   // ───── 身體量測 ─────
 
-  async addBody(values: BodyValues & { kg: number }, time = Date.now(), note: string | null = null, timing: BodyTiming = '起床後'): Promise<string> {
+  async addBody(values: BodyValues & { kg: number }, time = Date.now(), note: string | null = null, timing: BodyTiming = '起床後', personId: string | null = null): Promise<string> {
     const clean = cleanBodyValues(values);
     if (!BODY_TIMINGS.includes(timing)) throw new Error('請選量測時段');
     const now = Date.now();
     const id = newId(now);
     await this.b.append('healthBodyMeasurements', [
-      { ...clean, time, timing, note: note?.trim() || null, date: toDateKey(time), createdVia: this.via, id, createdAt: now, updatedAt: now },
+      { ...clean, time, timing, personId, note: note?.trim() || null, date: toDateKey(time), createdVia: this.via, id, createdAt: now, updatedAt: now },
     ]);
     return id;
   }
@@ -973,9 +1097,9 @@ export class HealthStore {
    */
   async updateBody(
     m: Pick<BodyMeasurement, 'rowNumber' | 'id'> & Partial<BodyMeasurement>,
-    patch: BodyValues & { time?: number; timing?: BodyTiming; note?: string | null } & Partial<Record<OkFlag, boolean>>,
+    patch: BodyValues & { time?: number; timing?: BodyTiming; note?: string | null; personId?: string | null } & Partial<Record<OkFlag, boolean>>,
   ) {
-    const { time, timing, note, bmiOk, bodyFatOk, skeletalMuscleOk, ...vals } = patch;
+    const { time, timing, note, personId, bmiOk, bodyFatOk, skeletalMuscleOk, ...vals } = patch;
     const clean = cleanBodyValues(vals);
     const values: RowValues = { ...clean, updatedAt: Date.now() };
     if (time !== undefined) Object.assign(values, { time, date: toDateKey(time) });
@@ -984,6 +1108,7 @@ export class HealthStore {
       values.timing = timing;
     }
     if (note !== undefined) values.note = note?.trim() || null;
+    if (personId !== undefined) values.personId = personId;
     const changed = (col: BodyValueCol) => col in clean && (!(col in m) || (m[col] ?? null) !== (clean[col] ?? null));
     const flags: [OkFlag, boolean | undefined, BodyValueCol[]][] = [
       ['bmiOk', bmiOk, ['kg', 'bmiScale']],
@@ -992,7 +1117,7 @@ export class HealthStore {
     for (const [flag, given, cols] of flags) {
       if (given !== undefined) values[flag] = given;
       // 相關數值改了 → 重新比對
-      else if (cols.some(changed)) values[flag] = null;
+      else if (cols.some(changed) || (flag === 'bmiOk' && personId !== undefined && personId !== (m.personId ?? null))) values[flag] = null;
     }
     await this.b.update('healthBodyMeasurements', [{ rowNumber: m.rowNumber, values, expectId: m.id }]);
   }
@@ -1004,23 +1129,23 @@ export class HealthStore {
 
   // ───── 血壓、血糖、體溫 ─────
 
-  async addBp(v: BpInput, time = Date.now(), note: string | null = null) {
-    return this.addVital('healthBloodPressure', { ...cleanBp(v) }, time, note);
+  async addBp(v: BpInput, time = Date.now(), note: string | null = null, personId: string | null = null) {
+    return this.addVital('healthBloodPressure', { ...cleanBp(v), personId }, time, note);
   }
-  async updateBp(r: Pick<BloodPressure, 'rowNumber' | 'id'>, v: BpInput, time: number, note: string | null) {
-    return this.updateVital('healthBloodPressure', r, { ...cleanBp(v) }, time, note);
+  async updateBp(r: Pick<BloodPressure, 'rowNumber' | 'id'>, v: BpInput, time: number, note: string | null, personId?: string | null) {
+    return this.updateVital('healthBloodPressure', r, { ...cleanBp(v), ...(personId === undefined ? {} : { personId }) }, time, note);
   }
-  async addGlucose(v: GlucoseInput, time = Date.now(), note: string | null = null) {
-    return this.addVital('healthBloodGlucose', { ...cleanGlucose(v) }, time, note);
+  async addGlucose(v: GlucoseInput, time = Date.now(), note: string | null = null, personId: string | null = null) {
+    return this.addVital('healthBloodGlucose', { ...cleanGlucose(v), personId }, time, note);
   }
-  async updateGlucose(r: Pick<BloodGlucose, 'rowNumber' | 'id'>, v: GlucoseInput, time: number, note: string | null) {
-    return this.updateVital('healthBloodGlucose', r, { ...cleanGlucose(v) }, time, note);
+  async updateGlucose(r: Pick<BloodGlucose, 'rowNumber' | 'id'>, v: GlucoseInput, time: number, note: string | null, personId?: string | null) {
+    return this.updateVital('healthBloodGlucose', r, { ...cleanGlucose(v), ...(personId === undefined ? {} : { personId }) }, time, note);
   }
-  async addTemp(v: TempInput, time = Date.now(), note: string | null = null) {
-    return this.addVital('healthTemperature', { ...cleanTemp(v) }, time, note);
+  async addTemp(v: TempInput, time = Date.now(), note: string | null = null, personId: string | null = null) {
+    return this.addVital('healthTemperature', { ...cleanTemp(v), personId }, time, note);
   }
-  async updateTemp(r: Pick<Temperature, 'rowNumber' | 'id'>, v: TempInput, time: number, note: string | null) {
-    return this.updateVital('healthTemperature', r, { ...cleanTemp(v) }, time, note);
+  async updateTemp(r: Pick<Temperature, 'rowNumber' | 'id'>, v: TempInput, time: number, note: string | null, personId?: string | null) {
+    return this.updateVital('healthTemperature', r, { ...cleanTemp(v), ...(personId === undefined ? {} : { personId }) }, time, note);
   }
 
   async deleteVital(table: VitalTable, r: { rowNumber: number; id: string }) {
@@ -1063,6 +1188,7 @@ export class HealthStore {
     if (dup) throw new Error(`「${dup}」重複了`);
     const now = Date.now();
     const report: RowValues = { date: input.date, kind: input.kind, place: input.place?.trim() || null, note: input.note?.trim() || null, updatedAt: now };
+    if (input.personId !== undefined || !existing) report.personId = input.personId ?? null;
     const resultValues = (r: LabResultInput): RowValues => ({ item: r.item, value: r.value, text: r.text, refLow: r.refLow, refHigh: r.refHigh, updatedAt: now });
 
     let reportId: string;
@@ -1133,13 +1259,14 @@ export class HealthStore {
   // ───── 偶爾量測 ─────
 
   /** 一次記多個項目（同一個時間） */
-  async addOcc(entries: { item: string; value: number }[], time = Date.now(), note: string | null = null) {
+  async addOcc(entries: { item: string; value: number }[], time = Date.now(), note: string | null = null, personId: string | null = null) {
     if (!entries.length) throw new Error('請至少填一個項目');
     for (const e of entries) if (!validOccValue(e.value)) throw new Error(`${e.item} 的數值不合理`);
     const now = Date.now();
     await this.b.append(
       'healthOccasionalMeasurements',
       entries.map((e) => ({
+        personId,
         time,
         item: e.item,
         value: e.value,
@@ -1153,12 +1280,13 @@ export class HealthStore {
     );
   }
 
-  async updateOcc(o: Pick<OccMeasurement, 'rowNumber' | 'id'>, patch: { time?: number; value?: number; note?: string | null }) {
+  async updateOcc(o: Pick<OccMeasurement, 'rowNumber' | 'id'>, patch: { time?: number; value?: number; note?: string | null; personId?: string | null }) {
     if (patch.value !== undefined && !validOccValue(patch.value)) throw new Error('數值不合理');
     const values: RowValues = { updatedAt: Date.now() };
     if (patch.value !== undefined) values.value = patch.value;
     if (patch.time !== undefined) Object.assign(values, { time: patch.time, date: toDateKey(patch.time) });
     if (patch.note !== undefined) values.note = patch.note?.trim() || null;
+    if (patch.personId !== undefined) values.personId = patch.personId;
     await this.b.update('healthOccasionalMeasurements', [{ rowNumber: o.rowNumber, values, expectId: o.id }]);
   }
 

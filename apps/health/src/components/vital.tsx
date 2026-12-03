@@ -4,6 +4,7 @@ import type { AttentionReason, Judge } from '@life/db';
 import { toInputDateTime } from '@life/db';
 import { DateTimeField } from '@life/ui/date-time-field';
 import type { HealthApi } from '../useHealth';
+import { RecordPersonField } from './RecordPeople';
 
 /** 顏色標示（一定附文字，不只靠顏色） */
 export function Badge({ judge }: { judge: Judge | null }) {
@@ -65,6 +66,8 @@ export function VitalFormShell(props: {
   title: string;
   api: HealthApi;
   editing: boolean;
+  personId: string | null;
+  setPersonId: (id: string | null) => void;
   time: string;
   setTime: (t: string) => void;
   note: string;
@@ -88,6 +91,7 @@ export function VitalFormShell(props: {
   return (
     <section className="card">
       <h2>{props.title}</h2>
+      {api.snap && <RecordPersonField people={api.snap.people} value={props.personId} onChange={props.setPersonId} />}
       <DateTimeField value={props.time} onChange={props.setTime} label="量測日期" />
       {props.children}
       <label className="field">

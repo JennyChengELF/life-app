@@ -5,6 +5,7 @@ import { DateTimeField } from '@life/ui/date-time-field';
 import type { HealthApi } from '../useHealth';
 import type { Nav } from '../App';
 import { fieldLabel, parseNum } from '../format';
+import { RecordPersonField } from './RecordPeople';
 
 /** 新增 / 修改一筆身體量測 */
 export function BodyView({ api, snap, editing, initialTime, nav }: { api: HealthApi; snap: HealthSnapshot; editing: BodyMeasurement | null; initialTime?: number; nav: Nav }) {
@@ -12,6 +13,7 @@ export function BodyView({ api, snap, editing, initialTime, nav }: { api: Health
   const hidden = BODY_FIELDS.map((f) => f.key).filter((k) => !shown.includes(k));
 
   const [time, setTime] = useState(toInputDateTime(editing?.time ?? initialTime ?? Date.now()));
+  const [personId, setPersonId] = useState(editing?.personId ?? null);
   const [timing, setTiming] = useState<BodyTiming>(editing?.timing ?? '起床後');
   const [vals, setVals] = useState<Partial<Record<BodyValueCol, string>>>(() => {
     const init: Partial<Record<BodyValueCol, string>> = {};
@@ -24,7 +26,7 @@ export function BodyView({ api, snap, editing, initialTime, nav }: { api: Health
 
   const timeMs = new Date(time).getTime();
   const kg = parseNum(vals.kg ?? '');
-  const height = Number.isFinite(timeMs) ? heightAt(snap, timeMs) : null;
+  const height = Number.isFinite(timeMs) ? heightAt(snap, timeMs, personId) : null;
   const autoBmi = height && kg && kg > 0 ? computeBmi(kg, height) : null;
 
   const save = async () => {
@@ -38,8 +40,8 @@ export function BodyView({ api, snap, editing, initialTime, nav }: { api: Health
     }
     if (values.kg == null) return api.showToast({ kind: 'error', text: '請輸入體重' });
     const ok = editing
-      ? await api.run((s) => s.updateBody(editing, { ...values, time: timeMs, timing, note }).then(() => true))
-      : await api.run((s) => s.addBody({ ...values, kg: values.kg! }, timeMs, note, timing).then(() => true));
+      ? await api.run((s) => s.updateBody(editing, { ...values, time: timeMs, timing, note, personId }).then(() => true))
+      : await api.run((s) => s.addBody({ ...values, kg: values.kg! }, timeMs, note, timing, personId).then(() => true));
     if (ok) {
       api.showToast({ kind: 'info', text: editing ? '已修改' : `已記錄體重 ${values.kg} kg` });
       nav.closeBody();
@@ -84,7 +86,7 @@ export function BodyView({ api, snap, editing, initialTime, nav }: { api: Health
 
   return (
     <div className="body-form">
-      {editing && (
+      {editing && (editing.personId ?? null) === personId && (
         <>
           <BmiWarning api={api} snap={snap} m={editing} nav={nav} onUseAuto={(v) => setVals((s) => ({ ...s, bmiScale: String(v) }))} />
           <PctKgWarnings api={api} snap={snap} m={editing} onSet={(col, v) => setVals((s) => ({ ...s, [col]: String(v) }))} />
@@ -92,6 +94,7 @@ export function BodyView({ api, snap, editing, initialTime, nav }: { api: Health
       )}
       <section className="card">
         <h2>{editing ? '修改身體量測' : '記一筆身體量測'}</h2>
+        <RecordPersonField people={snap.people} value={personId} onChange={setPersonId} />
         <DateTimeField value={time} onChange={setTime} label="量測日期" />
         <div className="field">
           <span>量測時段</span>
@@ -146,7 +149,8 @@ function BmiWarning(props: { api: HealthApi; snap: HealthSnapshot; m: BodyMeasur
       </p>
       <p className="muted small">可能是身高記錯，或是輸入體重計的數字時打錯。</p>
       <div className="row wrap">
-        <button onClick={() => nav.occ(heightName)}>改身高</button>
+        {snap.people.some((person) => person.id === (m.personId ?? null) && person.enabled) &&
+          <button onClick={() => nav.occ(heightName, undefined, null, m.personId ?? null)}>改身高</button>}
         <button
           onClick={async () => {
             props.onUseAuto(b.computed!);
