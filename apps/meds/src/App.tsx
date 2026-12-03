@@ -27,18 +27,18 @@ const home = import.meta.env.DEV ? `http://${location.hostname}:5172/` : '../';
 function LogList({ snap, date, open }: { snap: MedSnapshot; date: string; open: (id: string) => void }) {
   const entries = snap.logs.filter((log) => log.date === date);
   const pending = snap.logs.filter((log) => log.stockEffect === 'pending' && log.date !== date);
-  const rows = (logs: MedLog[]) => <ul className="med-list">{logs.map((log) => {
+  const rows = (logs: MedLog[]) => <ul className="app-row-list day-record-list">{logs.map((log) => {
     const item = snap.items.find(({ id }) => id === log.itemId);
     const batch = snap.batches.find(({ id }) => id === log.batchId);
     const actualDate = toDateKey(log.time);
-    return <li key={log.id}><button type="button" className="med-list-button" onClick={() => open(log.id)}>
-      <span><strong>{item?.name ?? '未辨識品項'}</strong>
+    return <li key={log.id}><button type="button" className="app-row" onClick={() => open(log.id)}>
+      <span className="app-row-main"><strong>{item?.name ?? '未辨識品項'}</strong>
         <small>{log.date !== date && `歸屬 ${log.date} · `}
           {actualDate !== log.date ? actualDate + ' ' : ''}{toHHmm(log.time)}
           {batch && ` · 批次 ${batch.receivedDate}`}
           {log.stockEffect === 'pending' && <span className="med-warn-text"> · 待補批次</span>}
           {log.skipStock && ' · 只補紀錄'}</small></span>
-      <span>{log.quantity} {item?.unit}</span><Icon name="pencil" size={16} />
+      <span className="app-row-value">{log.quantity} {item?.unit}</span><Icon name="pencil" size={16} className="med-log-edit" />
     </button></li>;
   })}</ul>;
   return <>

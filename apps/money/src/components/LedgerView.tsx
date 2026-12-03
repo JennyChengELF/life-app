@@ -105,13 +105,15 @@ export function subText(t: Txn, tags: SharedTag[], withBadges = true) {
   return parts.join('・');
 }
 
-export function TxList({ list, snap, onEdit }: { list: Txn[]; snap: MoneySnapshot; onEdit: (e: Editing) => void }) {
+export function TxList({ list, snap, onEdit, calendarRows = false }: {
+  list: Txn[]; snap: MoneySnapshot; onEdit: (e: Editing) => void; calendarRows?: boolean;
+}) {
   return (
-    <ul className="tx-list">
+    <ul className={calendarRows ? 'app-row-list day-record-list' : 'tx-list'}>
       {list.map((t) => (
-        <li key={t.id} className="tx-row" onClick={() => onEdit({ form: emptyForm(), txn: t })}>
+        <li key={t.id} className={calendarRows ? 'tx-row app-row' : 'tx-row'} onClick={() => onEdit({ form: emptyForm(), txn: t })}>
           <TxIcon t={t} snap={snap} />
-          <div className="tx-main">
+          <div className={calendarRows ? 'tx-main app-row-main' : 'tx-main'}>
             <div className="tx-title">
               {txnTitle(t)} <TxBadges t={t} />
             </div>

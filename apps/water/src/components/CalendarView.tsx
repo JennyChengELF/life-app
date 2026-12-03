@@ -38,14 +38,16 @@ export function CalendarView({ snap, date, setDate, onAdd, onEdit }: { snap: Wat
         )}
         {day?.locked && <p className="muted small center-text">這天的目標已鎖定（{goal.toLocaleString()} ml）</p>}
         {logs.length === 0 ? <p className="muted center-text">這天沒有紀錄</p> : (
-          <ul className="log-list">
+          <ul className="app-row-list day-record-list">
             {logs.map((item) => (
-              <li key={item.id} className="log-row">
+              <li key={item.id} className="app-row water-log-row">
                 <span className="log-time">{toHHmm(item.time)}</span>
-                <span className="drink-tag"><i className="dot" style={{ background: drinkColor(drinkOf(item, snap.drinks), snap.drinks) }} />{drinkOf(item, snap.drinks)}</span>
-                {item.note && <span className="log-note">{item.note}</span>}
-                <span className="log-ml">{item.ml} ml</span>
-                {item.createdVia === 'sheet' && <span className="badge">試算表</span>}
+                <div className="app-row-main">
+                  <span className="drink-tag"><i className="dot" style={{ background: drinkColor(drinkOf(item, snap.drinks), snap.drinks) }} />{drinkOf(item, snap.drinks)}</span>
+                  {item.createdVia === 'sheet' && <span className="badge">試算表</span>}
+                  {item.note && <small>{item.note}</small>}
+                </div>
+                <strong className="app-row-value">{item.ml} ml</strong>
                 <button type="button" className="link" onClick={() => onEdit(item.id)} disabled={item.rowNumber < 0}>編輯</button>
               </li>
             ))}

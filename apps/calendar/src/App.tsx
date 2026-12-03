@@ -365,13 +365,26 @@ function DayView({ snap, events, selected, openEvent }: DateViewProps) {
   const rows = sortCalendarEvents(events.filter((event) => eventOnDate(event, selected)));
   const allDay = rows.filter((event) => event.timeType === 'allDay');
   const timed = rows.filter((event) => event.timeType !== 'allDay');
-  const renderRow = (event: CalendarEvent) => <EventRow key={event.id} snap={snap} event={event} displayTime={dayTimeText(event, selected)} onClick={() => openEvent(event.id)} />;
 
   if (!rows.length) return <div className="card center muted">這天沒有行程</div>;
   return <>
-    {allDay.length > 0 && <section className="card day-list"><h3>全天行程</h3>{allDay.map(renderRow)}</section>}
-    {timed.length > 0 && <section className="card day-list"><h3>時間軸</h3>{timed.map(renderRow)}</section>}
+    {allDay.length > 0 && <section className="card day-list"><h3>全天行程</h3><DayEventList events={allDay} snap={snap} openEvent={openEvent} showTime={(event) => dayTimeText(event, selected)} /></section>}
+    {timed.length > 0 && <section className="card day-list"><h3>時間軸</h3><DayEventList events={timed} snap={snap} openEvent={openEvent} showTime={(event) => dayTimeText(event, selected)} /></section>}
   </>;
+}
+
+function DayEventList({ events, snap, openEvent, showTime }: {
+  events: CalendarEvent[]; snap: CalendarSnapshot; openEvent: (id: string) => void; showTime?: (event: CalendarEvent) => string;
+}) {
+  return (
+    <ul className="app-row-list day-record-list">
+      {events.map((event) => (
+        <li key={event.id}>
+          <EventRow snap={snap} event={event} displayTime={showTime?.(event)} calendarRow onClick={() => openEvent(event.id)} />
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function MonthView({ snap, events, selected, setDate, openEvent }: DateViewProps) {
@@ -404,7 +417,7 @@ function MonthView({ snap, events, selected, setDate, openEvent }: DateViewProps
     <>
       {unnamed > 0 && <div className="msg warn">有 {unnamed} 筆未命名行程，之後可以點開補上標題。</div>}
       <MonthCalendar selected={selected} setDate={setDate} dayInfo={info} />
-      <section className="card day-list"><h2>{dateLabel(selected)}</h2>{selectedTaiwanDay.source !== 'official' && <p className="calendar-estimate">{selectedTaiwanDay.source === 'provisional' ? '官方辦公日曆尚未公布，目前按週一至週五暫定。' : '這個年份沒有內建官方資料，目前按週一至週五推算。'}</p>}{selectedEvents.length ? selectedEvents.map((e) => <EventRow key={e.id} snap={snap} event={e} onClick={() => openEvent(e.id)} />) : <p className="muted empty">這天沒有行程</p>}</section>
+      <section className="card day-list"><h2>{dateLabel(selected)}</h2>{selectedTaiwanDay.source !== 'official' && <p className="calendar-estimate">{selectedTaiwanDay.source === 'provisional' ? '官方辦公日曆尚未公布，目前按週一至週五暫定。' : '這個年份沒有內建官方資料，目前按週一至週五推算。'}</p>}{selectedEvents.length ? <DayEventList events={selectedEvents} snap={snap} openEvent={openEvent} /> : <p className="muted empty">這天沒有行程</p>}</section>
     </>
   );
 }
@@ -484,10 +497,10 @@ function currentZoneText(snap: CalendarSnapshot, event: CalendarEvent) {
   }
 }
 
-function EventRow({ snap, event, onClick, nested = false, displayTime = timeText(event) }: { snap: CalendarSnapshot; event: CalendarEvent; onClick: () => void; nested?: boolean; displayTime?: string }) {
+function EventRow({ snap, event, onClick, nested = false, calendarRow = false, displayTime = timeText(event) }: { snap: CalendarSnapshot; event: CalendarEvent; onClick: () => void; nested?: boolean; calendarRow?: boolean; displayTime?: string }) {
   const group = groupOf(snap, event);
   const converted = currentZoneText(snap, event);
-  return <button className={`event-row ${event.status === 'cancelled' ? 'cancelled' : ''} ${nested ? 'nested' : ''}`} onClick={onClick}><span className="event-color" style={{ background: group?.color ?? '#1f6fd1' }} /><span className="event-time">{displayTime}</span><span className="event-main"><b>{event.title}</b>{event.recurrence && <small className="recurrence-row-label">重複{event.recurrenceOverride ? '・本次已修改' : ''}</small>}{event.startPlace && <small>{event.startPlace}{event.endPlace ? ` → ${event.endPlace}` : ''}</small>}{converted && <small className="converted-time">{converted}</small>}</span><Icon name="right" size={17} /></button>;
+  return <button className={`event-row ${calendarRow ? 'app-row' : ''} ${event.status === 'cancelled' ? 'cancelled' : ''} ${nested ? 'nested' : ''}`} onClick={onClick}><span className="event-color" style={{ background: group?.color ?? '#1f6fd1' }} /><span className="event-time">{displayTime}</span><span className={calendarRow ? 'event-main app-row-main' : 'event-main'}><b>{event.title}</b>{event.recurrence && <small className="recurrence-row-label">重複{event.recurrenceOverride ? '・本次已修改' : ''}</small>}{event.startPlace && <small>{event.startPlace}{event.endPlace ? ` → ${event.endPlace}` : ''}</small>}{converted && <small className="converted-time">{converted}</small>}</span><Icon name="right" size={17} /></button>;
 }
 
 function AgendaView({ snap, events, selectedMonth, openEvent }: { snap: CalendarSnapshot; events: CalendarEvent[]; selectedMonth: string; openEvent: (id: string) => void }) {

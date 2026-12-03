@@ -427,10 +427,12 @@ button.date-switcher-title {
   width: 60px; height: 60px; border: 0; border-radius: 20px;
   background: var(--accent); color: #fff; box-shadow: 0 6px 18px rgba(31, 111, 209, .35); padding: 0;
 }
+/* （2026-12-03 使用者決定：日曆下方的當日紀錄共用列間距、分隔線和文字換行。） */
 .app-row-list { list-style: none; padding: 0; margin: 0; }
-.app-row-list li + li { border-top: 1px solid var(--line); }
-.app-row { width: 100%; display: flex; justify-content: flex-start; align-items: center; gap: 10px; padding: 10px 4px; border: 0; border-radius: 0; background: transparent; text-align: left; white-space: normal; }
-.app-row:hover { background: var(--bg); }
+.app-row-list > li + li { border-top: 1px solid var(--line); }
+.app-row { width: 100%; display: flex; justify-content: flex-start; align-items: center; gap: 10px; padding: 10px 4px; border: 0; border-radius: 0; background: transparent; text-align: start; white-space: normal; }
+button.app-row:hover { background: var(--bg); }
 .app-row > .app-row-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .app-row small { display: block; color: var(--muted); }
 .app-row .app-row-value { margin-inline-start: auto; text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.day-record-list .app-row-value { max-width: 48%; white-space: normal; overflow-wrap: anywhere; }

@@ -22,10 +22,10 @@
 .cup-btn { flex-direction: column; padding: 10px 6px; gap: 0; white-space: normal; }
 .custom { display: flex; gap: 8px; }
 
-.log-list, .cup-list { list-style: none; margin: 0; padding: 0; }
+.cup-list { list-style: none; margin: 0; padding: 0; }
 .log-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
 .log-row:last-child { border-bottom: 0; }
-.log-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.log-time { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .log-ml { font-weight: 600; flex: 1; }
 .badge { font-size: 0.72rem; background: var(--warn-soft); color: var(--warn); border-radius: 6px; padding: 1px 6px; }
 
@@ -56,7 +56,9 @@
 .by-drink { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; font-size: 0.9rem; color: var(--muted); margin: -4px 0 10px; }
 .note-input { width: 100%; margin-bottom: 10px; }
 .editor-fields .note-input { flex: 1 1 100%; margin-bottom: 0; }
-.log-note { font-size: 0.85rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 10em; }
+.water-log-row > .link, .water-log-row .drink-tag .dot { flex: none; }
+.water-log-row .drink-tag { max-width: 100%; }
+.water-log-row .badge { margin-inline-start: 4px; }
 .drink-tag { display: inline-flex; align-items: center; font-size: 0.9rem; gap: 4px; }
 .drink-tag .dot { margin-right: 0; }
 .log-row .drink-tag { min-width: 64px; color: var(--muted); }

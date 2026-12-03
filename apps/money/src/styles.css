@@ -28,13 +28,16 @@
 /* 交易列表 */
 .day-head { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--muted); padding: 10px 4px 2px; border-bottom: 1px solid var(--line); }
 .tx-list { list-style: none; margin: 0; padding: 0; }
-.tx-row { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.tx-row { cursor: pointer; }
+.tx-row:not(.app-row) { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-bottom: 1px solid var(--line); }
 .tx-row:hover { background: var(--bg); }
 .tx-main { flex: 1; min-width: 0; }
 .tx-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tx-sub { font-size: 0.8rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tx-amt { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .tx-amt small { display: block; font-weight: 400; font-size: 0.75rem; color: var(--muted); }
+.tx-row.app-row :is(.tx-title, .tx-sub) { overflow: visible; white-space: normal; }
+.tx-row.app-row .tx-amt { max-width: 48%; white-space: normal; overflow-wrap: anywhere; }
 
 /* 記一筆 */
 .editor { background: var(--card); border: 2px solid var(--accent); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
@@ -254,8 +257,8 @@ button.bt-row:hover, .bt-row.open { background: var(--bg); }
 
 /* 交易列表 */
 .tx-card { padding: 4px 12px; }
-.tx-card .tx-row { padding: 11px 2px; gap: 12px; }
-.tx-card .tx-row:last-child { border-bottom: 0; }
+.tx-card .tx-row:not(.app-row) { padding: 11px 2px; gap: 12px; }
+.tx-card .tx-row:not(.app-row):last-child { border-bottom: 0; }
 .tx-card .day-head { width: 100%; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 12px 2px 4px; }
 .tx-title { font-weight: 500; }
 .tx-icon { width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; flex: none; }

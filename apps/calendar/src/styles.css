@@ -52,16 +52,17 @@
 
 /* 共用行程列 */
 .event-row {
-  width: 100%; display: grid; grid-template-columns: 5px 104px minmax(0, 1fr) 18px; gap: 12px; align-items: center;
-  border: 0; border-radius: 0; border-bottom: 1px solid var(--line); background: transparent; padding: 11px 3px; text-align: left;
+  width: 100%; display: grid; grid-template-columns: 5px 104px minmax(0, 1fr) 18px; align-items: center;
+  border: 0; border-radius: 0; background: transparent; text-align: left;
 }
-.event-row:last-child { border-bottom: 0; }
+.event-row:not(.app-row) { gap: 12px; padding: 11px 3px; border-bottom: 1px solid var(--line); }
+.event-row:not(.app-row):last-child { border-bottom: 0; }
 .event-row:hover { background: var(--bg); }
 .event-color { width: 5px; height: 34px; border-radius: 99px; }
 .event-time { color: var(--muted); font-size: .83rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .event-main { display: flex; min-width: 0; flex-direction: column; }
-.event-main b { overflow: hidden; text-overflow: ellipsis; }
-.event-main small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.event-row:not(.app-row) .event-main :is(b, small) { overflow: hidden; text-overflow: ellipsis; }
+.event-main small { color: var(--muted); }
 .event-main .converted-time { color: var(--accent); font-size: .75rem; }
 .event-main .recurrence-row-label { color: var(--accent); font-size: .75rem; }
 .cancelled { opacity: .62; }
@@ -218,7 +219,8 @@ input[type='color'] { width: 44px; height: 42px; padding: 3px; border: 1px solid
   .month-card { padding: 8px 5px 10px; }
   .month-grid { gap: 1px; }
   .month-day { min-height: 48px; padding-inline: 0; }
-  .event-row, .event-row.nested { grid-template-columns: 4px 100px minmax(0, 1fr) 16px; gap: 8px; }
+  .event-row, .event-row.nested { grid-template-columns: 4px 100px minmax(0, 1fr) 16px; }
+  .event-row:not(.app-row) { gap: 8px; }
   .form-grid { grid-template-columns: 1fr; }
   .event-date-row.with-time { grid-template-columns: 1fr; }
   .event-date-row + .event-date-row { padding-top: 12px; border-top: 1px solid var(--line); }
@@ -230,8 +232,9 @@ input[type='color'] { width: 44px; height: 42px; padding: 3px; border: 1px solid
   .event-row, .event-row.nested {
     grid-template-columns: 4px minmax(0, 1fr) 16px;
     grid-template-areas: 'color time icon' 'color main icon';
-    column-gap: 9px; row-gap: 2px;
+    row-gap: 2px;
   }
+  .event-row:not(.app-row) { column-gap: 9px; }
   .event-color { grid-area: color; height: 100%; min-height: 40px; }
   .event-time { grid-area: time; }
   .event-main { grid-area: main; }

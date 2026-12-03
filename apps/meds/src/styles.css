@@ -28,7 +28,7 @@
 .med-list-button:hover { background: var(--accent-soft); }
 .med-list-button > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .med-list-button small { display: block; color: var(--muted); }
-.med-list-button > .icon { color: var(--muted); flex: none; }
+.med-list-button > .icon, .med-log-edit { color: var(--muted); flex: none; }
 .med-warning, .med-error, .med-notice { padding: 6px 10px; border-radius: 8px; font-size: .9rem; overflow-wrap: anywhere; }
 .med-warning { background: var(--warn-soft); color: var(--warn); }
 .med-error { background: var(--danger-soft); color: var(--danger); }
