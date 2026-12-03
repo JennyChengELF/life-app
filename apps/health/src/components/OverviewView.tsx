@@ -53,7 +53,7 @@ export function OverviewView(props: { api: HealthApi; snap: HealthSnapshot; nav:
 
       <h2>{dateLabel(date)}健康紀錄</h2>
       {/* 2026-11-22 使用者決定：日曆下方的紀錄只能查看，不在這裡修改。 */}
-      {groups.length === 0 ? <section className="card"><p className="muted center-text">這天沒有紀錄</p></section> : groups.map((group) => <section className="card" key={group.label}><h2>{group.label}</h2><Timeline entries={group.entries} /></section>)}
+      {groups.length === 0 ? <section className="card"><p className="day-record-empty">這天沒有紀錄</p></section> : groups.map((group) => <section className="card" key={group.label}><h2>{group.label}</h2><Timeline entries={group.entries} /></section>)}
       <button type="button" className="calendar-add-button" onClick={() => nav.go('add')} aria-label={`新增 ${date} 健康紀錄`}><Icon name="plus" size={28} /></button>
       {api.busy && <p className="muted small center-text">更新中⋯⋯</p>}
       <p className="muted small center-text">數值僅供記錄參考，不能取代醫療建議。</p>

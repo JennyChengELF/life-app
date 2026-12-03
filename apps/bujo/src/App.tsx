@@ -91,7 +91,7 @@ function DayList({ entries, day, now, api, onDetails, onAdd }: {
   ].filter(({ rows }) => rows.length);
   return <section className="card">
     <div className="bujo-row"><h2>{day} 的待辦</h2><button className="primary" type="button" disabled={api.busy} onClick={onAdd}>新增待辦</button></div>
-    {!sections.length && <p className="muted">這天沒有待辦紀錄。</p>}
+    {!sections.length && <p className="day-record-empty">這天沒有待辦紀錄。</p>}
     {sections.map(({ title, rows, quick }) => <section key={title} className="bujo-section">
       <h3>{title}</h3>
       <ul className="bujo-list">{rows.map((entry) => <li key={entry.id}>

@@ -45,7 +45,7 @@ function LogList({ snap, date, open }: { snap: MedSnapshot; date: string; open: 
     <section className="card">
       <div className="med-row"><h2>{date} 的服用紀錄</h2>
         <button className="primary" onClick={() => open('new')}><Icon name="plus" size={17} /> 記一筆</button></div>
-      {entries.length ? rows(entries) : <p className="muted">這天還沒有服用紀錄。</p>}
+      {entries.length ? rows(entries) : <p className="day-record-empty">這天還沒有服用紀錄。</p>}
     </section>
     {!!pending.length && <section className="card"><h2>其他日期待補批次</h2>{rows(pending)}</section>}
   </>;

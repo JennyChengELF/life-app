@@ -366,7 +366,7 @@ function DayView({ snap, events, selected, openEvent }: DateViewProps) {
   const allDay = rows.filter((event) => event.timeType === 'allDay');
   const timed = rows.filter((event) => event.timeType !== 'allDay');
 
-  if (!rows.length) return <div className="card center muted">這天沒有行程</div>;
+  if (!rows.length) return <section className="card"><p className="day-record-empty">這天沒有行程</p></section>;
   return <>
     {allDay.length > 0 && <section className="card day-list"><h3>全天行程</h3><DayEventList events={allDay} snap={snap} openEvent={openEvent} showTime={(event) => dayTimeText(event, selected)} /></section>}
     {timed.length > 0 && <section className="card day-list"><h3>時間軸</h3><DayEventList events={timed} snap={snap} openEvent={openEvent} showTime={(event) => dayTimeText(event, selected)} /></section>}
@@ -417,7 +417,7 @@ function MonthView({ snap, events, selected, setDate, openEvent }: DateViewProps
     <>
       {unnamed > 0 && <div className="msg warn">有 {unnamed} 筆未命名行程，之後可以點開補上標題。</div>}
       <MonthCalendar selected={selected} setDate={setDate} dayInfo={info} />
-      <section className="card day-list"><h2>{dateLabel(selected)}</h2>{selectedTaiwanDay.source !== 'official' && <p className="calendar-estimate">{selectedTaiwanDay.source === 'provisional' ? '官方辦公日曆尚未公布，目前按週一至週五暫定。' : '這個年份沒有內建官方資料，目前按週一至週五推算。'}</p>}{selectedEvents.length ? <DayEventList events={selectedEvents} snap={snap} openEvent={openEvent} /> : <p className="muted empty">這天沒有行程</p>}</section>
+      <section className="card day-list"><h2>{dateLabel(selected)}</h2>{selectedTaiwanDay.source !== 'official' && <p className="calendar-estimate">{selectedTaiwanDay.source === 'provisional' ? '官方辦公日曆尚未公布，目前按週一至週五暫定。' : '這個年份沒有內建官方資料，目前按週一至週五推算。'}</p>}{selectedEvents.length ? <DayEventList events={selectedEvents} snap={snap} openEvent={openEvent} /> : <p className="day-record-empty">這天沒有行程</p>}</section>
     </>
   );
 }

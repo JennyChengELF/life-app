@@ -37,7 +37,7 @@ export function CalendarView({ snap, date, setDate, onAdd, onEdit }: { snap: Wat
           <p className="by-drink">{byDrink.map((item) => <span key={item.drink}><i className="dot" style={{ background: drinkColor(item.drink, snap.drinks) }} />{item.drink} {item.ml.toLocaleString()}</span>)}</p>
         )}
         {day?.locked && <p className="muted small center-text">這天的目標已鎖定（{goal.toLocaleString()} ml）</p>}
-        {logs.length === 0 ? <p className="muted center-text">這天沒有紀錄</p> : (
+        {logs.length === 0 ? <p className="day-record-empty">這天沒有紀錄</p> : (
           <ul className="app-row-list day-record-list">
             {logs.map((item) => (
               <li key={item.id} className="app-row water-log-row">

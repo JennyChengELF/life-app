@@ -48,7 +48,6 @@
 .day-marks em { color: var(--muted); font-style: normal; font-size: .62rem; }
 .day-list h2 { margin-bottom: 5px; }
 .calendar-estimate { margin: 2px 0 8px; padding: 7px 9px; border-radius: 9px; background: var(--warn-soft); color: var(--warn); font-size: .8rem; }
-.empty { padding: 16px 0 4px; text-align: center; }
 
 /* 共用行程列 */
 .event-row {

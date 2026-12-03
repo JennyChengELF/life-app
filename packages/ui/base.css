@@ -436,3 +436,6 @@ button.app-row:hover { background: var(--bg); }
 .app-row small { display: block; color: var(--muted); }
 .app-row .app-row-value { margin-inline-start: auto; text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .day-record-list .app-row-value { max-width: 48%; white-space: normal; overflow-wrap: anywhere; }
+
+/* （2026-12-03 使用者決定：日曆下方的空白提示共用字色、字級和留白。） */
+.day-record-empty { margin: 0; padding: 12px 4px; color: var(--muted); font-size: 0.95rem; line-height: 1.5; text-align: center; }

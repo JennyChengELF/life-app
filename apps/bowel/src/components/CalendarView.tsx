@@ -35,7 +35,7 @@ export function CalendarView({ api, snap, date, setDate, onAdd, onEdit, onIssues
       {diar && <div className="msg warn">這天排便 {diar.count} 次、偏稀，記得補充水分。</div>}
       <MonthCalendar selected={date} setDate={setDate} dayInfo={dayInfo} maxDate={todayKey()} />
       <h2>{dateLabel(date)}排便紀錄</h2>
-      {logs.length === 0 ? <section className="card"><p className="muted center-text">這天沒有紀錄</p></section> : logs.map((log) => <ReadonlyLog key={log.id} log={log} onEdit={() => onEdit(log)} />)}
+      {logs.length === 0 ? <section className="card"><p className="day-record-empty">這天沒有紀錄</p></section> : logs.map((log) => <ReadonlyLog key={log.id} log={log} onEdit={() => onEdit(log)} />)}
       <button type="button" className="calendar-add-button" onClick={onAdd} aria-label={`新增 ${date} 排便紀錄`}><Icon name="plus" size={28} /></button>
       {api.busy && <p className="muted small center-text">更新中⋯</p>}
       <p className="muted small center-text">顏色標示僅供紀錄參考，不能取代醫療建議。</p>

@@ -61,7 +61,7 @@ export function DayInvestmentList({ day, snap, onOpen, shortages }: {
   const rows = changes(snap.events.filter((row) => !row.removePending), snap.assets).filter((row) => row.date === day);
   return <div className="invest-day-list">
     <h2>{day} 投資紀錄</h2>
-    {!rows.length && <p className="card hint">這天沒有投資紀錄</p>}
+    {!rows.length && <section className="card"><p className="day-record-empty">這天沒有投資紀錄</p></section>}
     {assetKinds.map(({ kind, label }) => {
       const group = rows.filter((row) => (row.asset?.kind ?? 'pending') === kind);
       if (!group.length) return null;
