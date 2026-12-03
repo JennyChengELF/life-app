@@ -117,7 +117,24 @@
 .more-toggle { border: 0; background: none; color: var(--accent); padding-left: 0; margin-bottom: 8px; }
 .more-fields { border-top: 1px solid var(--line); padding-top: 12px; }
 .reminder-fields { border-top: 1px solid var(--line); padding-top: 8px; }
-.calendar-bujo-option { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--line); padding-top: 10px; }
+.event-extra-options { border-top: 1px solid var(--line); padding-top: 10px; }
+.event-extra-options > summary, .calendar-stats-history > summary { cursor: pointer; font-weight: 600; }
+.event-extra-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 8px; }
+.event-extra-fields label { display: flex; gap: 5px; align-items: center; min-height: 38px; }
+.event-extra-fields input[type='checkbox'] { width: auto; margin: 0; flex: none; }
+.elapsed-option-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: clamp(5px, 2vw, 14px); align-items: center; max-width: 360px; }
+.elapsed-option-row label { white-space: nowrap; }
+.elapsed-option-row .elapsed-stop-date { display: grid; grid-template-columns: max-content minmax(0, 1fr); min-width: 0; font-size: .85rem; }
+.elapsed-stop-date input { width: 100%; min-width: 0; padding-inline: 5px; }
+.elapsed-stop-date:has(input:disabled) { color: var(--muted); }
+.elapsed-stop-date input:disabled { background: var(--bg); color: var(--muted); opacity: .65; }
+.calendar-stats-tabs { margin-inline: 0 auto; }
+.calendar-stats-tabs button { min-height: 36px; }
+.calendar-stats-list { list-style: none; padding: 0; margin: 0; }
+.calendar-stats-list > li { padding: 8px 0; overflow-wrap: anywhere; }
+.calendar-stats-list > li + li { border-top: 1px solid var(--line); }
+.calendar-stats-empty { margin: 8px 0 0; }
+.calendar-stats-history[open] > summary { margin-bottom: 8px; }
 .reminder-toggle { display: block; }
 .reminder-rule { margin: 8px 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
 .recurrence-fields { margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
@@ -221,6 +238,8 @@ input[type='color'] { width: 44px; height: 42px; padding: 3px; border: 1px solid
   .trip-days { padding-left: 18px; }
 }
 @media (max-width: 400px) {
+  .elapsed-option-row > label:first-child { font-size: .9rem; }
+  .elapsed-stop-date input { font-size: .85rem; }
   .event-row, .event-row.nested {
     grid-template-columns: 4px minmax(0, 1fr) 16px;
     grid-template-areas: 'color time icon' 'color main icon';

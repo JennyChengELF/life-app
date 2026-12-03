@@ -25,7 +25,7 @@
  * 21：新增子彈筆記 APP（2026-11-26）
  * 22：子彈筆記與行事曆連動（2026-11-26）
  */
-export const SCHEMA_VERSION = 23;
+export const SCHEMA_VERSION = 24;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -694,6 +694,9 @@ export const TABLES = {
       { name: 'reminders', type: 'text', label: '行程提醒設定 JSON' },
       { name: 'createdVia', type: 'text', label: '在哪裡輸入（calendar、sheet）' },
       ...systemCols,
+      { name: 'elapsedEnabled', type: 'bool', label: '顯示經過時間（TRUE）' },
+      { name: 'elapsedStopDate', type: 'date', label: '停止累積日期（選填）' },
+      { name: 'countdownEnabled', type: 'bool', label: '顯示倒數日（TRUE）' },
     ],
   },
   calendarSettings: {

@@ -22,6 +22,7 @@ import { TAIWAN_CALENDAR_GROUP_NAME, TAIWAN_CALENDAR_GROUP_SOURCE, taiwanSpecial
 import { calendarReminderLeadDays, calendarReminderTime, parseCalendarReminders, type CalendarReminder } from './calendar-reminders';
 import { addSharedTag, loadSharedTags, readTagIds, writeTagIds, type SharedTag } from './shared-tags';
 import { personAnniversaryOccurrences, readPersonAnniversaries, type PersonAnniversarySettings } from './person-anniversaries';
+import { parseDateText } from './time';
 
 export const DEFAULT_CALENDAR_TIME_ZONE = 'Asia/Taipei';
 export const DEFAULT_CALENDAR_COLOR = '#1f6fd1';
@@ -82,6 +83,9 @@ export interface CalendarEventInput {
   reminders?: CalendarReminder[];
   peopleIds?: string[];
   tagIds?: string[];
+  elapsedEnabled?: boolean;
+  elapsedStopDate?: string | null;
+  countdownEnabled?: boolean;
   bujoEnabled?: boolean;
   bujoSeriesId?: string | null;
   bujoDateShift?: number;
@@ -343,6 +347,9 @@ function eventValues(input: CalendarEventInput): RowValues {
     reminders: reminders.length ? JSON.stringify(reminders) : null,
     ...(input.peopleIds === undefined ? {} : { peopleIds: uniquePersonIds(input.peopleIds).join(',') || null }),
     ...(input.tagIds === undefined ? {} : { tagIds: writeTagIds(input.tagIds) }),
+    ...(input.elapsedEnabled === undefined ? {} : { elapsedEnabled: input.elapsedEnabled }),
+    ...(input.elapsedStopDate === undefined ? {} : { elapsedStopDate: input.elapsedStopDate }),
+    ...(input.countdownEnabled === undefined ? {} : { countdownEnabled: input.countdownEnabled }),
     ...(input.bujoEnabled === undefined ? {} : { bujoEnabled: input.bujoEnabled }),
     ...(input.bujoSeriesId === undefined ? {} : { bujoSeriesId: input.bujoSeriesId }),
     ...(input.bujoDateShift === undefined ? {} : { bujoDateShift: input.bujoDateShift || null }),
@@ -385,6 +392,7 @@ function validateEvent(input: CalendarEventInput) {
   const endDate = input.timeType === 'point' ? input.startDate : input.endDate;
   if (!DATE_RE.test(input.startDate) || !DATE_RE.test(endDate)) throw new Error('請填正確的日期');
   if (endDate < input.startDate) throw new Error('結束日期不能早於開始日期');
+  if (input.elapsedStopDate && parseDateText(input.elapsedStopDate) !== input.elapsedStopDate) throw new Error('請填正確的停止累積日期');
   if (input.timeType !== 'allDay' && (!input.startTime || !TIME_RE.test(input.startTime))) throw new Error('請填正確的開始時間');
   if (input.timeType === 'range' && (!input.endTime || !TIME_RE.test(input.endTime))) throw new Error('請填正確的結束時間');
   const separateRouteZones = input.timeMode === 'fixedZone' && input.locationType === 'route' && input.startTimeZone !== input.endTimeZone;
@@ -684,6 +692,13 @@ export class CalendarStore {
         issues.push({ table: 'calendarEvents', rowNumber: r.rowNumber, text: '提醒設定格式不正確，請在行事曆重新設定' });
         reminders = reminders.filter((rule) => rule.kind === 'custom');
       }
+      for (const [field, label] of [
+        ['elapsedEnabled', '經過時間'],
+        ['elapsedStopDate', '停止累積日期'],
+        ['countdownEnabled', '倒數日'],
+      ] as const) {
+        if (r.errors.includes(field)) issues.push({ table: 'calendarEvents', rowNumber: r.rowNumber, text: `${label}格式不正確` });
+      }
       loadedEvents.push({
         rowNumber: r.rowNumber,
         id,
@@ -712,6 +727,9 @@ export class CalendarStore {
         reminders,
         peopleIds: uniquePersonIds((str(r.values.peopleIds) ?? '').split(',')),
         tagIds: readTagIds(r.values.tagIds),
+        elapsedEnabled: bool(r.values.elapsedEnabled),
+        elapsedStopDate: str(r.values.elapsedStopDate),
+        countdownEnabled: bool(r.values.countdownEnabled),
         bujoEnabled: bool(r.values.bujoEnabled),
         bujoSeriesId: str(r.values.bujoSeriesId),
         bujoDateShift: Math.trunc(num(r.values.bujoDateShift)),
@@ -1028,6 +1046,9 @@ export class CalendarStore {
       recurrenceParentId: null,
       recurrenceInstanceKey: null,
       recurrenceExceptions: newExceptions,
+      elapsedEnabled: statusOnly ? master.elapsedEnabled : input.elapsedEnabled ?? master.elapsedEnabled,
+      elapsedStopDate: statusOnly || input.elapsedStopDate === undefined ? master.elapsedStopDate : input.elapsedStopDate,
+      countdownEnabled: statusOnly ? master.countdownEnabled : input.countdownEnabled ?? master.countdownEnabled,
       // （2026-11-26 使用者決定：改期與分段後，子彈筆記沿用同一筆及同一組統計。）
       bujoEnabled: changeBujo ? input.bujoEnabled : master.bujoEnabled,
       bujoSeriesId: master.bujoSeriesId ?? master.id,

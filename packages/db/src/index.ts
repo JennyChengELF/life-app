@@ -13,6 +13,7 @@ export * from './lab';
 export * from './bowel';
 export * from './hub';
 export * from './calendar';
+export * from './calendar-stats';
 export * from './calendar-time';
 export * from './calendar-recurrence';
 export * from './calendar-reminders';

@@ -8,6 +8,7 @@ import { WeekDateStrip } from '@life/ui/week-date-strip';
 import { TimeField } from '@life/ui/time-field';
 import { CalendarReminderList } from '@life/ui/calendar-reminder-list';
 import { ReminderFields } from './ReminderFields';
+import { CalendarStatsView } from './CalendarStatsView';
 import { PeopleFields, personLabel } from '@life/ui/people-fields';
 import { TagPicker, tagLabel } from '@life/ui/tag-picker';
 import {
@@ -51,7 +52,7 @@ import { useCalendar, type CalendarApi } from './useCalendar';
 import { AppSwitcher } from '@life/ui/app-switcher';
 
 const HOME_URL = import.meta.env.DEV ? `http://${location.hostname}:5172/` : '../';
-type MainTab = 'add' | 'calendar' | 'more';
+type MainTab = 'add' | 'calendar' | 'stats' | 'more';
 type Tab = MainTab | 'agenda' | 'groups' | 'timezones' | 'data' | 'issues';
 type AgendaMode = 'upcoming' | 'history' | 'month';
 type CalendarView = 'month' | 'week' | 'day';
@@ -59,15 +60,16 @@ const CALENDAR_VIEWS = [['month', '月'], ['week', '週'], ['day', '日']] as co
 const TABS: AppTabItem<MainTab>[] = [
   { key: 'add', icon: 'plus', label: '新增' },
   { key: 'calendar', icon: 'calendar', label: '日曆' },
+  { key: 'stats', icon: 'chart', label: '統計' },
   { key: 'more', icon: 'more', label: '更多' },
 ];
-const tabOf = (tab: Tab): MainTab => tab === 'add' || tab === 'calendar' || tab === 'more' ? tab : 'more';
+const tabOf = (tab: Tab): MainTab => TABS.find((item) => item.key === tab)?.key ?? 'more';
 type Open =
   | { kind: 'detail'; id: string }
   | { kind: 'form'; eventId: string | null; date: string; parentId: string | null }
   | { kind: 'join-trip'; parentId: string }
   | { kind: 'move-child'; eventId: string }
-  | { kind: 'recurrence-scope'; event: CalendarEvent; action: 'edit' | 'cancel' | 'restore' | 'delete'; input?: CalendarEventInput }
+  | { kind: 'recurrence-scope'; event: CalendarEvent; action: 'edit' | 'cancel' | 'restore' | 'delete'; input?: CalendarEventInput; seriesStatsChanged?: boolean }
   | { kind: 'trip-change'; event: CalendarEvent; input: CalendarEventInput; step: 'scope' | 'children'; choices: Record<string, ChildChoice> };
 type ChildChoice = { action: 'move' | 'detach' | 'cancel'; startDate: string; endDate: string };
 
@@ -95,6 +97,11 @@ const groupOf = (snap: CalendarSnapshot, e: CalendarEvent) => snap.groups.find((
 const timeText = (e: CalendarEvent) => e.timeType === 'allDay' ? '全天' : e.timeType === 'point' ? e.startTime! : `${e.startTime}～${e.endTime}`;
 const rangeText = (e: CalendarEvent) => e.startDate === e.endDate ? dateLabel(e.startDate, true) : `${slashDateLabel(e.startDate)}～${slashDateLabel(e.endDate)}`;
 const weekStart = (date: string) => addDateDays(date, -new Date(`${date}T00:00:00Z`).getUTCDay());
+const statsOptions = (event: CalendarEventInput) => ({
+  elapsedEnabled: event.elapsedEnabled ?? false,
+  elapsedStopDate: event.elapsedStopDate ?? null,
+  countdownEnabled: event.countdownEnabled ?? false,
+});
 const eventInput = (e: CalendarEvent): CalendarEventInput => ({
   title: e.title,
   groupId: e.groupId,
@@ -125,6 +132,7 @@ const eventInput = (e: CalendarEvent): CalendarEventInput => ({
   reminders: e.reminders ?? [],
   peopleIds: e.peopleIds ?? [],
   tagIds: e.tagIds ?? [],
+  ...statsOptions(e),
   bujoEnabled: e.bujoEnabled ?? false,
 });
 
@@ -188,7 +196,13 @@ export function App() {
     }
     if (current) {
       if (current.isRecurrenceInstance) {
-        setOpen({ kind: 'recurrence-scope', event: current, action: 'edit', input });
+        const master = snap.recurrenceMasters.find((event) => event.id === current.recurrenceParentId) ?? current;
+        const before = statsOptions(master);
+        const after = statsOptions(input);
+        const seriesStatsChanged = before.elapsedEnabled !== after.elapsedEnabled
+          || before.elapsedStopDate !== after.elapsedStopDate
+          || before.countdownEnabled !== after.countdownEnabled;
+        setOpen({ kind: 'recurrence-scope', event: current, action: 'edit', input, seriesStatsChanged });
         return false;
       }
       const children = snap.events.filter((e) => e.parentEventId === current.id);
@@ -260,6 +274,7 @@ export function App() {
               openEvent={(id) => setOpen({ kind: 'detail', id })}
             />
           )}
+          {tab === 'stats' && <CalendarStatsView snapshot={snap} />}
           {tab === 'more' && <MoreView issues={snap.issues.length} open={(next) => { setTab(next); window.scrollTo(0, 0); }} />}
           {tab === 'agenda' && <><MoreBack onClick={() => setTab('more')} /><AgendaView snap={snap} events={visibleEvents} selectedMonth={selectedDate.slice(0, 7)} openEvent={(id) => setOpen({ kind: 'detail', id })} /></>}
           {tab === 'groups' && <><MoreBack onClick={() => setTab('more')} /><GroupsView api={api} snap={snap} /></>}
@@ -602,7 +617,8 @@ function EventForm({ snap, event, initialDate, parentId, busy, hideStartDate = f
   onAddTag: (name: string) => Promise<string | undefined>;
 }) {
   const initialParent = findCalendarParent(snap, parentId);
-  const [form, setForm] = useState<CalendarEventInput>(() => event ? eventInput(event) : {
+  const master = snap.recurrenceMasters.find((item) => item.id === event?.recurrenceParentId);
+  const [form, setForm] = useState<CalendarEventInput>(() => event ? { ...eventInput(event), ...statsOptions(master ?? event) } : {
     title: '', groupId: initialParent?.groupId ?? snap.defaultGroupId, parentEventId: parentId, timeType: 'point', startDate: initialDate, startTime: '09:00', startTimeZone: snap.currentTimeZone, startUtcOffset: null, startDisambiguation: 'earlier', endDate: initialDate, endTime: null, endTimeZone: snap.currentTimeZone, endUtcOffset: null, endDisambiguation: 'earlier', timeMode: 'fixedZone', timeZoneInferred: false, locationType: null, startPlace: null, endPlace: null, url: null, note: null, status: 'scheduled', recurrence: null, recurrenceParentId: null, recurrenceInstanceKey: null, recurrenceExceptions: [],
   });
   const [more, setMore] = useState(!!event || !!form.startPlace || !!form.url || !!form.note || !!form.recurrence);
@@ -701,13 +717,38 @@ function EventForm({ snap, event, initialDate, parentId, busy, hideStartDate = f
     />
     <TagPicker tags={snap.sharedTags} selected={form.tagIds ?? selectedParent?.tagIds ?? []} busy={busy} onChange={(ids) => set('tagIds', ids)} onAdd={onAddTag} />
     <ReminderFields rules={form.reminders ?? []} allDay={form.timeType === 'allDay'} startDate={form.startDate} startTime={form.startTime} onChange={(rules) => set('reminders', rules)} />
-    <label className="calendar-bujo-option"><input type="checkbox" checked={form.bujoEnabled ?? false}
-      onChange={(e) => set('bujoEnabled', e.target.checked)} /> 同時加入子彈筆記待辦</label>
+    <EventExtraOptions form={form} set={set} />
     <div className="sticky-form-actions">
       <button type="submit" className="primary" disabled={busy}>儲存</button>
       <button type="button" onClick={onCancel}>取消</button>
     </div>
   </form>;
+}
+
+function EventExtraOptions({ form, set }: {
+  form: CalendarEventInput;
+  set: <K extends keyof CalendarEventInput>(key: K, value: CalendarEventInput[K]) => void;
+}) {
+  const [expanded, setExpanded] = useState(() => !!(form.elapsedEnabled || form.countdownEnabled || form.bujoEnabled));
+  return <details className="event-extra-options" open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
+    <summary>額外選項</summary>
+    <div className="event-extra-fields">
+      {/* （2026-12-03 使用者決定：經過時間與停止累積日期在同一列。） */}
+      <div className="elapsed-option-row">
+        <label><input type="checkbox" checked={form.elapsedEnabled ?? false}
+          onChange={(event) => set('elapsedEnabled', event.target.checked)} />經過時間</label>
+        <label className="elapsed-stop-date">
+          <span>停止累積日期</span>
+          <input type="date" value={form.elapsedStopDate ?? ''} disabled={!form.elapsedEnabled}
+            onChange={(event) => set('elapsedStopDate', event.target.value || null)} />
+        </label>
+      </div>
+      <label><input type="checkbox" checked={form.countdownEnabled ?? false}
+        onChange={(event) => set('countdownEnabled', event.target.checked)} />倒數日</label>
+      <label><input type="checkbox" checked={form.bujoEnabled ?? false}
+        onChange={(event) => set('bujoEnabled', event.target.checked)} />同時加入子彈筆記待辦</label>
+    </div>
+  </details>;
 }
 
 function EventReminderDetails({ event }: { event: CalendarEvent }) {
@@ -783,7 +824,18 @@ function RecurrenceScopeView({ api, data, onCancel, onDone }: { api: CalendarApi
     });
     if (ok) onDone(data.input?.startDate ?? data.event.startDate);
   };
-  return <section className="card recurrence-scope"><div className="form-head"><button className="icon-btn" onClick={onCancel} aria-label="返回"><Icon name="left" /></button><div><h2>{labels.title}</h2><p className="muted small">{data.event.title}・{slashDateLabel(data.event.startDate)}</p></div></div><p>預設只處理目前選到的這一次。</p><div className="scope-options"><button className="primary" disabled={api.busy} onClick={() => apply('single')}>只{labels.verb}這一次</button><button disabled={api.busy} onClick={() => apply('future')}>{labels.verb}這一次和之後</button><button disabled={api.busy} onClick={() => apply('all')}>{labels.verb}全部重複行程</button></div>{data.action === 'delete' && <p className="muted small">刪除後仍保留資料，不提供永久刪除。</p>}</section>;
+  return <section className="card recurrence-scope">
+    <div className="form-head"><button className="icon-btn" onClick={onCancel} aria-label="返回"><Icon name="left" /></button>
+      <div><h2>{labels.title}</h2><p className="muted small">{data.event.title}・{slashDateLabel(data.event.startDate)}</p></div>
+    </div>
+    <p>{data.seriesStatsChanged ? '經過時間與倒數日按系列設定，請選「這一次和之後」或「全部重複行程」。' : '預設只處理目前選到的這一次。'}</p>
+    <div className="scope-options">
+      <button className={data.seriesStatsChanged ? undefined : 'primary'} disabled={api.busy || data.seriesStatsChanged} onClick={() => apply('single')}>只{labels.verb}這一次</button>
+      <button disabled={api.busy} onClick={() => apply('future')}>{labels.verb}這一次和之後</button>
+      <button disabled={api.busy} onClick={() => apply('all')}>{labels.verb}全部重複行程</button>
+    </div>
+    {data.action === 'delete' && <p className="muted small">刪除後仍保留資料，不提供永久刪除。</p>}
+  </section>;
 }
 
 function JoinTripView({ api, snap, parent, onCancel, onDone }: { api: CalendarApi; snap: CalendarSnapshot; parent: CalendarEvent; onCancel: () => void; onDone: () => void }) {
