@@ -192,7 +192,7 @@ function MaturityForm({ api, snap, acc, dep, kind, onDone }: { api: MoneyApi; sn
       <label className="field">
         利息（{acc.currency}）
         <input inputMode="decimal" value={interest} onChange={(e) => setInterest(e.target.value)} />
-        <span className="hint">照利率估算，請改成實際拿到的</span>
+        <span className="field-help">照利率估算，請改成實際拿到的</span>
       </label>
       {kind === 'close' ? (
         <>

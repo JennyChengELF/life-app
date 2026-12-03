@@ -805,7 +805,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                           </span>
                         )}
                       </div>
-                      <p className="hint">會記成 {installN} 筆，每個月同一天一筆（備註「1/{installN} 期」⋯⋯），每一期算在那個月的預算。</p>
+                      <p className="field-help">會記成 {installN} 筆，每個月同一天一筆（備註「1/{installN} 期」⋯⋯），每一期算在那個月的預算。</p>
                     </>
                   )}
                 </div>
@@ -887,7 +887,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                       轉入帳戶收到多少（{to.currency}）
                       <AmountInput value={f.toAmount} onChange={(n) => set({ toAmount: n })} />
                       {f.amount && f.toAmount ? (
-                        <span className="hint">
+                        <span className="field-help">
                           匯率：1 {to.currency === 'TWD' ? from.currency : to.currency} ≈{' '}
                           {to.currency === 'TWD' ? (f.toAmount / f.amount).toFixed(4) : (f.amount / f.toAmount).toFixed(5)}{' '}
                           {to.currency === 'TWD' ? 'TWD' : from.currency}

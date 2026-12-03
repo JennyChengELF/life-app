@@ -102,7 +102,6 @@
 .form-head h2 { margin: 0; }
 .field { display: block; color: var(--muted); font-size: .88rem; margin-bottom: 11px; }
 .field input { display: block; }
-.field-help { display: block; margin-top: 5px; }
 .parent-fixed { display: flex; flex-direction: column; margin-top: 4px; padding: 10px 12px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
 .parent-fixed small { color: var(--muted); }
 .form-error { color: var(--danger); background: var(--danger-soft); border-radius: 10px; padding: 9px 11px; margin: -2px 0 11px; }

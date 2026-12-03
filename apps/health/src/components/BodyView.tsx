@@ -74,7 +74,7 @@ export function BodyView({ api, snap, editing, initialTime, nav }: { api: Health
         </div>
         {pair && <PctKgHint kg={kg} pct={parseNum(vals[pair.pct] ?? '')} val={parseNum(vals[pair.kg] ?? '')} />}
         {isBmi && (
-          <span className="hint">
+          <span className="field-help">
             {autoBmi != null ? `自動算：${autoBmi.toFixed(1)}（身高 ${height} cm）` : height ? `填體重後自動算（身高 ${height} cm）` : '填了身高就會自動算'}
           </span>
         )}
@@ -98,7 +98,7 @@ export function BodyView({ api, snap, editing, initialTime, nav }: { api: Health
           <div className="choice">
             {BODY_TIMINGS.map((option) => <button key={option} type="button" className={timing === option ? 'active' : ''} onClick={() => setTiming(option)}>{option}</button>)}
           </div>
-          <span className="hint">起床後、平常活動期間，或睡前；趨勢與升降會分開比較。</span>
+          <span className="field-help">起床後、平常活動期間，或睡前；趨勢與升降會分開比較。</span>
         </div>
         <div className="form-grid">{shown.map(input)}</div>
         {hidden.length > 0 && (
@@ -166,7 +166,7 @@ function PctKgHint({ kg, pct, val }: { kg: number | null; pct: number | null; va
   if (kg == null || pct == null || !(kg > 0) || Number.isNaN(kg) || Number.isNaN(pct)) return null;
   const calc = Math.round(kg * pct * 10) / 1000;
   const off = val != null && !Number.isNaN(val) && Math.abs(calc - val) >= PCT_KG_TOLERANCE - 1e-9;
-  return <span className={off ? 'hint off' : 'hint'}>{off ? '⚠️ ' : ''}體重 × % = {calc.toFixed(1)} kg</span>;
+  return <span className={off ? 'field-help warn' : 'field-help'}>{off ? '⚠️ ' : ''}體重 × % = {calc.toFixed(1)} kg</span>;
 }
 
 /** 體重 × % 和填的 kg 對不起來：讓使用者決定改 kg / 改 % / 不用改 */

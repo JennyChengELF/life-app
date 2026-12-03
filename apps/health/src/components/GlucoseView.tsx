@@ -176,7 +176,7 @@ function GlucoseForm({ api, nav, rec, initialTime }: { api: HealthApi; nav: Nav;
               setPicked(true);
             }}
           />
-          {!picked && <span className="hint">依時間自動選的，不對可以改</span>}
+          {!picked && <span className="field-help">依時間自動選的，不對可以改</span>}
         </div>
         {(timing === '飯前' || timing === '飯後2小時') && (
           <div className="field">

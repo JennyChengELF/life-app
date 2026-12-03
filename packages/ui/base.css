@@ -183,6 +183,9 @@ button.link { border: 0; background: none; color: var(--accent); padding: 4px 6p
 .field { display: block; margin-bottom: 10px; font-size: 0.9rem; color: var(--muted); }
 .field input { margin-top: 4px; color: var(--text); }
 :where(.app:not(.hub)) .field > :is(select, textarea) { display: block; margin-top: 4px; }
+/* （2026-12-03 使用者決定：表單欄位下方的說明共用字級、顏色與留白。） */
+.field-help { display: block; margin: 4px 0 0; color: var(--muted); font-size: 0.85rem; line-height: 1.45; overflow-wrap: anywhere; }
+.field-help.warn { color: var(--warn); }
 .people-fields { border-top: 1px solid var(--line); padding: 8px 0; }
 .selected-people { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; padding: 0; list-style: none; }
 .selected-people li { display: flex; align-items: center; border-radius: 10px; padding: 2px 5px 2px 9px; background: var(--accent-soft); font-size: .88rem; overflow-wrap: anywhere; }

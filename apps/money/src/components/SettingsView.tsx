@@ -92,7 +92,7 @@ export function AccountForm({
           <input inputMode="decimal" value={bal} onChange={(e) => setBal(e.target.value)} />
         </label>
       </div>
-      <p className="hint">期初餘額是計算的起點，那天之後的紀錄才算進去；沒填就不顯示餘額。</p>
+      <p className="field-help">期初餘額是計算的起點，那天之後的紀錄才算進去；沒填就不顯示餘額。</p>
       {d.type === '信用卡' && (
         <div className="row">
           <label className="field" style={{ flex: 1 }}>

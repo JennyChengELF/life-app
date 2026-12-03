@@ -57,7 +57,6 @@ button.full { width: 100%; margin-bottom: 12px; }
 .input-unit { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 .input-unit input { margin-top: 0; }
 .unit { color: var(--muted); font-size: 0.85rem; min-width: 1.5em; white-space: nowrap; }
-.hint { display: block; font-size: 0.78rem; color: var(--accent); margin-top: 2px; }
 .req { color: var(--danger); }
 .warn-card { background: var(--warn-soft); border-color: transparent; }
 .warn-card h2 { color: var(--warn); }
@@ -84,10 +83,6 @@ button.full { width: 100%; margin-bottom: 12px; }
 .editor { background: var(--bg); border-radius: 10px; padding: 10px; margin: 6px 0; list-style: none; }
 .log-list { list-style: none; margin: 0; padding: 0; }
 .log-time { color: var(--muted); font-variant-numeric: tabular-nums; }
-.field .hint, .field .req { color: inherit; }
-.field .hint { color: var(--accent); }
-.field .req { color: var(--danger); }
-.field .hint.off { color: var(--warn); }
 
 /* 多條線、參考線 */
 .chart .line.s1, .chart .pt.s1, .chart .pt-last.s1, .chart .pt-hover.s1 { stroke: var(--s1); }
