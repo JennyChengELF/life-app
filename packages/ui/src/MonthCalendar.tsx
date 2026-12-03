@@ -1,8 +1,11 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { addDays, startOfDay, todayKey } from '@life/db';
 import { DateSwitcher } from './DateSwitcher';
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
+const FIRST_YEAR = 1000;
+const LAST_YEAR = 9999;
 
 export interface MonthCalendarMark {
   /** CSS 顏色；可使用 var(--ok) 等共用色彩變數。 */
@@ -60,36 +63,82 @@ export function MonthCalendar({
 }) {
   const [month, setMonth] = useState(monthOf(selected));
   useEffect(() => setMonth(monthOf(selected)), [selected]);
+  const [pickerYear, setPickerYear] = useState('');
+  const [pickerMonth, setPickerMonth] = useState(1);
+  const picker = useRef<HTMLDialogElement>(null);
+  const pickerTitle = useId();
 
   const today = todayKey();
   const dates = monthDates(month);
+  const earliestMonth = `${FIRST_YEAR}-01`;
+  const latestMonth = maxDate ? monthOf(maxDate) : `${LAST_YEAR}-12`;
   const nextMonth = shiftMonth(month, 1);
-  const nextDisabled = !!maxDate && nextMonth > monthOf(maxDate);
+  const title = `${month.replace('-', ' 年 ')} 月`;
+  const [latestYear, latestMonthNumber] = latestMonth.split('-').map(Number);
+  const lastPickerMonth = Number(pickerYear) === latestYear ? latestMonthNumber : 12;
+  const chosenMonth = Math.min(pickerMonth, lastPickerMonth);
+  const canJump = /^\d{4}$/.test(pickerYear) && Number(pickerYear) >= FIRST_YEAR && Number(pickerYear) <= latestYear;
+  const openPicker = () => {
+    const [year, value] = month.split('-');
+    setPickerYear(year);
+    setPickerMonth(Number(value));
+    picker.current?.showModal();
+  };
   const goToday = () => {
-    setMonth(monthOf(today));
-    setDate(today);
+    const resetDate = maxDate && today > maxDate ? maxDate : today;
+    setMonth(monthOf(resetDate));
+    setDate(resetDate);
   };
 
+  // （2026-12-03 使用者決定：所有 APP 的月曆標題可快速跳到指定年月，仍須另選日期。）
   return (
     <section className="card date-calendar-card">
       <DateSwitcher
-        title={`${month.replace('-', ' 年 ')} 月`}
+        title={title}
         previousLabel="上個月"
         nextLabel="下個月"
         onPrevious={() => setMonth(shiftMonth(month, -1))}
         onNext={() => setMonth(nextMonth)}
-        nextDisabled={nextDisabled}
+        previousDisabled={month <= earliestMonth}
+        nextDisabled={month >= latestMonth}
         reset={{ label: '回到今天', onClick: goToday }}
+        titleAction={{ label: `${title}，選擇年月`, onClick: openPicker }}
       />
+      <dialog ref={picker} className="date-calendar-picker" aria-labelledby={pickerTitle}>
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          if (!canJump) return;
+          setMonth(`${pickerYear}-${String(chosenMonth).padStart(2, '0')}`);
+          picker.current?.close();
+        }}>
+          <h2 id={pickerTitle}>選擇年月</h2>
+          <div className="date-calendar-picker-fields">
+            <label className="field">年份
+              <input type="text" inputMode="numeric" maxLength={4} value={pickerYear} onChange={(event) => setPickerYear(event.target.value)} />
+            </label>
+            <label className="field">月份
+              <select value={chosenMonth} onChange={(event) => setPickerMonth(Number(event.target.value))}>
+                {MONTHS.map((value) => <option key={value} value={value} disabled={value > lastPickerMonth}>{value} 月</option>)}
+              </select>
+            </label>
+          </div>
+          {!canJump && <p className="field-help">請輸入 {FIRST_YEAR} 到 {latestYear} 之間的年份。</p>}
+          <div className="date-calendar-picker-actions">
+            <button type="button" onClick={() => picker.current?.close()}>取消</button>
+            <button type="submit" className="primary" disabled={!canJump}>跳到此月</button>
+          </div>
+        </form>
+      </dialog>
       <div className="date-calendar-grid">
         {WEEK.map((weekday) => <div className="date-calendar-weekday" key={weekday}>{weekday}</div>)}
         {dates.map((date) => {
           const info = dayInfo?.(date) ?? null;
-          const disabled = !!maxDate && date > maxDate;
+          const disabled = date.length !== 10 || (!!maxDate && date > maxDate);
           const outside = !date.startsWith(month);
           const marks = (wrapMarks ? info?.marks : info?.marks?.slice(0, 3)) ?? [];
           return (
             <button
+              type="button"
               key={date}
               className={[
                 'date-calendar-day',
@@ -103,7 +152,7 @@ export function MonthCalendar({
               aria-label={[date, info?.label].filter(Boolean).join('，')}
               title={info?.label}
             >
-              <span>{Number(date.slice(8))}</span>
+              <span>{Number(date.slice(-2))}</span>
               <span className={`date-calendar-marks${wrapMarks ? ' wrap-marks' : ''}`} aria-hidden="true">
                 {marks.map((mark, index) => (
                   <i
