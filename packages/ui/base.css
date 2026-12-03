@@ -196,12 +196,13 @@ button.link { border: 0; background: none; color: var(--accent); padding: 4px 6p
 .issues { max-width: 640px; }
 .problems { color: var(--warn); margin: 6px 0; padding-left: 20px; font-size: 0.9rem; }
 
-/* ── 提示 ── */
+/* （2026-12-03 使用者決定：底部提示共用位置、顏色和外框樣式。） */
 .toast {
   position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(76px + env(safe-area-inset-bottom));
   background: #263445; color: #fff; padding: 8px 8px 8px 16px; border-radius: 12px; display: flex; align-items: center; gap: 6px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25); z-index: 20; max-width: calc(100% - 32px); animation: up 0.2s ease;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25); z-index: 20; max-width: calc(100% - 32px); overflow-wrap: anywhere; animation: up 0.2s ease;
 }
+button.toast { border: 0; padding-inline: 16px; white-space: normal; }
 .toast.error { background: var(--danger); }
 .toast button { background: none; border: 0; color: #9fd0ff; font-weight: 700; padding: 6px 8px; }
 .toast.error button { color: #fff; }

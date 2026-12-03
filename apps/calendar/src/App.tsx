@@ -284,7 +284,7 @@ function Shell({ api, tab, goTab, date, confirmLeave = false, children }: { api:
       </header>
       {api.mode === 'local' && <div className="mode-banner">本機測試模式：資料只存在這個瀏覽器，還沒接上 Google 試算表</div>}
       <main>{children}</main>
-      {api.toast && <button className={`toast ${api.toast.kind === 'error' ? 'error' : ''}`} onClick={api.dismissToast}>{api.toast.text}</button>}
+      {api.toast && <button type="button" className={`toast ${api.toast.kind}`} onClick={api.dismissToast}>{api.toast.text}</button>}
       {tab && goTab && <AppTabs items={TABS} current={tabOf(tab)} onChange={goTab} placement="bottom" />}
     </div>
   );

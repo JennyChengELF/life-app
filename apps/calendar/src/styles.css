@@ -206,12 +206,6 @@ input[type='color'] { width: 44px; height: 42px; padding: 3px; border: 1px solid
 .timezone-settings { max-width: 680px; }
 .timezone-settings > button { margin-bottom: 8px; text-align: left; }
 
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(76px + env(safe-area-inset-bottom)); background: var(--text); color: var(--card); border-radius: 11px; padding: 10px 14px; z-index: 20; max-width: min(90vw, 520px); }
-.toast.error { background: var(--danger); color: #fff; }
-
-@media (min-width: 760px) {
-  .toast { bottom: 28px; }
-}
 @media (max-width: 520px) {
   .calendar-app { --app-gutter: 10px; }
   .card { border-radius: 14px; padding: 13px; }
