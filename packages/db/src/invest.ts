@@ -106,19 +106,19 @@ export function investFeeInCurrency(e: InvestEvent, a: InvestAsset, currency: st
   return null;
 }
 
-// （2026-11-28 使用者決定：買進股票依股數與成交價重算；基金優先依銀行實扣及交易匯率推算淨值。）
+// （2026-12-04 使用者決定：股票買進金額可覆寫試算值，後續換算採用已填金額。）
 export function investPurchaseAmounts(e: InvestEvent, a: InvestAsset) {
   const stock = a.kind === 'stock';
   const stockAmount = stock && e.quantity != null && e.price != null
     ? a.currency === 'TWD' ? roundMoney(e.quantity * e.price, 'TWD') : round(e.quantity * e.price)
     : null;
-  const original = stock ? stockAmount ?? e.originalAmount
+  const original = stock ? e.originalAmount ?? stockAmount
     : e.quantity != null && e.price != null ? round(e.quantity * e.price) : null;
   const pricingCurrency = a.currency;
   const sameCurrency = !!pricingCurrency && pricingCurrency === e.cashCurrency;
   const feeInCash = sameCurrency ? investFeeInCurrency(e, a, e.cashCurrency, e.fxSource === 'inferred' ? null : e.fx) : null;
-  const suggestedCash = stock && sameCurrency && stockAmount != null && feeInCash != null
-    ? roundMoney(stockAmount + feeInCash, e.cashCurrency) : null;
+  const suggestedCash = stock && sameCurrency && original != null && Number.isFinite(original) && feeInCash != null
+    ? roundMoney(original + feeInCash, e.cashCurrency) : null;
   const enteredFx = e.fxSource !== 'inferred' ? e.fx : null;
   let inferredFx: number | null = null;
   if (!enteredFx && pricingCurrency && pricingCurrency !== 'TWD' && e.cashCurrency === 'TWD' &&
@@ -137,7 +137,7 @@ export function investPurchaseAmounts(e: InvestEvent, a: InvestAsset) {
   if (pricingCurrency && pricingCurrency !== 'TWD' && enteredFx) {
     if (sameCurrency && cash != null) {
       estimatedTwd = roundMoney(cash * enteredFx, 'TWD');
-    } else if (e.cashCurrency === 'TWD' && original != null && (stock || e.price != null)) {
+    } else if (e.cashCurrency === 'TWD' && original != null && Number.isFinite(original) && (stock || e.price != null)) {
       const feeInTwd = investFeeInCurrency(e, a, 'TWD', enteredFx);
       if (feeInTwd != null) estimatedTwd = roundMoney(original * enteredFx + feeInTwd, 'TWD');
     }

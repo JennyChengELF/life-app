@@ -53,12 +53,29 @@ describe('投資 APP', () => {
     expect(investPortfolio([usdFund], [buy], end).positions.get(fund.id)).toMatchObject({ quantity: 12, cost: 125, twdCost: 4000 });
   });
 
-  it('股票以成交價重算原幣金額，同幣別扣款含手續費並依記帳幣別取位', () => {
-    const buy = event({ quantity: 43, price: 91.93, originalAmount: 999, fee: 1 });
+  it('股票未填原幣金額時用股數與成交價試算，同幣別扣款含手續費', () => {
+    const buy = event({ quantity: 43, price: 91.93, fee: 1 });
     expect(investPurchaseAmounts(buy, stock)).toMatchObject({ stockAmount: 3953, suggestedCash: 3954, fx: 1 });
     const usdStock = { ...stock, currency: 'USD' };
     const usdBuy = event({ quantity: 2, price: 50, fee: 1, fx: 32, cashCurrency: 'USD' });
     expect(investPurchaseAmounts(usdBuy, usdStock)).toMatchObject({ stockAmount: 100, suggestedCash: 101, estimatedTwd: 3232 });
+  });
+
+  it('股票手動成交金額與試算不同時可保留，連動記帳使用手動金額', async () => {
+    const { backend, bridge, store } = await setup();
+    const usdStock = { ...stock, currency: 'USD' };
+    await store.saveAsset(usdStock);
+    await backend.append('moneyAccounts', [{ id: 'usd', name: '外幣帳戶', type: '銀行', currency: 'USD' }]);
+    const draft = event({ id: '', quantity: 2, price: 25, originalAmount: 49.99, fee: 1,
+      cashCurrency: 'USD', cashAccount: '外幣帳戶', cashDate: date, fx: 32 });
+    expect(investPurchaseAmounts(draft, usdStock)).toMatchObject({ stockAmount: 50, suggestedCash: 50.99 });
+    const result = await bridge.generate(draft);
+    expect(result.error).toBeUndefined();
+    const [{ events, assets }, ledger] = await Promise.all([store.load(), bridge.money.load()]);
+    expect(events.find((row) => row.id === result.id)).toMatchObject({ originalAmount: 49.99, quantity: 2, price: 25 });
+    expect(ledger.txns.find((row) => row.investmentId === result.id)).toMatchObject({ amount: 50.99,
+      lines: [expect.objectContaining({ amount: 49.99 }), expect.objectContaining({ amount: 1 })] });
+    expect(investPortfolio(assets, events, end).positions.get(stock.id)?.cost).toBeCloseTo(50.99);
   });
 
   it('台幣實扣回推股票匯率時依費用幣別計算，記帳分列費用', () => {
