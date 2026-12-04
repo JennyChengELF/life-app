@@ -108,6 +108,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
   const [paidByMode, setPaidByMode] = useState(!!draft.paidBy);
   const [splitPayment, setSplitPayment] = useState(() => !!draft.payments?.length);
   const [rateDraft, setRateDraft] = useState<{ rate: number | null; date?: string } | null>();
+  const [rateText, setRateText] = useState<string | null>(null);
   const [historyDate, setHistoryDate] = useState<string | null>(null);
   const [rateMessage, setRateMessage] = useState<string | null>(null);
   const [rateProposal, setRateProposal] = useState<ReferenceRate | null>(null);
@@ -119,13 +120,15 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
   const foreignCurrency = !paidByMode && (draft.mode === '支出' || draft.mode === '收入') && entryCurrency !== 'TWD'
     ? entryCurrency : null;
   const actualAmount = draft.twdStatus === 'final' && draft.twdAmount != null;
-  const twdEstimate = rateDraft?.rate ? estimateTwdAmount(formTotal(draft), rateDraft.rate) : null;
-  const f: EntryForm = foreignCurrency && rateDraft
-    ? { ...draft, origCurrency: twdEstimate == null ? draft.origCurrency : foreignCurrency, twdAmount: twdEstimate, twdStatus: twdEstimate == null ? null : 'estimated' }
+  const estimateRate = rateDraft?.rate ?? draft.manualFxRate;
+  const twdEstimate = estimateRate != null ? estimateTwdAmount(formTotal(draft), estimateRate) : null;
+  // （2026-12-04 使用者決定：改匯率時保留已輸入的台幣金額與狀態，差異只提示。）
+  const f: EntryForm = foreignCurrency && draft.twdAmount == null && twdEstimate != null
+    ? { ...draft, origCurrency: foreignCurrency, twdAmount: twdEstimate, twdStatus: 'estimated' }
     : draft;
 
   // （2026-11-27 使用者決定：所有匯率查詢都以記帳日期為準；只有新增時自動查。）
-  const autoLookup = !txn && !editing.target && rateDraft === undefined && draft.twdAmount == null && !rateMessage;
+  const autoLookup = !txn && !editing.target && rateDraft === undefined && draft.twdAmount == null && draft.manualFxRate == null && !rateMessage;
   const lookupDate = foreignCurrency && entryDate <= today && (historyDate === entryDate || autoLookup) ? entryDate : null;
   const lookupBusy = !!lookupDate && !rateProposal;
   useEffect(() => {
@@ -137,6 +140,8 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
         setRateProposal(quote);
       } else if (quote) {
         setRateDraft(quote);
+        setRateText(null);
+        setF((current) => ({ ...current, manualFxRate: null, twdAmount: null, twdStatus: null }));
         setHistoryDate(null);
       } else {
         setRateMessage(error);
@@ -158,11 +163,13 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
   const resetRate = () => {
     clearLookup();
     setRateDraft(undefined);
+    setRateText(null);
   };
   const useEstimate = (rate: number | null, date?: string) => {
     clearLookup();
     setRateDraft({ rate, date });
-    setF((current) => ({ ...current, twdAmount: null, twdStatus: null }));
+    setRateText(null);
+    setF((current) => ({ ...current, manualFxRate: null, twdAmount: null, twdStatus: null }));
   };
   const [multiCard, setMultiCard] = useState(() => f.cardPayments.length > 0);
   const [initialForm] = useState(() => JSON.stringify(f));
@@ -219,7 +226,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
     resetRate();
     setAutoStoreCategory(null);
     setSplitPayment(false);
-    set({ mode, sub: mode === '還款' ? '他還我' : null, cats: [{ category: null, amount: null }], counterCats: [], shares: [], paidBy: null, agreedRate: null, settles: [], origCurrency: null, twdAmount: null, twdStatus: null, payments: [] });
+    set({ mode, sub: mode === '還款' ? '他還我' : null, cats: [{ category: null, amount: null }], counterCats: [], shares: [], paidBy: null, agreedRate: null, settles: [], origCurrency: null, twdAmount: null, twdStatus: null, manualFxRate: null, payments: [] });
   };
 
   const save = async () => {
@@ -536,7 +543,11 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
   const feeBase = f.origCurrency && from?.currency === 'TWD' ? f.twdAmount : formTotal(f);
   const feeOn = feeOnState ?? (!txn && storeForeign && feeBase != null);
   const feeAmount = feeEdit ?? (feeBase == null ? null : estimateFee(Math.max(0, feeBase), feeCard?.fxFeeRate ?? null));
-  const rate = rateDraft ? rateDraft.rate : twdRate({ origCurrency: f.origCurrency, amount: Math.abs(formTotal(f)), twdAmount: f.twdAmount });
+  const inferredRate = twdRate({ origCurrency: f.origCurrency, amount: Math.abs(formTotal(f)), twdAmount: f.twdAmount });
+  const rate = draft.manualFxRate ?? rateDraft?.rate ?? inferredRate;
+  const invalidRate = draft.manualFxRate != null && (!Number.isFinite(draft.manualFxRate) || draft.manualFxRate <= 0);
+  const rateDiffers = draft.twdAmount != null && draft.manualFxRate != null && !invalidRate && inferredRate != null &&
+    Math.abs(draft.manualFxRate - inferredRate) > Math.max(Math.abs(inferredRate), Math.abs(draft.manualFxRate)) * 1e-10;
   const proposedAmount = rateProposal ? estimateTwdAmount(formTotal(f), rateProposal.rate) : null;
   const entryCurrencies = [...COMMON_CURRENCIES, ...currencies, f.origCurrency, f.currency];
   const advanceTwdAmount = paidByMode && currency !== 'TWD' ? advancePaymentAmount(formTotal(f), currency, 'TWD', f.agreedRate ?? null) : null;
@@ -637,11 +648,22 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
               <CurrencySelect value={entryCurrency} currencies={entryCurrencies}
                 isOptionDisabled={(code) => code === 'TWD' && !!from && from.currency !== 'TWD'} onChange={(code) => {
                   resetRate();
-                  set({ origCurrency: code === 'TWD' ? null : code, twdAmount: null, twdStatus: null });
+                  set({ origCurrency: code === 'TWD' ? null : code, twdAmount: null, twdStatus: null, manualFxRate: null });
                 }} />
               {foreignCurrency && (
                 <div className="subbox">
-                  <RateInput label={`匯率（1 ${foreignCurrency} 等於多少台幣）`} value={rate} onChange={(value) => useEstimate(value)} />
+                  <label className="field">匯率（1 {foreignCurrency} 等於多少台幣）
+                    <input inputMode="decimal" value={rateText ?? (rate != null && Number.isFinite(rate) ? String(rate) : '')}
+                      placeholder="例如 0.21" onChange={(event) => {
+                        const text = event.currentTarget.value;
+                        clearLookup();
+                        setRateDraft(null);
+                        setRateText(text);
+                        set({ origCurrency: foreignCurrency, manualFxRate: parseAmount(text) });
+                      }} />
+                    {invalidRate && <small className="field-help warn">匯率請填大於 0 的數字。</small>}
+                    {rateDiffers && <small className="field-help">與{actualAmount ? '實際' : '目前的'}台幣金額不一致，依金額推算的匯率為 {inferredRate!.toLocaleString('zh-TW', { maximumSignificantDigits: 12 })}。</small>}
+                  </label>
                   <div className="row wrap">
                     <button type="button" disabled={entryDate > today || !!historyDate} onClick={() => {
                       clearLookup();
@@ -652,8 +674,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                   {entryDate > today && <p className="hint">未來日期還沒有交易日匯率。</p>}
                   {rateMessage && <p className="hint" role="status">{rateMessage}</p>}
                   {rateDraft?.date && <p className="hint">參考報價日期 {rateDraft.date} · <a href="https://frankfurter.dev/" target="_blank" rel="noreferrer">Frankfurter</a></p>}
-                  {rateDraft?.rate != null && rateDraft.rate <= 0 && <p className="hint">匯率請填大於 0 的數字。</p>}
-                  {rateDraft?.rate != null && rateDraft.rate > 0 && formTotal(f) !== 0 && twdEstimate == null && <p className="hint">換算結果無法存成台幣正整數，可以手動填寫金額。</p>}
+                  {draft.twdAmount == null && estimateRate != null && estimateRate > 0 && formTotal(f) !== 0 && twdEstimate == null && <p className="hint">換算結果無法存成台幣正整數，可以手動填寫金額。</p>}
                   {rateProposal && (
                     <div className="subbox">
                       <p className="hint">參考報價日期 {rateProposal.date}，匯率 {rateProposal.rate}。{proposedAmount == null ? '目前無法換算成台幣正整數。' : `套用後將使用預估 ${fmtMoney(proposedAmount)}，取代目前的實際金額。`}</p>

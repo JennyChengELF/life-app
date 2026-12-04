@@ -24,8 +24,9 @@
  * 20：新增用藥記錄 APP（2026-11-26）
  * 21：新增子彈筆記 APP（2026-11-26）
  * 22：子彈筆記與行事曆連動（2026-11-26）
+ * 25：記帳外幣收支可另存手動輸入的匯率（2026-12-04）
  */
-export const SCHEMA_VERSION = 24;
+export const SCHEMA_VERSION = 25;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -779,6 +780,7 @@ export const TABLES = {
       { name: 'feeFor', type: 'text', label: '國外交易手續費所對應的原消費交易 id（APP 自動填）' },
       { name: 'agreedRate', type: 'number', label: '外幣代付約定匯率：1 單位原幣值多少台幣（選填）' },
       { name: 'settles', type: 'text', label: '還款結清的原代付交易 id 與各筆匯率（APP 自動填）' },
+      { name: 'manualFxRate', type: 'number', label: '外幣收支手動輸入的匯率（選填；不影響實際台幣金額）' },
     ],
   },
   moneyLines: {

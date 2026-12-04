@@ -172,6 +172,7 @@ export interface TxnInput {
   origCurrency?: string | null;
   twdAmount?: number | null;
   twdStatus?: TwdStatus | null;
+  manualFxRate?: number | null;
   rewardFor?: string | null;
   feeFor?: string | null;
   investmentId?: string | null;
@@ -782,6 +783,7 @@ function toTxn(r: TableRow, date: string, lines: Line[], cardPayments: CardPayme
     origCurrency: str(v.origCurrency)?.toUpperCase() ?? null,
     twdAmount: num(v.twdAmount),
     twdStatus: str(v.twdStatus) as TwdStatus | null,
+    manualFxRate: num(v.manualFxRate),
     rewardFor: str(v.rewardFor),
     feeFor: str(v.feeFor),
     investmentId: str(v.investmentId),
@@ -812,7 +814,7 @@ export function txnCurrency(t: Pick<TxnInput, 'account' | 'currency' | 'origCurr
   return t.origCurrency ?? a?.currency ?? t.currency ?? 'TWD';
 }
 
-/** （2026-11-25 使用者決定：匯率由原幣金額與台幣金額計算。） */
+/** 由實際或預估台幣金額反算，供帳務統計使用；手動匯率另存。 */
 export function twdRate(t: Pick<TxnInput, 'origCurrency' | 'amount' | 'twdAmount'>): number | null {
   return t.origCurrency && t.amount && t.twdAmount != null && Number.isFinite(t.twdAmount) ? t.twdAmount / t.amount : null;
 }
@@ -877,7 +879,8 @@ export function checkTxn(t: Omit<TxnInput, 'tagIds'> & { tagIds?: string[] }, re
     if (t.twdAmount == null ? t.twdStatus != null && t.twdStatus !== 'pending' : t.twdStatus !== 'estimated' && t.twdStatus !== 'final') {
       p.push('請確認台幣金額是尚未換算、預估或實際金額');
     }
-  } else if (t.twdAmount != null || t.twdStatus) p.push('請先填原始幣別');
+  } else if (t.twdAmount != null || t.twdStatus || t.manualFxRate != null) p.push('請先填原始幣別');
+  if (t.manualFxRate != null && (!Number.isFinite(t.manualFxRate) || t.manualFxRate <= 0)) p.push('手動匯率請填大於 0 的數字');
 
   if (t.rewardFor && (t.direction !== '入' || !t.lines.length || t.lines.some((l) => l.kind !== '收入' || l.amount <= 0))) p.push('回饋請記為一筆正金額的收入');
 
@@ -1247,6 +1250,7 @@ export interface EntryForm {
   origCurrency?: string | null;
   twdAmount?: number | null;
   twdStatus?: TwdStatus | null;
+  manualFxRate?: number | null;
   rewardFor?: string | null;
   payments?: PaymentInput[];
   /** 我的部分：分類＋金額（支出 / 收入可拆成好幾筆） */
@@ -1321,7 +1325,7 @@ export function formToTxn(f: EntryForm): TxnInput {
   const base = { time: f.dateOnly ? startOfDay(toDateKey(f.time)) : f.time, dateOnly: f.dateOnly, store: f.store?.trim() || null, branch: f.store?.trim() ? f.branch?.trim() || null : null, statementText: f.statementText?.trim() || null, note: f.note?.trim() || null, tagIds: f.tagIds, toAccount: null, toAmount: null, paidBy: null, currency: null };
   const origCurrency = f.origCurrency?.trim().toUpperCase();
   const exchange = origCurrency && origCurrency !== 'TWD'
-    ? { origCurrency, twdAmount: f.twdAmount ?? null, twdStatus: f.twdAmount == null ? 'pending' as const : f.twdStatus ?? null }
+    ? { origCurrency, twdAmount: f.twdAmount ?? null, twdStatus: f.twdAmount == null ? 'pending' as const : f.twdStatus ?? null, manualFxRate: f.manualFxRate ?? null }
     : {};
   const payments = f.payments?.filter((x) => x.account || x.amount != null) ?? [];
   const funding = { ...exchange, payments, account: payments.length ? payments[0].account : f.account };
@@ -1434,6 +1438,7 @@ export function feeTxnFrom(purchase: TxnInput, fee: number, bank: string | null)
     origCurrency: null,
     twdAmount: null,
     twdStatus: null,
+    manualFxRate: null,
     payments: [],
     rewardFor: null,
     store: bank,
@@ -1507,6 +1512,7 @@ export function txnToForm(t: Txn): EntryForm {
   f.origCurrency = t.origCurrency;
   f.twdAmount = t.twdAmount;
   f.twdStatus = t.twdStatus;
+  f.manualFxRate = t.manualFxRate;
   f.rewardFor = t.rewardFor;
   f.payments = t.payments?.map(({ account, amount }) => ({ account, amount }));
   const L = t.lines;
@@ -1590,7 +1596,7 @@ export function copyTxnForm(t: Txn, time: number): EntryForm {
   // 多筆外幣付款金額取自原入帳，複製時回到單一帳戶、等待新的台幣金額。
   // （2026-11-26 使用者決定：複製交易仍帶入現在時間。）
   return { ...f, time, dateOnly: false, settles: [], statement: null, statementText: null, tagIds: [], rewardFor: null,
-    ...(f.origCurrency ? { twdAmount: null, twdStatus: 'pending' as const, payments: [] } : {}) };
+    ...(f.origCurrency ? { twdAmount: null, twdStatus: 'pending' as const, manualFxRate: null, payments: [] } : {}) };
 }
 
 /** 一筆交易的標題（例：食 / 三餐、轉帳 → 悠遊卡、借給 小明） */
@@ -1817,7 +1823,7 @@ export class MoneyStore {
         issue('moneyTransactions', r, [r.errors.includes('time') ? '時間格式看不懂（例：2026/11/18 12:30）' : r.errors.includes('date') ? '日期格式看不懂（例：2026/11/18）' : '請填記帳日期或時間']);
         continue;
       }
-      const bad = ['amount', 'toAmount', 'postedDate', 'twdAmount', 'paymentCount', 'agreedRate'].filter((k) => r.errors.includes(k));
+      const bad = ['amount', 'toAmount', 'postedDate', 'twdAmount', 'paymentCount', 'agreedRate', 'manualFxRate'].filter((k) => r.errors.includes(k));
       if (parseAdvanceSettlements(r.values.settles) == null) bad.push('settles');
       if (bad.length) {
         issue('moneyTransactions', r, bad.map((k) => `${k} 格式看不懂`));
@@ -1876,6 +1882,7 @@ export class MoneyStore {
             origCurrency: t.origCurrency,
             twdAmount: t.twdAmount,
             twdStatus: t.twdStatus,
+            manualFxRate: t.manualFxRate,
             rewardFor: t.rewardFor,
             payments: t.payments,
             store: t.store,
@@ -2147,6 +2154,8 @@ export class MoneyStore {
       origCurrency: input.origCurrency ?? null,
       twdAmount: input.twdAmount ?? null,
       twdStatus: input.origCurrency ? input.twdStatus ?? 'pending' : null,
+      manualFxRate: input.origCurrency && input.manualFxRate === undefined && input.origCurrency === existing?.origCurrency
+        ? existing?.manualFxRate ?? null : input.manualFxRate ?? null,
       rewardFor: input.rewardFor ?? null,
       ...(input.feeFor !== undefined ? { feeFor: input.feeFor } : {}),
       ...(input.investmentId !== undefined ? {

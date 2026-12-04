@@ -697,6 +697,30 @@ describe('外幣、混合付款與回饋', () => {
     expect((await backend.read('moneyPayments')).every((r) => r.values.deletedAt != null)).toBe(true);
   });
 
+  it('外幣實扣與手動匯率不同時可一起儲存，帳戶分攤與統計以實扣為準', async () => {
+    const { backend, store } = await setup();
+    const entry = form({ origCurrency: 'USD', twdAmount: 3250, twdStatus: 'final', manualFxRate: 32.4,
+      cats: [{ category: '食 / 三餐', amount: 100 }], payments: [
+        { account: '刷卡', amount: 3200 }, { account: '點數', amount: 50 },
+      ] });
+    const id = await store.saveTxn(formToTxn(entry));
+    const snap = await store.load();
+    const txn = snap.txns.find((t) => t.id === id)!;
+    expect(snap.issues).toEqual([]);
+    expect(txnToForm(txn)).toMatchObject({ twdAmount: 3250, twdStatus: 'final', manualFxRate: 32.4 });
+    expect(twdRate(txn)).toBe(32.5);
+    expect(accountDelta(txn, '刷卡')).toBe(-3200);
+    expect(accountDelta(txn, '點數')).toBe(-50);
+    expect(moneyDayTotals(snap, day).expense).toBe(3250);
+    await store.saveTxn(formToTxn({ ...txnToForm(txn), manualFxRate: 32.45 }), txn);
+    expect((await backend.read('moneyTransactions')).find((row) => row.values.id === id)?.values).toMatchObject({
+      manualFxRate: 32.45, twdAmount: 3250, twdStatus: 'final',
+    });
+    const updated = (await store.load()).txns.find((t) => t.id === id)!;
+    await store.saveTxn(formToTxn({ ...txnToForm(updated), manualFxRate: null }), updated);
+    expect((await store.load()).txns.find((t) => t.id === id)).toMatchObject({ manualFxRate: null, twdAmount: 3250 });
+  });
+
   it('立即折價列收入，付款明細與折價後的實付金額核對', async () => {
     const { store } = await setup();
     await store.saveTxn(formToTxn(form({
