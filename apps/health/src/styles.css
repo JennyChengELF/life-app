@@ -31,6 +31,12 @@ button.full { width: 100%; margin-bottom: 12px; }
 .chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 /* 2026-12-04 使用者決定：體重趨勢線調細。 */
 .weight-trend .chart .line { stroke-width: 1.2; }
+.chart { --day-band-color: rgb(236 72 153 / 18%); }
+.chart-day-band { fill: var(--day-band-color); pointer-events: none; }
+.chart-day-band-key { margin-top: 6px; color: var(--muted); font-size: 0.82rem; }
+.chart-day-band-key summary { cursor: pointer; }
+.chart-day-band-key summary span { display: inline-block; width: 0.9em; height: 0.9em; margin: 0 0.4em; border-radius: 2px; background: var(--day-band-color); vertical-align: -0.08em; }
+.chart-day-band-key ul { margin: 4px 0 0; padding-left: 24px; }
 .chart .pt { fill: var(--accent); }
 .chart .pt-last { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
 .chart .pt-hover { fill: var(--accent); stroke: var(--card); stroke-width: 2; }

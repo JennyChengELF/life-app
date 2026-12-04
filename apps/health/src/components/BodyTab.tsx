@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { BodyFieldKey, BodyMeasurement, BodyTrendPeriod, HealthSnapshot } from '@life/db';
+import { useEffect, useState } from 'react';
+import type { BodyFieldKey, BodyMeasurement, BodyTrendPeriod, HealthSnapshot, PeriodCycle } from '@life/db';
 import { BODY_TIMINGS, bodyField, bodyTrendAverages, bodyValue, previousBodyValue } from '@life/db';
 import type { HealthApi } from '../useHealth';
 import { fieldLabel, fmt, fmtDateTime } from '../format';
@@ -14,7 +14,9 @@ const RANGES = [
 ] as const;
 
 /** 身體分頁：最新數值、趨勢、紀錄 */
-export function BodyTab({ api, snap, onEdit }: { api: HealthApi; snap: HealthSnapshot; onEdit: (record: BodyMeasurement) => void }) {
+export function BodyTab({ api, snap, showPersonalPeriods, onEdit }: {
+  api: HealthApi; snap: HealthSnapshot; showPersonalPeriods: boolean; onEdit: (record: BodyMeasurement) => void;
+}) {
   const fields = snap.settings.bodyFields;
   const latest = BODY_TIMINGS.map((timing) => [...snap.body].reverse().find((item) => item.timing === timing) ?? null).filter((item): item is BodyMeasurement => !!item);
 
@@ -23,7 +25,7 @@ export function BodyTab({ api, snap, onEdit }: { api: HealthApi; snap: HealthSna
       {latest.length ? (
         <>
           <LatestCard snap={snap} latest={latest} fields={fields} />
-          <TrendCard snap={snap} fields={fields} onEdit={onEdit} />
+          <TrendCard snap={snap} fields={fields} onEdit={onEdit} loadPeriodCycles={showPersonalPeriods ? api.loadPeriodCycles : undefined} />
         </>
       ) : (
         <p className="muted center-text">還沒有身體量測紀錄</p>
@@ -47,11 +49,30 @@ function LatestCard({ snap, latest, fields }: { snap: HealthSnapshot; latest: Bo
   );
 }
 
-function TrendCard({ snap, fields, onEdit }: { snap: HealthSnapshot; fields: BodyFieldKey[]; onEdit: (record: BodyMeasurement) => void }) {
+function TrendCard({ snap, fields, onEdit, loadPeriodCycles }: {
+  snap: HealthSnapshot; fields: BodyFieldKey[]; onEdit: (record: BodyMeasurement) => void; loadPeriodCycles?: HealthApi['loadPeriodCycles'];
+}) {
   const [key, setKey] = useState<BodyFieldKey>(fields[0] ?? 'kg');
   const [range, setRange] = useState<number>(90);
   const [mode, setMode] = useState<'record' | BodyTrendPeriod>('record');
+  const [periods, setPeriods] = useState<PeriodCycle[]>([]);
+  const [periodsUnavailable, setPeriodsUnavailable] = useState(false);
   const k = fields.includes(key) ? key : 'kg';
+  const showPeriods = k === 'kg' && !!loadPeriodCycles;
+  useEffect(() => {
+    if (!showPeriods || !loadPeriodCycles) return;
+    let active = true;
+    void loadPeriodCycles().then((cycles) => {
+      if (!active) return;
+      setPeriods(cycles);
+      setPeriodsUnavailable(false);
+    }).catch(() => {
+      if (!active) return;
+      setPeriods([]);
+      setPeriodsUnavailable(true);
+    });
+    return () => { active = false; };
+  }, [showPeriods, loadPeriodCycles, snap.loadedAt]);
   const since = range ? Date.now() - range * 86400000 : -Infinity;
   const source = snap.body
     .map((m) => ({ time: m.time, date: m.date, timing: m.timing, value: bodyValue(m, k, snap) }))
@@ -70,6 +91,16 @@ function TrendCard({ snap, fields, onEdit }: { snap: HealthSnapshot; fields: Bod
       })),
   }));
   const f = bodyField(k);
+  const latestDate = source.reduce((latest, { date }) => date > latest ? date : latest, '');
+  // 2026-12-04 使用者決定：在自己的體重圖標示實際生理期。未填結束日就只標開始日。
+  const periodBands = showPeriods && latestDate && periods.length ? {
+    legend: '生理期',
+    through: latestDate,
+    ranges: periods.map(({ startDate, endDate }) => ({
+      startDate, endDate: endDate ?? startDate,
+      label: endDate ? [startDate, endDate].join(' ～ ') : startDate + '（尚未記錄結束日）',
+    })),
+  } : undefined;
   return (
     <section className={k === 'kg' ? 'card weight-trend' : 'card'}>
       <div className="chart-head">
@@ -94,7 +125,8 @@ function TrendCard({ snap, fields, onEdit }: { snap: HealthSnapshot; fields: Bod
           </button>
         ))}
       </div>
-      <TrendChart series={series} unit={f.unit} format={(v) => fmt(k, v)} />
+      <TrendChart series={series} unit={f.unit} format={(v) => fmt(k, v)} dayBands={periodBands} />
+      {showPeriods && periodsUnavailable && <p className="muted small">暫時無法讀取生理期紀錄。</p>}
       {mode !== 'record' && <p className="muted small">同一天同一時段有多筆時先取當天平均；沒有量的日期不列入平均天數。</p>}
       <RecordHistory records={snap.body.filter((record) => record.time >= since)} describe={(record) => `${record.timing}・${fmt('kg', record.kg)} kg`} onEdit={onEdit} />
     </section>

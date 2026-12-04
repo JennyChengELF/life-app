@@ -283,13 +283,13 @@ export class PeriodStore {
   private loadQueue: Promise<unknown> = Promise.resolve();
   constructor(private b: Backend) {}
 
-  load(now = Date.now()): Promise<PeriodSnapshot> {
-    const p = this.loadQueue.then(() => this.loadNow(now));
+  load(now = Date.now(), { repairMissingIds = true } = {}): Promise<PeriodSnapshot> {
+    const p = this.loadQueue.then(() => this.loadNow(now, repairMissingIds));
     this.loadQueue = p.catch(() => undefined);
     return p;
   }
 
-  private async loadNow(now: number): Promise<PeriodSnapshot> {
+  private async loadNow(now: number, repairMissingIds: boolean): Promise<PeriodSnapshot> {
     const [cycleRows, dayRows, settingRows] = await Promise.all([
       this.b.read('periodCycles'),
       this.b.read('periodDays'),
@@ -397,8 +397,8 @@ export class PeriodStore {
       seenDates.set(date!, day);
       days.push(day);
     }
-    if (cycleFixes.length) await this.b.update('periodCycles', cycleFixes);
-    if (dayFixes.length) await this.b.update('periodDays', dayFixes);
+    if (repairMissingIds && cycleFixes.length) await this.b.update('periodCycles', cycleFixes);
+    if (repairMissingIds && dayFixes.length) await this.b.update('periodDays', dayFixes);
     return { loadedAt: now, cycles, days: days.filter((d) => !duplicateDates.has(d.date)).sort((a, b) => a.date.localeCompare(b.date)), settings, issues };
   }
 

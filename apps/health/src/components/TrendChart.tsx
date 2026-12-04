@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { addDays, startOfDay, toDateKey } from '@life/db';
 import { fmtDateTime } from '../format';
 
 export interface Point {
@@ -49,6 +50,11 @@ export function TrendChart(props: {
   unit: string;
   format: (v: number) => string;
   refs?: { value: number; label: string }[];
+  dayBands?: {
+    legend: string;
+    through: string;
+    ranges: { startDate: string; endDate: string; label: string }[];
+  };
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -60,8 +66,17 @@ export function TrendChart(props: {
 
   // 滑過時對齊的時間點（所有線的時間合在一起）
   const times = [...new Set(all.map((p) => p.time))].sort((a, b) => a - b);
-  const t0 = times[0];
-  const t1 = times[times.length - 1];
+  const firstPoint = times[0];
+  const lastPoint = times[times.length - 1];
+  const firstDay = startOfDay(toDateKey(firstPoint));
+  const nextDay = startOfDay(addDays(props.dayBands?.through ?? toDateKey(lastPoint), 1));
+  const bands = (props.dayBands?.ranges ?? []).map(({ startDate, endDate, label }) => ({
+    from: Math.max(firstDay, startOfDay(startDate)),
+    to: Math.min(nextDay, startOfDay(addDays(endDate, 1))),
+    label,
+  })).filter(({ from, to }) => from < to);
+  const t0 = bands.length ? firstDay : firstPoint;
+  const t1 = bands.length ? Math.max(nextDay, lastPoint) : lastPoint;
   const vals = all.map((p) => p.value);
   const lo = Math.min(...vals);
   const hi = Math.max(...vals);
@@ -113,6 +128,10 @@ export function TrendChart(props: {
           onPointerDown={onMove}
           onPointerLeave={() => setHover(null)}
         >
+          {bands.map(({ from, to, label }) => (
+            <rect key={label} className="chart-day-band" x={x(from)} y={PAD.t}
+              width={x(to) - x(from)} height={H - PAD.t - PAD.b} aria-hidden="true" />
+          ))}
           {ticks.map((t) => (
             <g key={t}>
               <line className="grid" x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} />
@@ -134,7 +153,7 @@ export function TrendChart(props: {
           </text>
           {t1 !== t0 && (
             <text className="axis" x={W - PAD.r} y={H - 6} textAnchor="end">
-              {shortDate(t1)}
+              {shortDate(bands.length ? t1 - 1 : t1)}
             </text>
           )}
           {series.map((s, i) => {
@@ -171,6 +190,10 @@ export function TrendChart(props: {
           </div>
         )}
       </div>
+      {bands.length > 0 && <details className="chart-day-band-key">
+        <summary><span aria-hidden="true" />{props.dayBands?.legend}</summary>
+        <ul>{bands.map(({ label }) => <li key={label}>{label.replaceAll('-', '/')}</li>)}</ul>
+      </details>}
     </div>
   );
 }

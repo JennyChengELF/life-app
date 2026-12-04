@@ -22,6 +22,20 @@ const cycle = (id: string, startDate: string, endDate: string, excludeFromPredic
   note: null,
 });
 
+it('健康圖表可讀取既有生理期，並略過補寫試算表編號', async () => {
+  const backend = new LocalBackend(memoryStorage());
+  await backend.appendRaw('periodCycles', { startDate: '2026-11-20', endDate: '2026-11-24' });
+  await backend.appendRaw('periodDays', { date: '2026-11-20', flow: '普通' });
+  const store = new PeriodStore(backend);
+  const snap = await store.load(1000, { repairMissingIds: false });
+  expect(snap.cycles).toMatchObject([{ startDate: '2026-11-20', endDate: '2026-11-24' }]);
+  expect((await backend.read('periodCycles'))[0].values.id).toBeNull();
+  expect((await backend.read('periodDays'))[0].values.id).toBeNull();
+  await store.load(2000);
+  expect((await backend.read('periodCycles'))[0].values.id).toBeTruthy();
+  expect((await backend.read('periodDays'))[0].values.id).toBeTruthy();
+});
+
 describe('生理期預測', () => {
   it('沒有設定資料時先顯示週期 28 天、經期 7 天', async () => {
     const backend = new LocalBackend(memoryStorage());

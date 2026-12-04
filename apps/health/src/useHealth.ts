@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Backend, HealthSnapshot } from '@life/db';
-import { AuthError, GoogleAuth, LocalBackend, SheetsBackend, HealthStore } from '@life/db';
+import { AuthError, GoogleAuth, LocalBackend, SheetsBackend, HealthStore, PeriodStore } from '@life/db';
 
 const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? '';
 /** 網址加 ?local 可強制用本機測試模式 */
@@ -16,10 +16,10 @@ export interface Toast {
 }
 
 export function useHealth() {
-  const { backend, auth, store } = useMemo(() => {
+  const { backend, auth, store, periodStore } = useMemo(() => {
     const auth = CLIENT_ID && !FORCE_LOCAL ? new GoogleAuth(CLIENT_ID) : null;
     const backend: Backend = auth ? new SheetsBackend(auth) : new LocalBackend();
-    return { backend, auth, store: new HealthStore(backend) };
+    return { backend, auth, store: new HealthStore(backend), periodStore: new PeriodStore(backend) };
   }, []);
 
   const [status, setStatus] = useState<Status>('starting');
@@ -136,6 +136,8 @@ export function useHealth() {
     [store, load, handleError],
   );
 
+  const loadPeriodCycles = useCallback(async () => (await periodStore.load(Date.now(), { repairMissingIds: false })).cycles, [periodStore]);
+
   const signOut = useCallback(() => {
     auth?.signOut();
     initPromise.current = null;
@@ -154,6 +156,7 @@ export function useHealth() {
     dismissToast: () => setToast(null),
     connect,
     refresh,
+    loadPeriodCycles,
     run,
     signOut,
     fileUrl: (f: 'water' | 'health') => backend.fileUrl(f),
