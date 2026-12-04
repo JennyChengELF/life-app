@@ -54,6 +54,10 @@ button.full { width: 100%; margin-bottom: 12px; }
 /* ── 輸入 ── */
 .body-form, .occ { max-width: 720px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 12px; }
+.lab-report-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+@media (max-width: 540px) {
+  .lab-report-fields { grid-template-columns: minmax(0, 1fr); }
+}
 .input-unit { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 .input-unit input { margin-top: 0; }
 .unit { color: var(--muted); font-size: 0.85rem; min-width: 1.5em; white-space: nowrap; }

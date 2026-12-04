@@ -25,8 +25,9 @@
  * 21：新增子彈筆記 APP（2026-11-26）
  * 22：子彈筆記與行事曆連動（2026-11-26）
  * 25：記帳外幣收支可另存手動輸入的匯率（2026-12-04）
+ * 26：健康檢驗項目新增分類（2026-12-04）
  */
-export const SCHEMA_VERSION = 25;
+export const SCHEMA_VERSION = 26;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -490,6 +491,7 @@ export const TABLES = {
       { name: 'sort', type: 'number', label: '排序' },
       { name: 'code', type: 'text', label: 'APP 內建項目的代號（hba1c = 糖化血色素，血糖頁會顯示；請勿修改）' },
       ...systemCols,
+      { name: 'category', type: 'text', label: '檢驗分類（例：血糖、肝功能；可填「未分類」）' },
     ],
   },
   healthLabResults: {

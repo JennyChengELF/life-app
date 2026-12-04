@@ -79,7 +79,11 @@ describe('健康家人紀錄', () => {
     expect(own.labResults).toHaveLength(0);
     expect(other.labResults).toHaveLength(1);
     expect(healthDayCounts(own).get(date)).toBe(2);
-    expect(healthDayCounts(other).get(date)).toBe(6);
+    expect(healthDayCounts(other).get(date)).toBe(7);
+    const calendarEntries = healthEntries(other, date, { separateSizes: true });
+    expect(calendarEntries).toHaveLength(7);
+    expect(calendarEntries.filter(({ ref }) => ref.kind === 'occ').map(({ ref }) => ref.id))
+      .toEqual(other.occ.map(({ id }) => id));
     expect(healthEntries(other, date)).toHaveLength(6);
     expect((await new HealthStore(b, 'hub').load()).body.map(({ kg }) => kg)).toEqual([50]);
     expect((await new WaterStore(b).load()).weights.map(({ kg }) => kg)).toEqual([50]);

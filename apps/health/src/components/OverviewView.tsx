@@ -31,7 +31,7 @@ export function OverviewView(props: {
     }), [snap, personId]);
   const groups = people.map(({ person, records }) => ({
     person,
-    entries: sortEntries(healthEntries(records, date)).map((entry) => ({
+    entries: sortEntries(healthEntries(records, date, { separateSizes: true })).map((entry) => ({
       ...entry,
       name: `${person.id === null ? '我' : person.name}的${entry.name}`,
     })),
@@ -75,9 +75,14 @@ export function OverviewView(props: {
       </section>
 
       <h2>{dateLabel(date)}健康紀錄</h2>
-      {/* 2026-11-22 使用者決定：日曆下方的紀錄只能查看，不在這裡修改。 */}
+      {/* 2026-12-04 使用者決定：日曆下方的每筆健康紀錄都可直接編輯。 */}
       {groups.length === 0 ? <section className="card"><p className="day-record-empty">這天沒有紀錄</p></section> : groups.map(({ person, entries }) => (
-        <section className="card" key={person.id ?? ''}><h2>{person.name}</h2><Timeline entries={entries} /></section>
+        <section className="card" key={person.id ?? ''}>
+          <h2>{person.name}</h2>
+          <Timeline entries={entries} pickTitle="點一下編輯" onPick={({ ref }) => {
+            if (ref.app === 'health') nav.openRecord(ref.kind, ref.id, 'calendar');
+          }} />
+        </section>
       ))}
       <button type="button" className="calendar-add-button" onClick={() => nav.go('add')} aria-label={`新增 ${date} 健康紀錄`}><Icon name="plus" size={28} /></button>
       {api.busy && <p className="muted small center-text">更新中⋯⋯</p>}

@@ -9,6 +9,7 @@ export type LabKind = (typeof LAB_KINDS)[number];
 
 /** 糖化血色素：血糖頁會顯示 */
 export const HBA1C_CODE = 'hba1c';
+export const LAB_UNCATEGORIZED = '未分類';
 
 export interface LabReport {
   personId?: string | null;
@@ -25,6 +26,7 @@ export interface LabItem {
   rowNumber: number;
   id: string;
   name: string;
+  category: string;
   unit: string;
   type: '數字' | '文字';
   /** 預設正常範圍（報告沒印範圍時用） */
@@ -61,6 +63,25 @@ export interface LabResult {
 type Seed = Partial<Omit<LabItem, 'rowNumber' | 'id' | 'sort' | 'name'>> & { name: string };
 const URINE = { type: '文字' as const, options: ['−', '±', '+', '++', '+++', '++++'], warnOptions: ['±'], badOptions: ['+', '++', '+++', '++++'] };
 const POS_NEG = { type: '文字' as const, options: ['陰性', '陽性'], badOptions: ['陽性'] };
+
+// 2026-12-04 使用者決定：依報告分類，僅替能明確對應的項目補分類。
+const LAB_CATEGORY_ITEMS = {
+  血糖: ['空腹血糖', '飯前血糖', '飯後血糖', '糖化血色素 HbA1c', '糖化血色素', 'HbA1c'],
+  血脂肪: ['總膽固醇', '三酸甘油酯', '三酸甘油脂', '高密度膽固醇 HDL', '低密度膽固醇 LDL', 'HDL', 'LDL'],
+  腎功能: ['尿素氮 BUN', '尿素氮', 'BUN', '肌酸酐', '肌酐', 'CRE', '腎絲球過濾率', 'eGFR', '尿液微量白蛋白檢查', '尿液微量白蛋白'],
+  肝功能: ['GOT (AST)', 'GPT (ALT)', 'GOT', 'GPT', 'AST', 'ALT'],
+  血紅素: ['血紅素', 'Hb'],
+  尿酸: ['尿酸', '尿酸 UA', 'UA'],
+  甲狀腺: ['甲狀腺刺激素 TSH', '促甲狀腺素', 'TSH', '四碘游離甲狀腺素', 'FT4', 'TSH-R-Ab', 'ATA', 'AMIA'],
+};
+const normalizeLabName = (name: string) => name.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+const defaultCategoryByName = new Map(Object.entries(LAB_CATEGORY_ITEMS).flatMap(([category, names]) =>
+  names.map((name) => [normalizeLabName(name), category] as const),
+));
+
+export function defaultLabCategory(name: string, code?: string | null): string | undefined {
+  return code === HBA1C_CODE ? '血糖' : defaultCategoryByName.get(normalizeLabName(name));
+}
 
 export const DEFAULT_LAB_ITEMS: Seed[] = [
   { name: '空腹血糖', unit: 'mg/dL', refLow: 70, refHigh: 99, redHigh: 126 },

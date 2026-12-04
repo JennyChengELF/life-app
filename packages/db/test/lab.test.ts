@@ -23,9 +23,28 @@ const setup = () => {
   return { b, store: new HealthStore(b) };
 };
 
+it('補上舊檢驗項目的分類，保留既有分類及手動設為未分類的項目', async () => {
+  const { b, store } = setup();
+  await b.append('healthLabItems', [
+    { id: 'lipid', name: '總膽固醇' },
+    { id: 'thyroid', name: ' ＦＴ４ ' },
+    { id: 'uric', name: '尿酸', category: '我的分類' },
+    { id: 'custom', name: '自訂檢驗' },
+  ]);
+  const initial = await store.load();
+  expect(initial.labItems.map(({ category }) => category)).toEqual(['血脂肪', '甲狀腺', '我的分類', '未分類']);
+  expect((await b.read('healthLabItems')).map(({ values }) => values.category)).toEqual(['血脂肪', '甲狀腺', '我的分類', null]);
+  const [lipid] = initial.labItems;
+  await store.updateLabItem(lipid, { ...lipid, category: '' }, initial.labItems);
+  await store.addLabItem({ ...lipid, name: '另一個項目', category: ' 自訂分類 ' }, initial.labItems);
+  const updated = (await store.load()).labItems;
+  expect(updated.find(({ id }) => id === 'lipid')?.category).toBe('未分類');
+  expect(updated.find(({ name }) => name === '另一個項目')?.category).toBe('自訂分類');
+});
+
 describe('健檢：顏色標示', () => {
   const num = (p: Partial<LabItem>): LabItem => ({
-    rowNumber: 2, id: 'i', name: 'x', unit: '', type: '數字', refLow: null, refHigh: null, redLow: null, redHigh: null,
+    rowNumber: 2, id: 'i', name: 'x', category: '未分類', unit: '', type: '數字', refLow: null, refHigh: null, redLow: null, redHigh: null,
     options: [], warnOptions: [], badOptions: [], sort: 0, code: null, ...p,
   });
   const r = (value: number | null, refLow: number | null = null, refHigh: number | null = null, text: string | null = null) => ({ value, text, refLow, refHigh });

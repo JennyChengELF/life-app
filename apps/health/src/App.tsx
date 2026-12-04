@@ -184,7 +184,7 @@ export function App() {
       }
       if (kind === 'body') nav.edit(rec as BodyMeasurement, back);
       else if (kind === 'occ') nav.editOcc(rec as OccMeasurement, back);
-      else if (kind === 'lab') nav.lab({ mode: 'detail', id }, back);
+      else if (kind === 'lab') nav.lab({ mode: back === 'calendar' ? 'form' : 'detail', id }, back);
       else nav.vital(kind, { rec: rec as VitalRecord }, back);
       return true;
     },

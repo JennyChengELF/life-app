@@ -9,7 +9,7 @@ import type { TableName } from './schema';
 import { addDays, startOfDay, toDateKey } from './time';
 import type { BloodGlucose, BloodPressure, BpPeriods, GlucoseMeal, GlucoseTiming, Temperature, TempKind, TempSite } from './vitals';
 import type { LabItem, LabKind, LabReport, LabResult } from './lab';
-import { DEFAULT_LAB_ITEMS, LAB_KINDS, splitOptions } from './lab';
+import { DEFAULT_LAB_ITEMS, defaultLabCategory, LAB_KINDS, LAB_UNCATEGORIZED, splitOptions } from './lab';
 import {
   BP_RANGE,
   DEFAULT_BP_PERIODS,
@@ -260,15 +260,8 @@ export function healthForPerson(snap: HealthSnapshot, personId: string | null): 
 export function healthDayCounts(snap: HealthSnapshot): Map<string, number> {
   const counts = new Map<string, number>();
   const count = (date: string) => counts.set(date, (counts.get(date) ?? 0) + 1);
-  for (const records of [snap.body, snap.bp, snap.glucose, snap.temps, snap.labReports]) {
+  for (const records of [snap.body, snap.bp, snap.glucose, snap.temps, snap.labReports, snap.occ]) {
     for (const record of records) count(record.date);
-  }
-  // 身體尺寸同一時間在當日清單合成一筆。
-  const sizes = new Set<number>();
-  for (const record of snap.occ) {
-    if (sizes.has(record.time)) continue;
-    sizes.add(record.time);
-    count(record.date);
   }
   return counts;
 }
@@ -681,6 +674,7 @@ function toLabItem(r: TableRow): LabItem {
     rowNumber: r.rowNumber,
     id: String(v.id),
     name: String(v.name).trim(),
+    category: str(v.category)?.trim() || LAB_UNCATEGORIZED,
     unit: str(v.unit)?.trim() ?? '',
     type: str(v.type)?.trim() === '文字' ? '文字' : '數字',
     refLow: num(v.refLow),
@@ -697,12 +691,14 @@ function toLabItem(r: TableRow): LabItem {
 
 /** 檢驗項目可以修改的欄位 */
 export type LabItemInput = Pick<LabItem, 'name' | 'unit' | 'type' | 'refLow' | 'refHigh' | 'redLow' | 'redHigh' | 'options' | 'warnOptions' | 'badOptions'> & {
+  category?: string;
   code?: string | null;
 };
 
 function labItemValues(d: Partial<LabItemInput> & { name: string }): RowValues {
   return {
     name: d.name.trim(),
+    category: d.category?.trim() || LAB_UNCATEGORIZED,
     unit: d.unit?.trim() ?? '',
     type: d.type ?? '數字',
     refLow: d.refLow ?? null,
@@ -1042,19 +1038,29 @@ export class HealthStore {
 
   /** 檢驗項目清單；第一次使用時建立預設項目；同名的只留第一個 */
   private async ensureLabItems(rows: TableRow[], now: number): Promise<LabItem[]> {
-    const all: LabItem[] = rows
+    const all = rows
       .filter((r) => isLive(r) && r.values.id && str(r.values.name)?.trim())
-      .map((r) => toLabItem(r))
-      .sort((a, b) => a.sort - b.sort || a.rowNumber - b.rowNumber);
+      .sort((a, b) => (num(a.values.sort) ?? 0) - (num(b.values.sort) ?? 0) || a.rowNumber - b.rowNumber);
     const items: LabItem[] = [];
-    const dupes: RowUpdate[] = [];
-    for (const i of all) {
-      if (items.some((x) => x.name === i.name)) dupes.push({ rowNumber: i.rowNumber, values: { deletedAt: now, updatedAt: now }, expectId: i.id });
-      else items.push(i);
+    const updates: RowUpdate[] = [];
+    for (const row of all) {
+      const item = toLabItem(row);
+      if (items.some((existing) => existing.name === item.name)) {
+        updates.push({ rowNumber: item.rowNumber, values: { deletedAt: now, updatedAt: now }, expectId: item.id });
+        continue;
+      }
+      const category = str(row.values.category)?.trim() ? undefined : defaultLabCategory(item.name, item.code);
+      if (category) {
+        item.category = category;
+        updates.push({ rowNumber: item.rowNumber, values: { category, updatedAt: now }, expectId: item.id });
+      }
+      items.push(item);
     }
-    if (dupes.length) await this.b.update('healthLabItems', dupes);
+    if (updates.length) await this.b.update('healthLabItems', updates);
     if (items.length || rows.some((r) => !r.empty)) return items;
-    const seed = DEFAULT_LAB_ITEMS.map((d, i) => ({ ...labItemValues(d), sort: i, id: newId(now), createdAt: now, updatedAt: now }));
+    const seed = DEFAULT_LAB_ITEMS.map((d, i) => ({
+      ...labItemValues({ ...d, category: defaultLabCategory(d.name, d.code) }), sort: i, id: newId(now), createdAt: now, updatedAt: now,
+    }));
     const rowNums = await this.b.append('healthLabItems', seed);
     return seed.map((v, i) => toLabItem({ rowNumber: rowNums[i], values: v, errors: [], raw: {}, empty: false }));
   }
@@ -1257,7 +1263,7 @@ export class HealthStore {
   async updateLabItem(item: LabItem, input: LabItemInput, existing: LabItem[]) {
     const v = checkLabItem(input, existing, item);
     const now = Date.now();
-    await this.b.update('healthLabItems', [{ rowNumber: item.rowNumber, values: { ...labItemValues({ ...v, code: item.code }), updatedAt: now }, expectId: item.id }]);
+    await this.b.update('healthLabItems', [{ rowNumber: item.rowNumber, values: { ...labItemValues({ ...v, category: v.category ?? item.category, code: item.code }), updatedAt: now }, expectId: item.id }]);
     if (v.name.trim() !== item.name) {
       const rows = await this.b.read('healthLabResults');
       const updates: RowUpdate[] = rows

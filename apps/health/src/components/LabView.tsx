@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { HealthSnapshot, LabItem, LabItemInput, LabKind, LabReport, LabResult, LabResultInput } from '@life/db';
-import { healthForPerson, judgeLab, LAB_KINDS, labOrganizationOptions, rangeOf, rangeText, startOfDay, todayKey } from '@life/db';
+import { healthForPerson, judgeLab, LAB_KINDS, LAB_UNCATEGORIZED, labOrganizationOptions, rangeOf, rangeText, startOfDay, todayKey } from '@life/db';
 import type { HealthApi } from '../useHealth';
 import type { LabOpen, Nav } from '../App';
 import { parseNum } from '../format';
@@ -13,6 +13,11 @@ const itemOf = (snap: HealthSnapshot, name: string) => snap.labItems.find((i) =>
 const resultsOf = (snap: HealthSnapshot, reportId: string) => snap.labResults.filter((r) => r.reportId === reportId);
 const showDate = (d: string) => d.replace(/-/g, '/');
 const showResult = (r: LabResult, item: LabItem | null) => (r.value != null ? `${r.value}${item?.unit ? ` ${item.unit}` : ''}` : (r.text ?? ''));
+const labCategories = (items: LabItem[]) => {
+  const categories = new Set(items.map((item) => item.category));
+  const unclassified = categories.delete(LAB_UNCATEGORIZED);
+  return unclassified ? [...categories, LAB_UNCATEGORIZED] : [...categories];
+};
 
 export function LabView({ api, snap, statsSnap, nav, open }: { api: HealthApi; snap: HealthSnapshot; statsSnap: HealthSnapshot; nav: Nav; open: LabOpen }) {
   if (open?.mode === 'items') return <div><button type="button" className="link more-back" onClick={() => nav.go('more')}>返回更多</button><LabList api={api} snap={snap} nav={nav} initialView="items" /></div>;
@@ -203,6 +208,7 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
   );
   const [touched, setTouched] = useState(!!report);
   const [adding, setAdding] = useState('');
+  const [category, setCategory] = useState<string | null>(null);
   const placeOptions = new Set(labOrganizationOptions(snap.organizations));
   const organizations = [...placeOptions, ...snap.organizations.filter((org) => !placeOptions.has(org))];
 
@@ -219,7 +225,11 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
     setTouched(true);
     setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   };
-  const unused = snap.labItems.filter((i) => !rows.some((r) => r.item === i.name));
+  const categories = labCategories(snap.labItems);
+  const activeCategory = category && categories.includes(category) ? category : null;
+  const visibleRows = activeCategory ? rows.filter((r) => itemOf(snap, r.item)?.category === activeCategory) : rows;
+  const unused = snap.labItems.filter((i) => (!activeCategory || i.category === activeCategory) && !rows.some((r) => r.item === i.name));
+  const selectedItem = unused.find((i) => i.name === adding);
   const filled = rows.filter((r) => r.value.trim()).length;
 
   const save = async () => {
@@ -247,7 +257,7 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
       <section className="card">
         <h2>{report ? '修改檢驗報告' : '新增檢驗報告'}</h2>
         <RecordPersonField people={snap.people} value={personId} onChange={changePerson} />
-        <div className="form-grid">
+        <div className="form-grid lab-report-fields">
           <label className="field">
             檢驗日期
             <input type="date" value={date} max={todayKey()} onChange={(e) => setDate(e.target.value)} />
@@ -274,8 +284,16 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
       <section className="card">
         <h2>結果（已填 {filled} 項）</h2>
         <p className="muted small">沒填結果的項目不會存。正常範圍填報告上印的；空白就用項目清單的預設。</p>
+        {categories.length > 0 && <div className="chips" role="group" aria-label="檢驗項目分類">
+          {[null, ...categories].map((option) => (
+            <button key={option ?? ''} type="button" className={activeCategory === option ? 'active' : undefined}
+              aria-pressed={activeCategory === option} onClick={() => { setCategory(option); setAdding(''); }}>
+              {option ?? '全部項目'}
+            </button>
+          ))}
+        </div>}
         <ul className="lab-rows">
-          {rows.map((r) => {
+          {visibleRows.map((r) => {
             const item = itemOf(snap, r.item);
             if (!item) return null;
             const v = item.type === '數字' ? parseNum(r.value) : null;
@@ -329,7 +347,7 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
         </ul>
         {unused.length > 0 && (
           <div className="row">
-            <select value={adding} onChange={(e) => setAdding(e.target.value)} aria-label="加項目">
+            <select value={selectedItem?.name ?? ''} onChange={(e) => setAdding(e.target.value)} aria-label="加項目">
               <option value="">加其他項目⋯</option>
               {unused.map((i) => (
                 <option key={i.id} value={i.name}>
@@ -338,9 +356,12 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
               ))}
             </select>
             <button
-              disabled={!adding}
+              type="button"
+              disabled={!selectedItem}
               onClick={() => {
-                setRows((rs) => [...rs, newRow(adding)]);
+                if (!selectedItem) return;
+                setTouched(true);
+                setRows((rs) => [...rs, newRow(selectedItem.name)]);
                 setAdding('');
               }}
             >
@@ -454,6 +475,7 @@ function ItemsCard({ api, snap }: { api: HealthApi; snap: HealthSnapshot }) {
               <span className="grow">
                 {i.name} {i.unit && <span className="muted small">（{i.unit}）</span>}
                 <div className="tl-extra">
+                  {i.category} · {' '}
                   {i.type === '文字'
                     ? `選項：${i.options.join('、')}${i.badOptions.length ? `；異常：${i.badOptions.join('、')}` : ''}`
                     : rangeText(i.refLow, i.refHigh) || '沒有預設範圍'}
@@ -474,8 +496,10 @@ function ItemsCard({ api, snap }: { api: HealthApi; snap: HealthSnapshot }) {
 }
 
 function LabItemEditor({ api, snap, item, onDone }: { api: HealthApi; snap: HealthSnapshot; item: LabItem | null; onDone: () => void }) {
+  const categoryListId = useId();
   const [v, setV] = useState({
     name: item?.name ?? '',
+    category: item?.category ?? '',
     unit: item?.unit ?? '',
     type: item?.type ?? ('數字' as const),
     refLow: str(item?.refLow ?? null),
@@ -497,6 +521,7 @@ function LabItemEditor({ api, snap, item, onDone }: { api: HealthApi; snap: Heal
     if (nums.some((n) => Number.isNaN(n))) return api.showToast({ kind: 'error', text: '範圍要填數字' });
     const input: LabItemInput = {
       name: v.name,
+      category: v.category,
       unit: v.unit,
       type: v.type,
       refLow: nums[0],
@@ -525,6 +550,13 @@ function LabItemEditor({ api, snap, item, onDone }: { api: HealthApi; snap: Heal
         <label className="field">
           單位
           <input value={v.unit} onChange={set('unit')} />
+        </label>
+        <label className="field">
+          分類
+          <input value={v.category} onChange={set('category')} list={categoryListId} placeholder={LAB_UNCATEGORIZED} />
+          <datalist id={categoryListId}>
+            {[...new Set([...labCategories(snap.labItems), LAB_UNCATEGORIZED])].map((category) => <option key={category} value={category} />)}
+          </datalist>
         </label>
       </div>
       <div className="field">

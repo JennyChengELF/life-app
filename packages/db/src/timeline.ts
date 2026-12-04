@@ -46,7 +46,7 @@ export interface TimelineEntry {
 
 const decimalsOfTemp = (kind: string) => (kind === '基礎' ? 2 : 1);
 
-export function healthEntries(snap: HealthSnapshot, date: string): TimelineEntry[] {
+export function healthEntries(snap: HealthSnapshot, date: string, { separateSizes = false } = {}): TimelineEntry[] {
   const out: TimelineEntry[] = [];
   for (const m of snap.body) {
     if (m.date !== date) continue;
@@ -113,15 +113,21 @@ export function healthEntries(snap: HealthSnapshot, date: string): TimelineEntry
       ref: { app: 'health', kind: 'temp', id: x.id },
     });
   }
-  // 身體尺寸：同一個時間記的合成一列
-  const occ = new Map<number, HealthSnapshot['occ']>();
-  for (const o of snap.occ) if (o.date === date) occ.set(o.time, [...(occ.get(o.time) ?? []), o]);
+  // 首頁合併同一時間的身體尺寸；日曆逐筆顯示，方便編輯各項尺寸。
+  const occ = new Map<string, HealthSnapshot['occ']>();
+  for (const o of snap.occ) {
+    if (o.date !== date) continue;
+    const key = `occ-${separateSizes ? o.id : o.time}`;
+    const group = occ.get(key);
+    if (group) group.push(o);
+    else occ.set(key, [o]);
+  }
   const unit = (name: string) => snap.items.find((i) => i.name === name)?.unit ?? '';
-  for (const [time, list] of occ) {
+  for (const [key, list] of occ) {
     const one = list.length === 1;
     out.push({
-      key: `occ-${time}`,
-      time,
+      key,
+      time: list[0].time,
       icon: 'ruler',
       name: one ? list[0].item : '身體尺寸',
       value: list.map((o) => `${one ? '' : `${o.item} `}${o.value}${unit(o.item) ? ` ${unit(o.item)}` : ''}`).join('、'),
