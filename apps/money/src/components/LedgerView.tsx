@@ -118,6 +118,8 @@ export function TxList({ list, snap, onEdit, calendarRows = false }: {
               {txnTitle(t)} <TxBadges t={t} />
             </div>
             <div className="tx-sub">{[t.dateOnly ? '' : toHHmm(t.time), subText(t, snap.sharedTags, false)].filter(Boolean).join('・')}</div>
+            {/* 2026-12-04 使用者決定：在日曆明細下方顯示已建立的 APP 串接。 */}
+            {calendarRows && t.investmentId?.trim() && <div className="tx-sub">已和投資連接</div>}
           </div>
           <TxAmount t={t} snap={snap} />
         </li>
