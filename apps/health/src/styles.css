@@ -29,6 +29,8 @@ button.full { width: 100%; margin-bottom: 12px; }
 .chart .grid { stroke: var(--line); stroke-width: 1; }
 .chart .axis { fill: var(--muted); font-size: 12px; }
 .chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+/* 2026-12-04 使用者決定：體重趨勢線調細。 */
+.weight-trend .chart .line { stroke-width: 1.2; }
 .chart .pt { fill: var(--accent); }
 .chart .pt-last { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
 .chart .pt-hover { fill: var(--accent); stroke: var(--card); stroke-width: 2; }

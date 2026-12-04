@@ -71,7 +71,7 @@ function TrendCard({ snap, fields, onEdit }: { snap: HealthSnapshot; fields: Bod
   }));
   const f = bodyField(k);
   return (
-    <section className="card">
+    <section className={k === 'kg' ? 'card weight-trend' : 'card'}>
       <div className="chart-head">
         <h2>趨勢</h2>
         <div className="seg">
