@@ -18,6 +18,7 @@ export * from './calendar-time';
 export * from './calendar-recurrence';
 export * from './calendar-reminders';
 export * from './shared-tags';
+export * from './shared-organizations';
 export * from './person-anniversaries';
 export * from './taiwan-calendar';
 export * from './period';

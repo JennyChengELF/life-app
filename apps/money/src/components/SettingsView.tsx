@@ -5,6 +5,7 @@ import type { MoneyApi } from '../useMoney';
 import { amountText, moneyPersonChoice, parseAmount } from './common';
 import { Icon } from '@life/ui/icon';
 import { AddPersonFields } from '@life/ui/people-fields';
+import { OrganizationPicker } from '@life/ui/organization-picker';
 
 export type AccountDraft = Omit<Account, 'rowNumber' | 'id' | 'sort'>;
 const blankAccount = (): AccountDraft => ({
@@ -70,15 +71,8 @@ export function AccountForm({
           <input value={d.currency} onChange={(e) => set({ currency: e.target.value.toUpperCase() })} maxLength={3} />
         </label>
       </div>
-      <label className="field">
-        機構（銀行、電子支付公司⋯⋯；現金可空白）
-        <input value={d.org ?? ''} onChange={(e) => set({ org: e.target.value || null })} list="money-orgs" placeholder="例：永豐銀行" />
-        <datalist id="money-orgs">
-          {snap.orgs.map((o) => (
-            <option key={o.id} value={o.name} />
-          ))}
-        </datalist>
-      </label>
+      <OrganizationPicker label="機構（現金可空白）" value={d.org} organizations={snap.orgs} busy={api.busy}
+        onSelect={(org) => set({ org: org?.name ?? null })} onCreate={(name) => { set({ org: name }); return true; }} />
       <label className="field">
         卡號 / 帳號後幾碼（選填）
         <input inputMode="numeric" maxLength={8} value={d.last4 ?? ''} onChange={(e) => set({ last4: e.target.value.replace(/\D/g, '') || null })} placeholder="例：5009" />

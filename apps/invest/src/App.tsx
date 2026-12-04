@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  AuthError, blankAsset, blankInvestEvent, dividendEligibility, dividendEstimate, GoogleAuth, importInvestRows, INVEST_KINDS, INVEST_PASTE_SHEETS, InvestMoney, investDate,
-  investPortfolio, investmentsForMoney, isInvestmentCashBatch, LocalBackend, parseDateText, previewInvestImport, SheetsBackend, todayKey,
-  type InvestAsset, type InvestEvent, type InvestImportRow, type InvestSnapshot, type MoneySnapshot, type Txn,
+  addSharedOrganization, AuthError, blankAsset, blankInvestEvent, dividendEligibility, dividendEstimate, GoogleAuth, importInvestRows, INVEST_KINDS, INVEST_PASTE_SHEETS, InvestMoney, investDate,
+  investPortfolio, investmentsForMoney, isInvestmentCashBatch, loadSharedOrganizations, LocalBackend, parseDateText, previewInvestImport, SheetsBackend, todayKey,
+  type InvestAsset, type InvestEvent, type InvestImportRow, type InvestSnapshot, type MoneySnapshot, type SharedOrganization, type Txn,
 } from '@life/db';
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { Icon } from '@life/ui/icon';
 import { MoreMenuRow } from '@life/ui/more-menu-row';
 import { MonthCalendar } from '@life/ui/month-calendar';
+import { OrganizationPicker } from '@life/ui/organization-picker';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import { CashBatch } from './CashBatch';
 import { dividendHint, Editor, format } from './Editor';
@@ -53,6 +54,7 @@ export function App() {
   const [event, setEvent] = useState<InvestEvent | null>(null);
   const [editorVersion, setEditorVersion] = useState(0);
   const [asset, setAsset] = useState<InvestAsset | null>(null);
+  const [organizations, setOrganizations] = useState<SharedOrganization[]>([]);
   const [assetId, setAssetId] = useState('');
   const [morePage, setMorePage] = useState<'assets' | 'import' | 'data' | null>(null);
   const [paste, setPaste] = useState<InvestImportRow[] | null>(null);
@@ -65,6 +67,7 @@ export function App() {
   const running = useRef(false);
   const initialized = useRef<Promise<void> | null>(null);
   const cashInitialized = useRef<Promise<void> | null>(null);
+  const organizationInitialized = useRef<Promise<void> | null>(null);
   const loadedRoute = useRef(false);
   const store = bridge.investments;
 
@@ -81,8 +84,19 @@ export function App() {
 
   function fail(err: unknown) {
     setError(err instanceof Error ? err.message : String(err));
-    if (err instanceof AuthError) { setStatus('connect'); initialized.current = null; cashInitialized.current = null; }
+    if (err instanceof AuthError) { setStatus('connect'); initialized.current = null; cashInitialized.current = null; organizationInitialized.current = null; }
   }
+
+  async function loadOrganizations() {
+    organizationInitialized.current ??= (backend instanceof SheetsBackend ? backend.init(['hub']) : backend.init())
+      .catch((error) => { organizationInitialized.current = null; throw error; });
+    await organizationInitialized.current;
+    setOrganizations(await loadSharedOrganizations(backend));
+  }
+
+  useEffect(() => {
+    if (asset) void loadOrganizations().catch(fail);
+  }, [asset]);
 
   async function load() {
     if (!initialized.current) {
@@ -102,11 +116,11 @@ export function App() {
     if (viaMoney || oldMoney || next.events.some((e) => e.id === requestedEvent && (e.moneyId || e.cashAccount))) await loadMoney();
   }
 
-  async function run(action: () => Promise<void>) {
+  async function run<T>(action: () => Promise<T>): Promise<T | undefined> {
     if (running.current) return;
     running.current = true;
     setBusy(true); setError(''); setNotice('');
-    try { await action(); } catch (err) { fail(err); }
+    try { return await action(); } catch (err) { fail(err); }
     finally { running.current = false; setBusy(false); }
   }
 
@@ -396,7 +410,16 @@ export function App() {
             })}>匯入 {selected.size} 筆</button></>}
         </section>}
       </>}
-      {asset && <AssetForm key={asset.id || 'new'} initial={asset} close={() => setAsset(null)} busy={busy} save={(a) => void run(async () => {
+      {asset && <AssetForm key={asset.id || 'new'} initial={asset} close={() => setAsset(null)} busy={busy} organizations={organizations}
+        addOrganization={(name) => run(async () => {
+          // 名單與券商欄位來自綜合試算表，不需要先開記帳。
+          if (!organizationInitialized.current) await loadOrganizations();
+          await organizationInitialized.current;
+          const org = await addSharedOrganization(backend, name, '證券');
+          if (org.archived || (org.kind && !['銀行', '證券'].includes(org.kind))) throw new Error('這個名稱已存在，但不是可選的券商／機構');
+          await loadOrganizations();
+          return org.name;
+        })} save={(a) => void run(async () => {
         const id = await store.saveAsset(a); setAssetId(id); setAsset(null); await load();
       })} />}
     </>}
@@ -532,8 +555,9 @@ function Positions({ snap, portfolio, onAsset }: {
   </>;
 }
 
-function AssetForm({ initial, close, save, busy }: {
+function AssetForm({ initial, close, save, busy, organizations, addOrganization }: {
   initial: InvestAsset; close: () => void; save: (a: InvestAsset) => void; busy: boolean;
+  organizations: SharedOrganization[]; addOrganization: (name: string) => Promise<string | undefined>;
 }) {
   const [a, set] = useState(initial);
   const field = (key: 'symbol' | 'name' | 'account' | 'currency' | 'market' | 'quoteUrl' | 'quoteDate' | 'quoteFxDate', title: string, type = 'text') =>
@@ -546,7 +570,17 @@ function AssetForm({ initial, close, save, busy }: {
         {a.kind === 'pending' && <option value="pending">類型待補</option>}
         <option value="stock">股票／ETF</option><option value="fund">基金</option><option value="policy">保單基金</option>
       </select></label>
-      {field('account', '券商／保單名稱')}{field('currency', '計價幣別（可待補）')}{field('market', '市場（例如 TW、US）')}
+      {a.kind === 'policy' ? field('account', '保單名稱') : <OrganizationPicker label="券商／機構" value={a.account || null}
+        organizations={organizations} eligible={(org) => !org.kind || ['銀行', '證券'].includes(org.kind)} busy={busy}
+        onSelect={(org) => set((draft) => ({ ...draft, account: org?.name ?? '' }))}
+        onUseCustom={(name) => set((draft) => ({ ...draft, account: name }))}
+        onCreate={async (name) => {
+          const saved = await addOrganization(name);
+          if (!saved) return false;
+          set((draft) => ({ ...draft, account: saved }));
+          return true;
+        }} />}
+      {field('currency', '計價幣別（可待補）')}{field('market', '市場（例如 TW、US）')}
       {a.kind !== 'stock' && field('quoteUrl', '公開基金淨值網址', 'url')}
       <label className="field">最新價格／淨值<input type="number" step="any" min="0" value={a.quote ?? ''} onChange={(e) =>
         set({ ...a, quote: e.currentTarget.value ? e.currentTarget.valueAsNumber : null, quoteSource: '手動更新', quoteDate: a.quoteDate || todayKey() })} /></label>

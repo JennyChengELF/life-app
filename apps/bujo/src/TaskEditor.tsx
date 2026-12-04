@@ -3,6 +3,7 @@ import { parseDateText, type BujoSchedule, type BujoTask } from '@life/db';
 import { TagPicker } from '@life/ui/tag-picker';
 import { TimeField } from '@life/ui/time-field';
 import { PeopleFields } from '@life/ui/people-fields';
+import { OrganizationPicker } from '@life/ui/organization-picker';
 import type { BujoApi } from './useBujo';
 
 export const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
@@ -39,7 +40,8 @@ export function TaskEditor({ api, date, task, schedule, onDirty, onClose, onSave
   };
 
   const organizations = api.snap?.organizations ?? [];
-  const choices = organizations.filter((org) => !org.archived || org.id === organizationId);
+  const current = organizations.find(({ id }) => id === organizationId);
+  const pickOrganization = (id: string) => { setOrganizationId(id); onDirty(); };
   return <section className="card bujo-editor">
     <h2>{schedule ? '修改重複待辦' : task ? '修改待辦' : '新增待辦'}</h2>
     <form onSubmit={(e) => { e.preventDefault(); void save(); }} onChange={onDirty}>
@@ -66,11 +68,14 @@ export function TaskEditor({ api, date, task, schedule, onDirty, onClose, onSave
           <label className="field">到期日<input type="date" required min={startDate} value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></label>
         </div>}
         <div className="bujo-columns">
-          <label className="field">地點／機構<select value={organizationId} onChange={(e) => setOrganizationId(e.target.value)}>
-            <option value="">選擇共用機構</option>
-            {organizationId && !choices.some(({ id }) => id === organizationId) && <option value={organizationId}>找不到的機構</option>}
-            {choices.map((org) => <option key={org.id} value={org.id}>{org.name}{org.archived ? '（已停用）' : ''}</option>)}
-          </select></label>
+          <OrganizationPicker label="地點／機構" value={organizationId ? current?.name ?? '找不到的機構' : null}
+            organizations={organizations} busy={api.busy} onSelect={(org) => pickOrganization(org?.id ?? '')}
+            onCreate={async (name) => {
+              const org = await api.addOrganization(name);
+              if (!org) return false;
+              pickOrganization(org.id);
+              return true;
+            }} />
           {!organizationId && <label className="field">自訂地點<input value={place} onChange={(e) => setPlace(e.target.value)} /></label>}
         </div>
         <label className="field">備註<textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></label>

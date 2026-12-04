@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { MoneyIssue, MoneySnapshot, OrphanHead } from '@life/db';
 import { fmtMoney, orphanTxn, serialToMs, startOfDay, toDateKey, toHHmm, toSheetDateTime } from '@life/db';
 import { TimeField } from '@life/ui/time-field';
+import { OrganizationPicker } from '@life/ui/organization-picker';
 import type { MoneyApi } from '../useMoney';
 import { AccountSelect, PersonSelect } from './common';
 import { CategoryPicker } from './CategoryPicker';
@@ -173,17 +174,8 @@ function OrphanBatch({ api, snap, list }: { api: MoneyApi; snap: MoneySnapshot; 
               <AccountSelect snap={snap} value={head.account} onChange={(v) => set({ account: v })} />
             </label>
           )}
-          <label className="field">
-            店家 / 對象（可不填）
-            <input list="batch-stores" value={head.store ?? ''} onChange={(e) => set({ store: e.target.value || null })} />
-            <datalist id="batch-stores">
-              {snap.orgs
-                .filter((o) => !o.archived)
-                .map((o) => (
-                  <option key={o.id} value={o.name} />
-                ))}
-            </datalist>
-          </label>
+          <OrganizationPicker label="店家 / 對象（可不填）" value={head.store} organizations={snap.orgs} busy={api.busy}
+            onSelect={(org) => set({ store: org?.name ?? null })} onCreate={(name) => { set({ store: name }); return true; }} />
           <label className="field">
             備註（可不填）
             <input value={head.note ?? ''} onChange={(e) => set({ note: e.target.value || null })} />

@@ -1,6 +1,7 @@
 import type { Backend, RowUpdate, TableRow } from './backend';
 import { CalendarStore, type CalendarSnapshot } from './calendar';
 import { addSharedPerson } from './shared-people';
+import { addSharedOrganization, loadSharedOrganizations, type SharedOrganization } from './shared-organizations';
 import { bujoCalendarOccurrences, type BujoCalendarCompletion } from './bujo-calendar';
 import { newId } from './ids';
 import { loadSharedTags, readTagIds, writeTagIds } from './shared-tags';
@@ -194,19 +195,13 @@ export function bujoOccurrences(snap: BujoSnapshot, through: string): BujoOccurr
 
 type BujoTable = 'bujoTasks' | 'bujoSchedules' | 'bujoCompletions' | 'bujoCalendarCompletions';
 
-interface BujoOrganization {
-  id: string;
-  name: string;
-  archived: boolean;
-}
-
 export interface BujoSnapshot {
   tasks: BujoTask[];
   schedules: BujoSchedule[];
   completions: BujoCompletion[];
   calendar: CalendarSnapshot;
   calendarCompletions: BujoCalendarCompletion[];
-  organizations: BujoOrganization[];
+  organizations: SharedOrganization[];
   tags: Awaited<ReturnType<typeof loadSharedTags>>;
   issues: string[];
 }
@@ -216,6 +211,10 @@ export class BujoStore {
 
   addPerson(nickname: string, fullName = '') {
     return addSharedPerson(this.backend, nickname, fullName);
+  }
+
+  addOrganization(name: string) {
+    return addSharedOrganization(this.backend, name);
   }
 
   private async read<T extends StoredRow>(
@@ -249,7 +248,7 @@ export class BujoStore {
       this.backend.read('bujoTasks'), this.backend.read('bujoSchedules'),
       this.backend.read('bujoCompletions'), this.backend.read('bujoCalendarCompletions'), loadSharedTags(this.backend),
       new CalendarStore(this.backend).load(Date.now(), { includeTags: false }),
-      this.loadOrganizations(),
+      loadSharedOrganizations(this.backend, true),
     ]);
     const issues: string[] = [];
     const [parsedTasks, parsedSchedules, parsedCompletions, parsedCalendarCompletions] = await Promise.all([
@@ -292,19 +291,6 @@ export class BujoStore {
       tasks: parsedTasks, schedules: parsedSchedules, completions: parsedCompletions, tags, issues,
       calendar, calendarCompletions: parsedCalendarCompletions, organizations,
     };
-  }
-
-  private async loadOrganizations(): Promise<BujoOrganization[]> {
-    const organizations: BujoOrganization[] = [], fixes: RowUpdate[] = [];
-    for (const row of await this.backend.read('hubOrganizations')) {
-      const name = text(row.values.name);
-      if (row.empty || row.values.deletedAt != null || !name) continue;
-      const currentId = text(row.values.id), now = Date.now(), id = currentId || newId(now);
-      if (!currentId) fixes.push({ rowNumber: row.rowNumber, expectId: '', values: { id, createdAt: now, updatedAt: now } });
-      organizations.push({ id, name, archived: row.values.archived === true });
-    }
-    if (fixes.length) await this.backend.update('hubOrganizations', fixes);
-    return organizations.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
   }
 
   async saveTask(input: BujoTaskInput, existing?: BujoTask, now = Date.now()) {

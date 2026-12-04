@@ -58,7 +58,7 @@ export function useCalendar() {
       });
     }
     await initPromise.current;
-    setSnap(await store.load());
+    setSnap(await store.load(Date.now(), { includeOrganizations: true }));
     setStatus('ready');
     setError(null);
     if (taiwanCalendarUpdated && !taiwanCalendarNotified.current) {

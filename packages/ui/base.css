@@ -194,6 +194,14 @@ button.link { border: 0; background: none; color: var(--accent); padding: 4px 6p
 .people-choices button { display: flex; justify-content: space-between; gap: 8px; min-width: 0; text-align: start; white-space: normal; overflow-wrap: anywhere; }
 .person-add { padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
 .person-add-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.organization-current { margin-top: 4px; }
+.organization-selected { flex: 1; min-width: 0; justify-content: flex-start; background: var(--bg); }
+.organization-clear { flex: none; padding: 6px 10px; color: var(--muted); }
+.organization-picker { display: grid; gap: 8px; margin-top: 4px; padding: 8px; border-radius: 10px; background: var(--bg); }
+.organization-picker input { margin: 0; }
+.organization-picker .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.organization-field button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.organization-picker .organization-add { color: var(--accent); border-style: dashed; }
 .check { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .check input { width: 18px; height: 18px; }
 

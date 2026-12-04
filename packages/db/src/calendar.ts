@@ -22,6 +22,7 @@ import { TAIWAN_CALENDAR_GROUP_NAME, TAIWAN_CALENDAR_GROUP_SOURCE, taiwanSpecial
 import { calendarReminderLeadDays, calendarReminderTime, parseCalendarReminders, type CalendarReminder } from './calendar-reminders';
 import { addSharedTag, loadSharedTags, readTagIds, writeTagIds, type SharedTag } from './shared-tags';
 import { addSharedPerson } from './shared-people';
+import { addSharedOrganization, loadSharedOrganizations, type SharedOrganization } from './shared-organizations';
 import { personAnniversaryOccurrences, readPersonAnniversaries, type PersonAnniversarySettings } from './person-anniversaries';
 import { parseDateText } from './time';
 
@@ -138,6 +139,7 @@ export interface CalendarSnapshot {
   events: CalendarEvent[];
   recurrenceMasters: CalendarEvent[];
   people: CalendarPerson[];
+  organizations: SharedOrganization[];
   sharedTags: SharedTag[];
   defaultGroupId: string;
   homeTimeZone: string;
@@ -446,11 +448,17 @@ export class CalendarStore {
     return addSharedPerson(this.b, nickname, fullName);
   }
 
+  async addOrganization(name: string) {
+    const org = await addSharedOrganization(this.b, name);
+    if (org.archived) throw new Error('這個機構已停用');
+    return org.name;
+  }
+
   addTag(name: string) {
     return addSharedTag(this.b, name);
   }
 
-  async load(now = Date.now(), { includePeople = true, includeTags = true } = {}): Promise<CalendarSnapshot> {
+  async load(now = Date.now(), { includePeople = true, includeTags = true, includeOrganizations = false } = {}): Promise<CalendarSnapshot> {
     let groupRows = await this.b.read('calendarGroups');
     if (!groupRows.some((r) => !r.empty && !deleted(r) && str(r.values.kind) !== 'system')) {
       await this.b.append('calendarGroups', [
@@ -529,9 +537,10 @@ export class CalendarStore {
     const today = convertCalendarInstant(now, homeTimeZone).date;
     let timeZoneRulesUpdated = 0;
 
-    const [eventRows, people, sharedTags] = await Promise.all([
+    const [eventRows, people, organizations, sharedTags] = await Promise.all([
       this.b.read('calendarEvents'),
       includePeople ? this.loadPeople(now, issues) : [],
+      includeOrganizations ? loadSharedOrganizations(this.b) : [],
       includeTags ? loadSharedTags(this.b, now) : [],
     ]);
     if (people.some((person) => Object.values(person.anniversaries.dates).some(Boolean)) &&
@@ -798,7 +807,7 @@ export class CalendarStore {
         });
       }
     }
-    return { loadedAt: now, groups, events: sortCalendarEvents(events), recurrenceMasters, people, sharedTags, defaultGroupId, homeTimeZone, currentTimeZone, lastDetectedTimeZone, recentTimeZones, timeZoneRulesUpdated, issues };
+    return { loadedAt: now, groups, events: sortCalendarEvents(events), recurrenceMasters, people, organizations, sharedTags, defaultGroupId, homeTimeZone, currentTimeZone, lastDetectedTimeZone, recentTimeZones, timeZoneRulesUpdated, issues };
   }
 
   async addGroup(name: string, color = DEFAULT_CALENDAR_COLOR) {

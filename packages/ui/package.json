@@ -17,6 +17,7 @@
     "./calendar-reminder-list": "./src/CalendarReminderList.tsx",
     "./tag-picker": "./src/TagPicker.tsx",
     "./people-fields": "./src/PeopleFields.tsx",
+    "./organization-picker": "./src/OrganizationPicker.tsx",
     "./icon": "./src/Icon.tsx"
   },
   "peerDependencies": {

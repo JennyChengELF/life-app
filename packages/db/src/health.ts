@@ -4,6 +4,7 @@
  */
 import type { Backend, RowUpdate, RowValues, TableRow } from './backend';
 import { newId } from './ids';
+import { addSharedOrganization } from './shared-organizations';
 import type { TableName } from './schema';
 import { addDays, startOfDay, toDateKey } from './time';
 import type { BloodGlucose, BloodPressure, BpPeriods, GlucoseMeal, GlucoseTiming, Temperature, TempKind, TempSite } from './vitals';
@@ -184,7 +185,7 @@ export interface HealthIssue {
   problems: string[];
 }
 
-/** 綜合 APP 共用的店家／機構；健康 APP 只讀取供健檢醫院選擇。 */
+/** 綜合 APP 共用的店家／機構，供健檢醫院選擇。 */
 export interface HealthOrganization {
   rowNumber: number;
   name: string;
@@ -766,6 +767,12 @@ function checkLabItem(v: LabItemInput, existing: LabItem[], self: LabItem | null
 // ───────────── 資料存取 ─────────────
 
 export class HealthStore {
+  async addLabOrganization(name: string) {
+    const org = await addSharedOrganization(this.b, name, '醫療');
+    if (org.archived || (org.kind && org.kind !== '醫療')) throw new Error('這個名稱已存在，但不是可選的醫院／診所');
+    return org.name;
+  }
+
   /** 讀取會順便寫入（補齊、建立預設資料），一次只跑一個 */
   private loadQueue: Promise<unknown> = Promise.resolve();
 

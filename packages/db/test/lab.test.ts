@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { LabItem } from '../src';
-import { HBA1C_CODE, HealthStore, healthEntries, judgeLab, labOrganizationOptions, LocalBackend, memoryStorage, parseEditHash, rangeOf, sortEntries } from '../src';
+import { BujoStore, CalendarStore, HBA1C_CODE, HealthStore, healthEntries, judgeLab, labOrganizationOptions, loadSharedOrganizations, LocalBackend, memoryStorage, MoneyStore, parseEditHash, rangeOf, sortEntries } from '../src';
+
+it('跨 APP 新增機構沿用同一筆，健檢新機構預設醫療且不覆蓋其他類別', async () => {
+  const backend = new LocalBackend(memoryStorage());
+  const health = new HealthStore(backend);
+  const money = new MoneyStore(backend);
+  const bujo = new BujoStore(backend);
+  const calendar = new CalendarStore(backend);
+  await money.addOrg('測試銀行', '銀行');
+  await expect(health.addLabOrganization('測試銀行')).rejects.toThrow('不是可選');
+  expect(await health.addLabOrganization(' 測試診所 ')).toBe('測試診所');
+  const org = await bujo.addOrganization('測試診所');
+  expect(org).toMatchObject({ name: '測試診所', kind: '醫療' });
+  expect(await calendar.addOrganization('測試診所')).toBe('測試診所');
+  expect((await money.load()).orgs).toContainEqual(expect.objectContaining({ id: org.id, name: org.name, kind: '醫療' }));
+  expect((await loadSharedOrganizations(backend)).filter((entry) => entry.name === '測試診所')).toEqual([org]);
+});
 
 const setup = () => {
   const b = new LocalBackend(memoryStorage());

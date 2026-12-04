@@ -117,6 +117,12 @@ export function useBujo() {
       await afterSave();
       return id;
     }),
+    addOrganization: (name: string) => run(async () => {
+      const org = await store.addOrganization(name);
+      await afterSave();
+      if (org.archived) throw new Error('這個機構已停用');
+      return org;
+    }),
   };
 }
 

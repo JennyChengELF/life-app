@@ -11,6 +11,7 @@ import type { TableName } from './schema';
 import { startOfDay, todayKey, toDateKey } from './time';
 import { addSharedTag, loadSharedTags, readTagIds, writeTagIds, type SharedTag } from './shared-tags';
 import { addSharedPerson } from './shared-people';
+import { addSharedOrganization } from './shared-organizations';
 
 // ───────────── 選項 ─────────────
 
@@ -2519,12 +2520,8 @@ export class MoneyStore {
   }
 
   async addOrg(name: string, kind: string | null = null, foreign = false) {
-    const snap = this.last ?? (await this.fresh());
-    const n = name.trim();
-    if (!n || snap.orgs.some((o) => o.name === n)) return;
-    const now = Date.now();
-    const sort = Math.max(0, ...snap.orgs.map((o) => o.sort ?? 0)) + 1;
-    await this.b.append('hubOrganizations', [{ name: n, kind, foreign: foreign || null, sort, id: newId(now), createdAt: now, updatedAt: now }]);
+    if (!name.trim()) return;
+    return addSharedOrganization(this.b, name, kind, foreign);
   }
 
   /** 修改機構：改名時帳戶、交易店家與健檢醫院一起改（2026-11-23 使用者決定：健檢醫院使用共用機構） */

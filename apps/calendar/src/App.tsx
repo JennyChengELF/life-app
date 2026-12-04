@@ -10,6 +10,7 @@ import { CalendarReminderList } from '@life/ui/calendar-reminder-list';
 import { ReminderFields } from './ReminderFields';
 import { CalendarStatsView } from './CalendarStatsView';
 import { PeopleFields, personLabel } from '@life/ui/people-fields';
+import { OrganizationPicker } from '@life/ui/organization-picker';
 import { TagPicker, tagLabel } from '@life/ui/tag-picker';
 import {
   addDateDays,
@@ -247,7 +248,7 @@ export function App() {
           setSelectedDate(value);
           setOpen({ ...open, date: value });
         }} />}
-        <EventForm key={`${open.eventId ?? 'new'}-${open.date}`} snap={snap} event={openedEvent} initialDate={open.date} parentId={open.parentId} busy={api.busy} onAddPerson={(nickname, fullName) => api.run((store) => store.addPerson(nickname, fullName))} onAddTag={(name) => api.run((store) => store.addTag(name))} hideStartDate={tab === 'add' && !open.eventId && !open.parentId} onCancel={() => {
+        <EventForm key={`${open.eventId ?? 'new'}-${open.date}`} snap={snap} event={openedEvent} initialDate={open.date} parentId={open.parentId} busy={api.busy} onAddPerson={(nickname, fullName) => api.run((store) => store.addPerson(nickname, fullName))} onAddTag={(name) => api.run((store) => store.addTag(name))} onAddOrganization={(name) => api.run((store) => store.addOrganization(name))} hideStartDate={tab === 'add' && !open.eventId && !open.parentId} onCancel={() => {
           if (open.eventId) setOpen({ kind: 'detail', id: open.eventId });
           else { setOpen(open.parentId ? { kind: 'detail', id: open.parentId } : null); setTab('calendar'); }
         }} onSave={saveEvent} /></>
@@ -604,7 +605,7 @@ function RecurrenceFields({ form, setForm, locked }: { form: CalendarEventInput;
   return <div className="recurrence-fields"><label className="field">重複<select value={rule?.frequency ?? ''} disabled={locked} onChange={(event) => choose(event.target.value)}><option value="">不重複</option><option value="daily">每天</option><option value="workday">每個台灣工作日</option><option value="weekly">每週指定星期</option><option value="monthlyDate">每月指定日期</option><option value="monthlyWeekday">每月第幾個星期</option><option value="monthlyLastDay">每月最後一天</option><option value="yearly">每年</option><option value="custom">自訂間隔</option></select>{locked && <small className="field-help">主行程／細項不能同時使用重複規則。</small>}</label>{rule && <>{rule.frequency === 'weekly' && <fieldset className="weekday-choice"><legend>每週哪幾天</legend>{WEEK_OPTIONS.map((label, day) => { const active = rule.weekDays?.includes(day) ?? false; return <button type="button" className={active ? 'active' : ''} key={day} onClick={() => { const days = active ? rule.weekDays!.filter((item) => item !== day) : [...(rule.weekDays ?? []), day].sort(); if (days.length) setRule({ weekDays: days }); }}>{label}</button>; })}</fieldset>}{rule.frequency === 'monthlyDate' && <label className="field">每月日期<input type="number" min="1" max="31" value={rule.monthDay ?? 1} onChange={(event) => setRule({ monthDay: Number(event.target.value) })} /><small className="field-help">沒有這一天的月份會跳過。</small></label>}{rule.frequency === 'monthlyWeekday' && <div className="form-grid"><label className="field">第幾個<select value={rule.weekOrdinal ?? 1} onChange={(event) => setRule({ weekOrdinal: Number(event.target.value) as CalendarRecurrence['weekOrdinal'] })}><option value="1">第一個</option><option value="2">第二個</option><option value="3">第三個</option><option value="4">第四個</option><option value="5">第五個</option><option value="-1">最後一個</option></select></label><label className="field">星期<select value={rule.weekDay ?? 1} onChange={(event) => setRule({ weekDay: Number(event.target.value) })}>{WEEK_OPTIONS.map((label, day) => <option key={day} value={day}>星期{label}</option>)}</select></label></div>}{rule.frequency === 'custom' && <div className="form-grid"><label className="field">每隔<input type="number" min="1" max="999" value={rule.interval} onChange={(event) => setRule({ interval: Number(event.target.value) })} /></label><label className="field">單位<select value={rule.customUnit ?? 'day'} onChange={(event) => setRule({ customUnit: event.target.value as CalendarRecurrence['customUnit'] })}><option value="day">天</option><option value="week">週</option><option value="month">個月</option><option value="year">年</option></select></label></div>}<label className="field">結束方式<select value={rule.end} onChange={(event) => { const end = event.target.value as CalendarRecurrence['end']; setRule(end === 'date' ? { end, until: form.startDate, count: undefined } : end === 'count' ? { end, count: 10, until: undefined } : { end, until: undefined, count: undefined }); }}><option value="never">不設定結束日期</option><option value="date">到指定日期</option><option value="count">指定次數</option></select></label>{rule.end === 'date' && <label className="field">重複到<input type="date" min={form.startDate} value={rule.until ?? form.startDate} onChange={(event) => setRule({ until: event.target.value })} /></label>}{rule.end === 'count' && <label className="field">總共幾次<input type="number" min="1" max="10000" value={rule.count ?? 10} onChange={(event) => setRule({ count: Number(event.target.value) })} /></label>}<p className="recurrence-summary">{calendarRecurrenceText(rule)}・{calendarRecurrenceEndText(rule)}</p></>}</div>;
 }
 
-function EventForm({ snap, event, initialDate, parentId, busy, hideStartDate = false, onCancel, onSave, onAddPerson, onAddTag }: {
+function EventForm({ snap, event, initialDate, parentId, busy, hideStartDate = false, onCancel, onSave, onAddPerson, onAddTag, onAddOrganization }: {
   snap: CalendarSnapshot;
   event: CalendarEvent | null;
   initialDate: string;
@@ -615,6 +616,7 @@ function EventForm({ snap, event, initialDate, parentId, busy, hideStartDate = f
   onSave: (input: CalendarEventInput, event: CalendarEvent | null) => Promise<boolean>;
   onAddPerson: (nickname: string, fullName: string) => Promise<string | undefined>;
   onAddTag: (name: string) => Promise<string | undefined>;
+  onAddOrganization: (name: string) => Promise<string | undefined>;
 }) {
   const initialParent = findCalendarParent(snap, parentId);
   const master = snap.recurrenceMasters.find((item) => item.id === event?.recurrenceParentId);
@@ -707,7 +709,19 @@ function EventForm({ snap, event, initialDate, parentId, busy, hideStartDate = f
     {timeError && <p className="form-error">{timeError}</p>}
     <label className="field">行事曆群組<select value={form.groupId} onChange={(e) => set('groupId', e.target.value)}>{snap.groups.filter((group) => !group.archived && group.kind === 'user').map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>
     <button type="button" className="more-toggle" onClick={() => setMore(!more)}>{more ? '收起更多設定' : '更多設定'}</button>
-    {more && <div className="more-fields"><RecurrenceFields form={form} setForm={setForm} locked={!!form.parentEventId} /><label className="field">地點類型<select value={form.locationType ?? ''} onChange={(e) => setForm((current) => ({ ...current, locationType: (e.target.value || null) as CalendarEventInput['locationType'], endTimeZone: e.target.value === 'route' ? current.endTimeZone ?? current.startTimeZone : current.startTimeZone, endUtcOffset: null }))}><option value="">不填</option><option value="place">一般地點</option><option value="route">起點與終點</option><option value="online">線上</option></select></label>{form.locationType && form.locationType !== 'online' && <label className="field">{form.locationType === 'route' ? '起點' : '地點'}<input value={form.startPlace ?? ''} onChange={(e) => set('startPlace', e.target.value || null)} /></label>}{form.locationType === 'route' && <label className="field">終點<input value={form.endPlace ?? ''} onChange={(e) => set('endPlace', e.target.value || null)} /></label>}{form.locationType === 'online' && <label className="field">網址<input type="url" value={form.url ?? ''} onChange={(e) => set('url', e.target.value || null)} placeholder="https://" /></label>}<label className="field">備註<textarea value={form.note ?? ''} onChange={(e) => set('note', e.target.value || null)} rows={4} /></label></div>}
+    {more && <div className="more-fields">
+      <RecurrenceFields form={form} setForm={setForm} locked={!!form.parentEventId} />
+      <label className="field">地點類型<select value={form.locationType ?? ''} onChange={(e) => setForm((current) => ({ ...current, locationType: (e.target.value || null) as CalendarEventInput['locationType'], endTimeZone: e.target.value === 'route' ? current.endTimeZone ?? current.startTimeZone : current.startTimeZone, endUtcOffset: null }))}><option value="">不填</option><option value="place">一般地點</option><option value="route">起點與終點</option><option value="online">線上</option></select></label>
+      {form.locationType && form.locationType !== 'online' && <OrganizationPicker label={form.locationType === 'route' ? '起點' : '地點'}
+        value={form.startPlace} organizations={snap.organizations} busy={busy}
+        onSelect={(org) => set('startPlace', org?.name ?? null)} onUseCustom={(name) => set('startPlace', name)}
+        onCreate={async (name) => { const saved = await onAddOrganization(name); if (saved) set('startPlace', saved); return !!saved; }} />}
+      {form.locationType === 'route' && <OrganizationPicker label="終點" value={form.endPlace} organizations={snap.organizations} busy={busy}
+        onSelect={(org) => set('endPlace', org?.name ?? null)} onUseCustom={(name) => set('endPlace', name)}
+        onCreate={async (name) => { const saved = await onAddOrganization(name); if (saved) set('endPlace', saved); return !!saved; }} />}
+      {form.locationType === 'online' && <label className="field">網址<input type="url" value={form.url ?? ''} onChange={(e) => set('url', e.target.value || null)} placeholder="https://" /></label>}
+      <label className="field">備註<textarea value={form.note ?? ''} onChange={(e) => set('note', e.target.value || null)} rows={4} /></label>
+    </div>}
     <PeopleFields
       people={snap.people}
       selected={form.peopleIds ?? selectedParent?.peopleIds ?? []}
