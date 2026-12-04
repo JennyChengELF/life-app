@@ -123,8 +123,8 @@ export function bujoDayEntries(entries: BujoOccurrence[], day: string, now: numb
     // （2026-11-26 暫定：一般待辦於到期日查漏做，重複待辦於原訂出現日查漏做。）
     if (status === 'missed' && entry.historyDate === day) missed.push(entry);
     if (status === 'cancelled' && entry.historyDate === day) cancelled.push(entry);
-    if ((status === 'open' || status === 'upcoming') && entry.startDate <= day && day <= entry.dueDate
-      && (day !== toDateKey(now) || status === 'open')) open.push(entry);
+    // 2026-12-04 使用者決定：選定日期的待辦即使還沒到開始時間，也列在日曆清單。
+    if ((status === 'open' || status === 'upcoming') && entry.startDate <= day && day <= entry.dueDate) open.push(entry);
   }
   return { open, completed, missed, cancelled };
 }

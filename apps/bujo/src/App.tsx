@@ -97,11 +97,11 @@ function DayList({ entries, day, now, api, onDetails, onAdd }: {
       <ul className="bujo-list">{rows.map((entry) => <li key={entry.id}>
         <div className="bujo-item">
           <button className="bujo-item-title" type="button" disabled={api.busy} onClick={() => onDetails(entry.id)}>
-            <strong>{entry.title}</strong><small>{dates(entry)}</small>
+            <strong>{entry.title}</strong><small>{dates(entry)}{quick && entry.availableAt > now && (' · ' + statuses.upcoming)}</small>
           </button>
           <EntryFields fields={entry} api={api} />
         </div>
-        {quick && <button className="link bujo-complete" type="button" disabled={api.busy}
+        {quick && entry.availableAt <= now && <button className="link bujo-complete" type="button" disabled={api.busy}
           aria-label={`完成「${entry.title}」`} onClick={() => {
             if (api.snap) void api.save(() => api.store.setCompletion(entry, toDateKey(Date.now()), api.snap!), '已完成');
           }}>完成</button>}

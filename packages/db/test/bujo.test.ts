@@ -48,14 +48,17 @@ describe('子彈筆記', () => {
     expect(bujoDayEntries(entries, '2026-12-18', now).missed).toHaveLength(0);
   });
 
-  it('下一筆到指定時間才出現；上一筆在同日凌晨已截止', async () => {
+  it('新一筆在指定日先顯示、到點才可完成；上一筆在同日凌晨已截止', async () => {
     const { store, through } = setup();
     await store.saveSchedule({ ...weekly, time: '10:30' }, undefined, false, at('2026-11-03'));
     const entries = await through('2026-11-11');
-    const previous = entries[0];
-    expect(bujoDayEntries(entries, '2026-11-04', at('2026-11-04', '10:29')).open).toHaveLength(0);
+    const [previous, next] = entries;
+    const beforeStart = at('2026-11-04', '10:29');
+    expect(bujoDayEntries(entries, '2026-11-04', beforeStart).open).toEqual([previous]);
+    expect(bujoTaskStatus(previous, beforeStart)).toBe('upcoming');
+    await expect(store.setCompletion(previous, '2026-11-04', await store.load(), beforeStart)).rejects.toThrow('完成日');
     expect(bujoDayEntries(entries, '2026-11-10', at('2026-11-10', '23:59')).open.map(({ id }) => id)).toEqual([previous.id]);
-    expect(bujoDayEntries(entries, '2026-11-11', at('2026-11-11', '10:29')).open).toEqual([]);
+    expect(bujoDayEntries(entries, '2026-11-11', at('2026-11-11', '10:29')).open).toEqual([next]);
     expect(bujoDayEntries(entries, '2026-11-11', at('2026-11-10')).open.map(({ startDate }) => startDate)).toEqual(['2026-11-11']);
     expect(bujoDayEntries(entries, '2026-11-04', at('2026-11-11')).missed).toEqual([previous]);
     const day = bujoDayEntries(entries, '2026-11-11', at('2026-11-11', '10:30'));
@@ -201,6 +204,9 @@ describe('行事曆連動待辦', () => {
     const { through, cal, eventOf } = await calendarSetup();
     const target = await eventOf('2026-12-09');
     const original = (await through('2026-12-16'))[1];
+    const beforeStart = at('2026-12-09', '23:57');
+    expect(bujoTaskStatus(original, beforeStart)).toBe('upcoming');
+    expect(bujoDayEntries(await through('2026-12-09'), '2026-12-09', beforeStart).open).toEqual([original]);
     await cal.setRecurringEventStatus(target, 'cancelled', 'single');
     const entries = await through('2026-12-16');
     expect(entries[0].expiresAt).toBe(at('2026-12-09'));
