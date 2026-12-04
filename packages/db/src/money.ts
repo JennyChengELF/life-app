@@ -10,6 +10,7 @@ import { newId } from './ids';
 import type { TableName } from './schema';
 import { startOfDay, todayKey, toDateKey } from './time';
 import { addSharedTag, loadSharedTags, readTagIds, writeTagIds, type SharedTag } from './shared-tags';
+import { addSharedPerson } from './shared-people';
 
 // ───────────── 選項 ─────────────
 
@@ -83,6 +84,7 @@ export interface Category extends RowRef {
 
 export interface Person extends RowRef {
   name: string;
+  fullName: string | null;
   isSelf: boolean;
   archived: boolean;
   sort: number | null;
@@ -642,6 +644,7 @@ function toPerson(r: TableRow): Person {
     rowNumber: r.rowNumber,
     id: String(v.id ?? ''),
     name: str(v.name)!,
+    fullName: str(v.fullName),
     isSelf: v.isSelf === true,
     archived: v.archived === true,
     sort: num(v.sort),
@@ -2495,15 +2498,9 @@ export class MoneyStore {
     return addSharedTag(this.b, name);
   }
 
-  async addPerson(name: string): Promise<string> {
-    const snap = await this.fresh();
-    const n = name.trim();
-    if (!n) throw new Error('請填名稱');
-    if (snap.people.some((p) => p.name === n)) return n;
-    const now = Date.now();
-    const sort = Math.max(0, ...snap.people.map((p) => p.sort ?? 0)) + 1;
-    await this.b.append('hubPeople', [{ name: n, sort, id: newId(now), createdAt: now, updatedAt: now }]);
-    return n;
+  async addPerson(nickname: string, fullName = ''): Promise<string> {
+    await addSharedPerson(this.b, nickname, fullName);
+    return nickname.trim();
   }
 
   async updatePerson(p: Person, patch: { name?: string; archived?: boolean }) {

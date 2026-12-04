@@ -165,10 +165,8 @@ function OrphanBatch({ api, snap, list }: { api: MoneyApi; snap: MoneySnapshot; 
             </button>
           </div>
           {friend ? (
-            <label className="field">
-              誰幫我付
-              <PersonSelect people={snap.people} value={head.paidBy} onChange={(v) => set({ paidBy: v })} onAdd={(name) => api.run((s) => s.addPerson(name))} />
-            </label>
+            <PersonSelect label="誰幫我付" people={snap.people} value={head.paidBy} onChange={(v) => set({ paidBy: v })}
+              onAdd={(nickname, fullName) => api.run((s) => s.addPerson(nickname, fullName))} busy={api.busy} />
           ) : (
             <label className="field">
               帳戶

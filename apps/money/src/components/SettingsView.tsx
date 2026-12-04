@@ -2,8 +2,9 @@ import { useState } from 'react';
 import type { Account, AccountType, MoneySnapshot } from '@life/db';
 import { ACCOUNT_TYPES, ORG_KINDS } from '@life/db';
 import type { MoneyApi } from '../useMoney';
-import { amountText, parseAmount } from './common';
+import { amountText, moneyPersonChoice, parseAmount } from './common';
 import { Icon } from '@life/ui/icon';
+import { AddPersonFields } from '@life/ui/people-fields';
 
 export type AccountDraft = Omit<Account, 'rowNumber' | 'id' | 'sort'>;
 const blankAccount = (): AccountDraft => ({
@@ -189,7 +190,7 @@ export function SettingsView({ api, snap, section, onBack }: { api: MoneyApi; sn
           .map((p) => (
             <div className={`list-row ${p.archived ? 'archived' : ''}`} key={p.id}>
               <span className="grow">
-                {p.name} {p.archived && <span className="muted small">（停用）</span>}
+                {p.name}{p.fullName ? `（${p.fullName}）` : ''} {p.archived && <span className="muted small">（停用）</span>}
               </span>
               <button
                 onClick={() => {
@@ -202,15 +203,8 @@ export function SettingsView({ api, snap, section, onBack }: { api: MoneyApi; sn
               <button onClick={() => api.run((s) => s.updatePerson(p, { archived: !p.archived }))}>{p.archived ? '恢復' : '停用'}</button>
             </div>
           ))}
-        <button
-          className="link small"
-          onClick={() => {
-            const n = prompt('新增人物（名稱）');
-            if (n?.trim()) api.run((s) => s.addPerson(n));
-          }}
-        >
-          ＋ 新增人物
-        </button>
+        <AddPersonFields people={snap.people.map(moneyPersonChoice)} busy={api.busy}
+          onAdd={(nickname, fullName) => api.run((s) => s.addPerson(nickname, fullName))} />
       </section>}
 
       {section === 'stores' && snap.orgs.length > 0 && (

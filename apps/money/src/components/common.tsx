@@ -1,6 +1,7 @@
 import type { Account, MoneySnapshot, Person } from '@life/db';
 import { accountLabel } from '@life/db';
 import { DateSwitcher } from '@life/ui/date-switcher';
+import { PeopleFields, type PersonChoice } from '@life/ui/people-fields';
 
 export function addMonths(month: string, n: number): string {
   const [y, m] = month.split('-').map(Number);
@@ -80,42 +81,27 @@ export function AccountSelect({
 }
 
 
-const NEW_PERSON = '\u0000new';
+export function moneyPersonChoice(person: Person): PersonChoice {
+  // 記帳的既有交易以暱稱關聯，選擇器回傳暱稱，以保留原本資料格式。
+  return { id: person.name, nickname: person.name, fullName: person.fullName, archived: person.archived };
+}
 
-/** 人物選單；最後一個選項「＋新增人物」 */
 export function PersonSelect({
   people,
   value,
   onChange,
   onAdd,
-  placeholder = '選擇人物',
+  label,
+  busy,
 }: {
   people: Person[];
   value: string | null;
   onChange: (v: string | null) => void;
-  onAdd: (name: string) => Promise<string | undefined>;
-  placeholder?: string;
+  onAdd: (nickname: string, fullName: string) => Promise<string | undefined>;
+  label?: string;
+  busy: boolean;
 }) {
-  const list = people.filter((p) => !p.isSelf && (!p.archived || p.name === value));
-  return (
-    <select
-      value={value ?? ''}
-      onChange={async (e) => {
-        const v = e.target.value;
-        if (v !== NEW_PERSON) return onChange(v || null);
-        const name = prompt('新增人物（名稱）')?.trim();
-        if (!name) return;
-        const added = await onAdd(name);
-        if (added) onChange(added);
-      }}
-    >
-      <option value="">{placeholder}</option>
-      {list.map((p) => (
-        <option key={p.id} value={p.name}>
-          {p.name}
-        </option>
-      ))}
-      <option value={NEW_PERSON}>＋ 新增人物⋯</option>
-    </select>
-  );
+  return <PeopleFields people={people.filter((person) => !person.isSelf).map(moneyPersonChoice)}
+    selected={value ? [value] : []} onChange={([person]) => onChange(person ?? null)}
+    onAdd={onAdd} busy={busy} label={label} single missingLabel={(name) => name} />;
 }

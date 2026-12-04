@@ -211,7 +211,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
     const nextCurrency = snap.accounts.find((a) => a.name === account)?.currency ?? 'TWD';
     set({ settles: next, account, amount: next.length ? repaymentTotal(advances, next, nextCurrency) : null });
   };
-  const addPerson = (name: string) => api.run((s) => s.addPerson(name));
+  const addPerson = (nickname: string, fullName: string) => api.run((s) => s.addPerson(nickname, fullName));
   const currencies = useMemo(() => [...new Set(['TWD', ...snap.accounts.map((a) => a.currency)])], [snap.accounts]);
 
   const switchMode = (mode: EntryForm['mode']) => {
@@ -423,13 +423,14 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
       <div className="split-rows">
         {f.shares.map((s, i) => (
           <div className="cat-line" key={i}>
+            <PersonSelect
+              people={snap.people}
+              value={s.person}
+              onChange={(v) => set({ shares: f.shares.map((x, j) => (j === i ? { ...x, person: v } : x)) })}
+              onAdd={addPerson}
+              busy={api.busy}
+            />
             <div className="row">
-              <PersonSelect
-                people={snap.people}
-                value={s.person}
-                onChange={(v) => set({ shares: f.shares.map((x, j) => (j === i ? { ...x, person: v } : x)) })}
-                onAdd={addPerson}
-              />
               <AmountInput value={s.amount} onChange={(n) => set({ shares: f.shares.map((x, j) => (j === i ? { ...x, amount: n } : x)) })} />
               <button className="x-btn" onClick={() => set({ shares: f.shares.filter((_, j) => j !== i) })} aria-label="移除">
                 ✕
@@ -733,12 +734,9 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                 />
               </label>}
               {paidByMode && (
-                <div className="row">
-                  <label className="field" style={{ flex: 2 }}>
-                    誰先付
-                    <PersonSelect people={snap.people} value={f.paidBy} onChange={(v) => set({ paidBy: v })} onAdd={addPerson} />
-                  </label>
-                  <label className="field" style={{ flex: 1 }}>
+                <>
+                  <PersonSelect label="誰先付" people={snap.people} value={f.paidBy} onChange={(v) => set({ paidBy: v })} onAdd={addPerson} busy={api.busy} />
+                  <label className="field">
                     幣別
                     <select value={f.currency ?? 'TWD'} onChange={(e) => set({ currency: e.target.value === 'TWD' ? null : e.target.value, agreedRate: null })}>
                       {entryCurrencies.map((c) => (
@@ -746,7 +744,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                       ))}
                     </select>
                   </label>
-                </div>
+                </>
               )}
               {paidByMode && currency !== 'TWD' && (settledLink ? <p className="hint">已結清{settledLink.settlement.rate == null ? '' : `・約定匯率 ${settledLink.settlement.rate}`}</p> : <>
                 <RateInput label={`約定匯率（選填，1 ${currency} 等於多少台幣）`} value={f.agreedRate ?? null} onChange={(agreedRate) => set({ agreedRate })} />
@@ -911,10 +909,8 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                   </button>
                 ))}
               </div>
-              <label className="field">
-                誰
-                <PersonSelect people={snap.people} value={f.person} onChange={(v) => set({ person: v, settles: [], ...(settlements.length ? { amount: null } : {}) })} onAdd={addPerson} />
-              </label>
+              <PersonSelect label="誰" people={snap.people} value={f.person}
+                onChange={(v) => set({ person: v, settles: [], ...(settlements.length ? { amount: null } : {}) })} onAdd={addPerson} busy={api.busy} />
               {!settlements.length && balanceHint()}
               {f.mode !== '不用還了' ? (
                 <label className="field">

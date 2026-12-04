@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addSharedTag, bujoDayEntries, bujoMonthlyStats, bujoOccurrences, bujoTaskStatus,
-  BujoStore, CalendarStore, expandCalendarEvents, LocalBackend, memoryStorage, parseDateTimeText, type CalendarEventInput,
+  BujoStore, CalendarStore, expandCalendarEvents, LocalBackend, memoryStorage, MoneyStore, parseDateTimeText, type CalendarEventInput,
 } from '../src';
 
 const at = (date: string, time = '00:00') => parseDateTimeText(`${date} ${time}`)!;
@@ -135,6 +135,26 @@ describe('子彈筆記', () => {
     expect(entries.map(({ place, organizationId, peopleIds }) => [place, organizationId, peopleIds])).toEqual([
       ['測試地點', null, [person]], ['', org, [person]], ['', org, []],
     ]);
+  });
+
+  it('子彈筆記和記帳新增的人物共用暱稱與選填姓名，記帳仍取得交易用暱稱', async () => {
+    const { backend, store } = setup();
+    const money = new MoneyStore(backend);
+    const calendar = new CalendarStore(backend);
+    const id = await store.addPerson(' 待辦朋友 ', ' 測試姓名 ');
+    expect(await money.addPerson(' 記帳朋友 ')).toBe('記帳朋友');
+
+    const people = (await money.load()).people;
+    expect(people).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id, name: '待辦朋友', fullName: '測試姓名' }),
+      expect.objectContaining({ name: '記帳朋友', fullName: null }),
+    ]));
+    const created = people.find((person) => person.id === id)!;
+    await money.updatePerson(created, { archived: true });
+    await expect(calendar.addPerson('待辦朋友')).rejects.toThrow('已經有暱稱');
+    expect((await calendar.load()).people).toContainEqual(expect.objectContaining({
+      id, nickname: '待辦朋友', fullName: '測試姓名', archived: true,
+    }));
   });
 });
 

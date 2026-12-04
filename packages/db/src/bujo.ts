@@ -1,5 +1,6 @@
 import type { Backend, RowUpdate, TableRow } from './backend';
 import { CalendarStore, type CalendarSnapshot } from './calendar';
+import { addSharedPerson } from './shared-people';
 import { bujoCalendarOccurrences, type BujoCalendarCompletion } from './bujo-calendar';
 import { newId } from './ids';
 import { loadSharedTags, readTagIds, writeTagIds } from './shared-tags';
@@ -212,6 +213,10 @@ export interface BujoSnapshot {
 
 export class BujoStore {
   constructor(private backend: Backend) {}
+
+  addPerson(nickname: string, fullName = '') {
+    return addSharedPerson(this.backend, nickname, fullName);
+  }
 
   private async read<T extends StoredRow>(
     table: BujoTable, rows: TableRow[], issues: string[],

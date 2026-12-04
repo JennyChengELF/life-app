@@ -21,6 +21,7 @@ import {
 import { TAIWAN_CALENDAR_GROUP_NAME, TAIWAN_CALENDAR_GROUP_SOURCE, taiwanSpecialDays } from './taiwan-calendar';
 import { calendarReminderLeadDays, calendarReminderTime, parseCalendarReminders, type CalendarReminder } from './calendar-reminders';
 import { addSharedTag, loadSharedTags, readTagIds, writeTagIds, type SharedTag } from './shared-tags';
+import { addSharedPerson } from './shared-people';
 import { personAnniversaryOccurrences, readPersonAnniversaries, type PersonAnniversarySettings } from './person-anniversaries';
 import { parseDateText } from './time';
 
@@ -441,16 +442,8 @@ export class CalendarStore {
     return people.sort((a, b) => a.nickname.localeCompare(b.nickname, 'zh-Hant'));
   }
 
-  async addPerson(nickname: string, fullName = '') {
-    const name = nickname.trim();
-    if (!name) throw new Error('請填暱稱');
-    const rows = (await this.b.read('hubPeople')).filter((row) => !row.empty && !deleted(row));
-    if (rows.some((row) => str(row.values.name) === name)) throw new Error(`已經有暱稱「${name}」`);
-    const now = Date.now();
-    const id = newId(now);
-    const sort = rows.reduce((max, row) => Math.max(max, num(row.values.sort, 0)), 0) + 1;
-    await this.b.append('hubPeople', [{ id, name, fullName: fullName.trim() || null, sort, createdAt: now, updatedAt: now }]);
-    return id;
+  addPerson(nickname: string, fullName = '') {
+    return addSharedPerson(this.b, nickname, fullName);
   }
 
   addTag(name: string) {

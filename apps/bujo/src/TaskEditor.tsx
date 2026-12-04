@@ -75,7 +75,7 @@ export function TaskEditor({ api, date, task, schedule, onDirty, onClose, onSave
         </div>
         <label className="field">備註<textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></label>
         <PeopleFields people={api.snap?.calendar.people ?? []} selected={peopleIds}
-          onChange={(ids) => { setPeopleIds(ids); onDirty(); }} busy={api.busy} />
+          onChange={(ids) => { setPeopleIds(ids); onDirty(); }} onAdd={api.addPerson} busy={api.busy} />
         <TagPicker tags={api.snap?.tags ?? []} selected={tags} busy={api.busy}
           onChange={(ids) => { setTags(ids); onDirty(); }} onAdd={api.addTag} />
       </fieldset>

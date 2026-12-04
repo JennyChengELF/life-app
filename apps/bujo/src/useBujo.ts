@@ -112,6 +112,11 @@ export function useBujo() {
       await afterSave();
       return id;
     }),
+    addPerson: (nickname: string, fullName: string) => run(async () => {
+      const id = await store.addPerson(nickname, fullName);
+      await afterSave();
+      return id;
+    }),
   };
 }
 
