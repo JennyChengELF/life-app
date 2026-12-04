@@ -1,5 +1,5 @@
 import type { MoneySnapshot, Txn } from '@life/db';
-import { txnCurrency, txnMyNet, todayKey } from '@life/db';
+import { txnCurrency, txnDebtLines, txnMyNet, todayKey } from '@life/db';
 import { MonthCalendar, type MonthCalendarMark } from '@life/ui/month-calendar';
 import { Icon } from '@life/ui/icon';
 import type { Editing } from '../App';
@@ -7,6 +7,8 @@ import { SummaryCard, TxList, dayLabel } from './LedgerView';
 
 const hasExpense = (txn: Txn) => txn.lines.some((line) => line.kind === '支出') || txnMyNet(txn).expense > 0;
 const hasIncome = (txn: Txn) => txn.lines.some((line) => line.kind === '收入') || txnMyNet(txn).income > 0;
+// 2026-12-04 使用者決定：沒有收支的借款與代墊也要列在當日日曆。
+const isDebtOnly = (txn: Txn) => txn.direction !== '轉帳' && txnDebtLines(txn).length > 0 && !hasExpense(txn) && !hasIncome(txn);
 
 /** 2026-11-22 使用者決定：記帳日曆依支出、收入、轉帳顯示小點，下方列所選日期記錄。 */
 export function CalendarView({ snap, date, setDate, onEdit, onAdd }: { snap: MoneySnapshot; date: string; setDate: (date: string) => void; onEdit: (editing: Editing) => void; onAdd: () => void }) {
@@ -18,12 +20,14 @@ export function CalendarView({ snap, date, setDate, onEdit, onAdd }: { snap: Mon
     if (txns.some(hasExpense)) marks.push({ color: 'var(--out)', kind: 'dot', label: '支出' });
     if (txns.some(hasIncome)) marks.push({ color: 'var(--in)', kind: 'dot', label: '收入' });
     if (txns.some((txn) => txn.direction === '轉帳')) marks.push({ color: 'var(--accent)', kind: 'dot', label: '轉帳／繳卡費' });
+    if (txns.some(isDebtOnly)) marks.push({ color: 'var(--muted)', kind: 'dot', label: '欠款' });
     return { marks, label: `${txns.length} 筆記帳紀錄：${marks.map((mark) => mark.label).join('、')}` };
   };
   const baseGroups = [
     { label: '支出', list: list.filter((txn) => txn.direction !== '轉帳' && hasExpense(txn)) },
     { label: '收入', list: list.filter((txn) => txn.direction !== '轉帳' && hasIncome(txn)) },
     { label: '轉帳／繳卡費', list: list.filter((txn) => txn.direction === '轉帳') },
+    { label: '欠款', list: list.filter(isDebtOnly) },
   ].filter((group) => group.list.length);
   /** 2026-11-22 使用者決定：不同幣別分開顯示、分開計算。 */
   const groups = baseGroups.flatMap((group) => [...new Set(group.list.map((txn) => txnCurrency(txn, snap.accounts)))].map((currency) => ({

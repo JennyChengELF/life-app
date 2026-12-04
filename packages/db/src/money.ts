@@ -1646,6 +1646,11 @@ export function txnMyNet(t: Txn, converted = false): { expense: number; income: 
   return { expense, income };
 }
 
+/** 這筆交易的新增欠款（各自保留原始記帳金額）。 */
+export function txnDebtLines(t: Pick<Txn, 'lines'>) {
+  return t.lines.filter((line) => line.person && (line.kind === '他欠我' || line.kind === '我欠他'));
+}
+
 // ───────────── 資料存取 ─────────────
 
 const SEEDED_KEY = 'money.seeded';

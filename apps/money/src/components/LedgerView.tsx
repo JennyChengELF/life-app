@@ -1,5 +1,5 @@
 import type { MoneySnapshot, SharedTag, Txn } from '@life/db';
-import { emptyForm, fmtMoney, isRecordOnlyTxn, monthStats, startOfDay, todayKey, toHHmm, topCategory, txnCurrency, txnMissingCategory, txnMyNet, txnTitle } from '@life/db';
+import { emptyForm, fmtMoney, isRecordOnlyTxn, monthStats, startOfDay, todayKey, toHHmm, topCategory, txnCurrency, txnDebtLines, txnMissingCategory, txnMyNet, txnTitle } from '@life/db';
 import { MonthCalendar } from '@life/ui/month-calendar';
 import { tagLabel } from '@life/ui/tag-picker';
 import { Icon, type IconName } from '@life/ui/icon';
@@ -65,8 +65,8 @@ export function TxIcon({ t, snap }: { t: Txn; snap: MoneySnapshot }) {
 }
 
 /** 標題後面的小標籤：人物的份、沒有預算 */
-function TxBadges({ t }: { t: Txn }) {
-  const cur = t.lines.some((l) => l.kind === '支出');
+function TxBadges({ t, showPeople }: { t: Txn; showPeople: boolean }) {
+  const cur = showPeople && t.lines.some((l) => l.kind === '支出');
   const people = cur ? t.lines.filter((l) => l.kind === '他欠我' && l.person) : [];
   const noBudget = !isRecordOnlyTxn(t) && t.lines.some((l) => l.kind === '支出' && !l.budget);
   return (
@@ -105,6 +105,16 @@ export function subText(t: Txn, tags: SharedTag[], withBadges = true) {
   return parts.join('・');
 }
 
+function TxDebtNote({ t, accounts }: { t: Txn; accounts: MoneySnapshot['accounts'] }) {
+  const lines = txnDebtLines(t);
+  if (!lines.length) return null;
+  const currency = txnCurrency(t, accounts);
+  const notes = lines.map(({ kind, person, amount }) =>
+    (kind === '他欠我' ? person + ' 欠我' : '我欠 ' + person) + ' ' + fmtMoney(amount, currency),
+  );
+  return <div className="tx-sub">{notes.join('・')}</div>;
+}
+
 export function TxList({ list, snap, onEdit, calendarRows = false }: {
   list: Txn[]; snap: MoneySnapshot; onEdit: (e: Editing) => void; calendarRows?: boolean;
 }) {
@@ -115,11 +125,12 @@ export function TxList({ list, snap, onEdit, calendarRows = false }: {
           <TxIcon t={t} snap={snap} />
           <div className={calendarRows ? 'tx-main app-row-main' : 'tx-main'}>
             <div className="tx-title">
-              {txnTitle(t)} <TxBadges t={t} />
+              {txnTitle(t)} <TxBadges t={t} showPeople={!calendarRows} />
             </div>
             <div className="tx-sub">{[t.dateOnly ? '' : toHHmm(t.time), subText(t, snap.sharedTags, false)].filter(Boolean).join('・')}</div>
             {/* 2026-12-04 使用者決定：在日曆明細下方顯示已建立的 APP 串接。 */}
             {calendarRows && t.investmentId?.trim() && <div className="tx-sub">已和投資連接</div>}
+            {calendarRows && <TxDebtNote t={t} accounts={snap.accounts} />}
           </div>
           <TxAmount t={t} snap={snap} />
         </li>
