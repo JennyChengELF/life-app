@@ -10,6 +10,7 @@ import { Icon } from '@life/ui/icon';
 import { MoreMenuRow } from '@life/ui/more-menu-row';
 import { MonthCalendar } from '@life/ui/month-calendar';
 import { OrganizationPicker } from '@life/ui/organization-picker';
+import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import { CashBatch } from './CashBatch';
 import { dividendHint, Editor, format } from './Editor';
@@ -411,6 +412,7 @@ export function App() {
         </section>}
       </>}
       {asset && <AssetForm key={asset.id || 'new'} initial={asset} close={() => setAsset(null)} busy={busy} organizations={organizations}
+        currencies={[...COMMON_CURRENCIES, ...snap.assets.map((item) => item.currency), ...(money?.accounts.map((account) => account.currency) ?? [])]}
         addOrganization={(name) => run(async () => {
           // 名單與券商欄位來自綜合試算表，不需要先開記帳。
           if (!organizationInitialized.current) await loadOrganizations();
@@ -555,12 +557,13 @@ function Positions({ snap, portfolio, onAsset }: {
   </>;
 }
 
-function AssetForm({ initial, close, save, busy, organizations, addOrganization }: {
+function AssetForm({ initial, close, save, busy, organizations, currencies, addOrganization }: {
   initial: InvestAsset; close: () => void; save: (a: InvestAsset) => void; busy: boolean;
   organizations: SharedOrganization[]; addOrganization: (name: string) => Promise<string | undefined>;
+  currencies: string[];
 }) {
   const [a, set] = useState(initial);
-  const field = (key: 'symbol' | 'name' | 'account' | 'currency' | 'market' | 'quoteUrl' | 'quoteDate' | 'quoteFxDate', title: string, type = 'text') =>
+  const field = (key: 'symbol' | 'name' | 'account' | 'market' | 'quoteUrl' | 'quoteDate' | 'quoteFxDate', title: string, type = 'text') =>
     <label className="field">{title}<input type={type} value={a[key]} onChange={(e) => set({ ...a, [key]: e.currentTarget.value })} /></label>;
   return <form className="card" onSubmit={(ev) => { ev.preventDefault(); save(a); }}>
     <h2>{initial.id ? '編輯標的與估值' : '新增標的'}</h2>
@@ -580,7 +583,9 @@ function AssetForm({ initial, close, save, busy, organizations, addOrganization 
           set((draft) => ({ ...draft, account: saved }));
           return true;
         }} />}
-      {field('currency', '計價幣別（可待補）')}{field('market', '市場（例如 TW、US）')}
+      <CurrencySelect label="計價幣別（可待補）" value={a.currency} currencies={currencies} allowCustom emptyLabel="待補"
+        onChange={(currency) => set((draft) => ({ ...draft, currency }))} />
+      {field('market', '市場（例如 TW、US）')}
       {a.kind !== 'stock' && field('quoteUrl', '公開基金淨值網址', 'url')}
       <label className="field">最新價格／淨值<input type="number" step="any" min="0" value={a.quote ?? ''} onChange={(e) =>
         set({ ...a, quote: e.currentTarget.value ? e.currentTarget.valueAsNumber : null, quoteSource: '手動更新', quoteDate: a.quoteDate || todayKey() })} /></label>

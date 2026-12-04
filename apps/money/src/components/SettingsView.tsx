@@ -6,6 +6,7 @@ import { amountText, moneyPersonChoice, parseAmount } from './common';
 import { Icon } from '@life/ui/icon';
 import { AddPersonFields } from '@life/ui/people-fields';
 import { OrganizationPicker } from '@life/ui/organization-picker';
+import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
 
 export type AccountDraft = Omit<Account, 'rowNumber' | 'id' | 'sort'>;
 const blankAccount = (): AccountDraft => ({
@@ -66,10 +67,9 @@ export function AccountForm({
             ))}
           </select>
         </label>
-        <label className="field" style={{ flex: 1 }}>
-          幣別
-          <input value={d.currency} onChange={(e) => set({ currency: e.target.value.toUpperCase() })} maxLength={3} />
-        </label>
+        <CurrencySelect style={{ flex: 1, minWidth: 0 }} value={d.currency} allowCustom
+          currencies={[...COMMON_CURRENCIES, ...snap.accounts.map((account) => account.currency)]}
+          onChange={(currency) => set({ currency })} />
       </div>
       <OrganizationPicker label="機構（現金可空白）" value={d.org} organizations={snap.orgs} busy={api.busy}
         onSelect={(org) => set({ org: org?.name ?? null })} onCreate={(name) => { set({ org: name }); return true; }} />

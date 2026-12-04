@@ -18,6 +18,7 @@
     "./tag-picker": "./src/TagPicker.tsx",
     "./people-fields": "./src/PeopleFields.tsx",
     "./organization-picker": "./src/OrganizationPicker.tsx",
+    "./currency-select": "./src/CurrencySelect.tsx",
     "./icon": "./src/Icon.tsx"
   },
   "peerDependencies": {

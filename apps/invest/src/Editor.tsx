@@ -6,9 +6,8 @@ import {
   type InvestSnapshot, type MoneySnapshot,
 } from '@life/db';
 import { ExchangeRateLookup } from './ExchangeRateLookup';
+import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
 
-const currencies = ['TWD', 'USD', 'JPY', 'EUR', 'KRW', 'HKD', 'CNY', 'GBP', 'AUD', 'CAD', 'SGD', 'THB'];
-const currencyName = (currency: string) => currency === 'TWD' ? '新台幣 TWD' : currency;
 const unitLabel = (label: string, currency: string) => currency ? `${label}（${currency}）` : label;
 
 export const format = (n: number | null | undefined) => n == null ? '—'
@@ -94,8 +93,7 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
   const pricingCurrency = a?.currency ?? '';
   const amounts = a && (stockBuy || fundBuy) ? investPurchaseAmounts(draft, a) : null;
   const feeCurrency = draft.feeCurrency || pricingCurrency;
-  const entryCurrencies = [...new Set([...currencies, ...(money?.accounts.map((account) => account.currency) ?? []),
-    pricingCurrency, draft.cashCurrency].filter(Boolean))];
+  const entryCurrencies = [...COMMON_CURRENCIES, ...(money?.accounts.map((account) => account.currency) ?? []), pricingCurrency, draft.cashCurrency];
   const forecast = a && isCashDividend ? dividendEstimate(draft, dividendEligibility(draft, snap.assets, snap.events), a) : null;
   const implied = a && (investIsPurchase(draft) || investIsSale(draft)) ? impliedInvestPrice(draft, a) : null;
   const eligible = isDividend ? dividendEligibility(draft, snap.assets, snap.events) : null;
@@ -150,14 +148,11 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
       {isDividend && date('exDate', draft.kind === 'stockDividend' ? '除權日' : '除息日')}
       {!isCashDividend && date('tradeDate', isSwitch ? '換出日' : draft.kind === 'stockDividend' ? '實際入股日' : '成交／實際價格日')}
       {(gen || historic || isCashDividend) && date('cashDate', isCashDividend ? '發放／實際入帳日' : '扣款／入帳日')}
-      {(gen || historic || isCashDividend) && <label className="field">實收／扣款幣別
-        <select value={draft.cashCurrency} disabled={!!draft.cashAccount} onChange={(e) => {
+      {(gen || historic || isCashDividend) && <CurrencySelect label="實收／扣款幣別" value={draft.cashCurrency}
+        currencies={entryCurrencies} disabled={!!draft.cashAccount} onChange={(currency) => {
           setPickedCashCurrency(true);
-          patch({ cashCurrency: e.currentTarget.value });
-        }}>
-          {entryCurrencies.map((currency) => <option key={currency} value={currency}>{currencyName(currency)}</option>)}
-        </select>
-      </label>}
+          patch({ cashCurrency: currency });
+        }} />}
       {!isCashDividend && num('quantity', draft.kind === 'stockDividend' ? '實際配發股數' : isSwitch ? '換出單位數' : typePending ? '股數／單位數' : a?.kind === 'stock' ? '股數' : '單位數')}
       {!isDividend && num('price', unitLabel(a?.kind === 'stock' ? '每股成交價' : isSwitch ? '換出淨值'
         : fundBuy ? '基金提供的淨值（選填）' : typePending ? '成交價／淨值' : '成交淨值', pricingCurrency))}
@@ -169,12 +164,8 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
         num('originalAmount', isCashDividend ? '原幣股利毛額' : isSwitch ? '原幣換出金額' : '原幣成交金額')}
       {!isSwitch && (!fundBuy || !!initial.fee) && draft.kind !== 'stockDividend' &&
         num('fee', isCashDividend ? '匯費（選填）' : unitLabel('手續費（選填）', stockBuy ? feeCurrency : ''))}
-      {stockBuy && pricingCurrency && <label className="field">手續費幣別
-        <select value={feeCurrency} onChange={(e) => patch({ feeCurrency: e.currentTarget.value })}>
-          {[...new Set([pricingCurrency, draft.cashCurrency].filter(Boolean))].map((currency) =>
-            <option key={currency} value={currency}>{currencyName(currency)}</option>)}
-        </select>
-      </label>}
+      {stockBuy && pricingCurrency && <CurrencySelect label="手續費幣別" value={feeCurrency}
+        currencies={[pricingCurrency, draft.cashCurrency]} onChange={(currency) => patch({ feeCurrency: currency })} />}
       {(!isSwitch && (isCashDividend || investIsSale(draft))) && num('tax', isCashDividend ? '補扣繳稅額' : '交易稅')}
       {isCashDividend && num('healthFee', '二代健保補充保費')}
       {!isSwitch && (gen || historic) && num('cashAmount',

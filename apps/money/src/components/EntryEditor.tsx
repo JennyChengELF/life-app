@@ -45,6 +45,7 @@ import { BudgetSelect } from './BudgetSelect';
 import { TimeField } from '@life/ui/time-field';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import { TagPicker } from '@life/ui/tag-picker';
+import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
 import { AdvanceRepayment, RateInput, repaymentTotal } from './AdvanceRepayment';
 
 /** 金額輸入：自己記住打到一半的文字（例：「12.」） */
@@ -537,7 +538,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
   const feeAmount = feeEdit ?? (feeBase == null ? null : estimateFee(Math.max(0, feeBase), feeCard?.fxFeeRate ?? null));
   const rate = rateDraft ? rateDraft.rate : twdRate({ origCurrency: f.origCurrency, amount: Math.abs(formTotal(f)), twdAmount: f.twdAmount });
   const proposedAmount = rateProposal ? estimateTwdAmount(formTotal(f), rateProposal.rate) : null;
-  const entryCurrencies = [...new Set(['TWD', 'USD', 'JPY', 'EUR', 'KRW', 'HKD', 'CNY', 'GBP', 'AUD', 'CAD', 'SGD', 'THB', ...currencies, f.origCurrency, f.currency].filter((c): c is string => !!c))];
+  const entryCurrencies = [...COMMON_CURRENCIES, ...currencies, f.origCurrency, f.currency];
   const advanceTwdAmount = paidByMode && currency !== 'TWD' ? advancePaymentAmount(formTotal(f), currency, 'TWD', f.agreedRate ?? null) : null;
   const fundingRows = f.payments ?? [];
   const fundingAmount = f.origCurrency && (from?.currency ?? 'TWD') === 'TWD' ? f.twdAmount : Math.abs(formTotal(f));
@@ -633,15 +634,11 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
 
           {(f.mode === '支出' || f.mode === '收入') && !paidByMode && (
             <>
-              <label className="field">
-                幣別
-                <select value={entryCurrency} onChange={(e) => {
+              <CurrencySelect value={entryCurrency} currencies={entryCurrencies}
+                isOptionDisabled={(code) => code === 'TWD' && !!from && from.currency !== 'TWD'} onChange={(code) => {
                   resetRate();
-                  set({ origCurrency: e.target.value === 'TWD' ? null : e.target.value, twdAmount: null, twdStatus: null });
-                }}>
-                  {entryCurrencies.map((c) => <option key={c} value={c} disabled={c === 'TWD' && !!from && from.currency !== 'TWD'}>{c === 'TWD' ? '新台幣 TWD' : c}</option>)}
-                </select>
-              </label>
+                  set({ origCurrency: code === 'TWD' ? null : code, twdAmount: null, twdStatus: null });
+                }} />
               {foreignCurrency && (
                 <div className="subbox">
                   <RateInput label={`匯率（1 ${foreignCurrency} 等於多少台幣）`} value={rate} onChange={(value) => useEstimate(value)} />
@@ -736,14 +733,8 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
               {paidByMode && (
                 <>
                   <PersonSelect label="誰先付" people={snap.people} value={f.paidBy} onChange={(v) => set({ paidBy: v })} onAdd={addPerson} busy={api.busy} />
-                  <label className="field">
-                    幣別
-                    <select value={f.currency ?? 'TWD'} onChange={(e) => set({ currency: e.target.value === 'TWD' ? null : e.target.value, agreedRate: null })}>
-                      {entryCurrencies.map((c) => (
-                        <option key={c}>{c}</option>
-                      ))}
-                    </select>
-                  </label>
+                  <CurrencySelect value={f.currency ?? 'TWD'} currencies={entryCurrencies}
+                    onChange={(code) => set({ currency: code === 'TWD' ? null : code, agreedRate: null })} />
                 </>
               )}
               {paidByMode && currency !== 'TWD' && (settledLink ? <p className="hint">已結清{settledLink.settlement.rate == null ? '' : `・約定匯率 ${settledLink.settlement.rate}`}</p> : <>
@@ -929,14 +920,8 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                       onChange={(v) => set({ cats: [withBudget({ category: v, amount: null })] })}
                     />
                   </label>
-                  <label className="field">
-                    幣別
-                    <select value={f.currency ?? 'TWD'} onChange={(e) => set({ currency: e.target.value === 'TWD' ? null : e.target.value })}>
-                      {currencies.map((c) => (
-                        <option key={c}>{c}</option>
-                      ))}
-                    </select>
-                  </label>
+                  <CurrencySelect value={f.currency ?? 'TWD'} currencies={currencies}
+                    onChange={(code) => set({ currency: code === 'TWD' ? null : code })} />
                 </>
               )}
               {!!advances.length && <AdvanceRepayment key={f.person} advances={advances} selections={settlements} currency={repaymentCurrency} onChange={updateSettlements} />}
