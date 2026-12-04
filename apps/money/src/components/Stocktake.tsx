@@ -74,7 +74,13 @@ export function CheckForm({ api, snap, acc, date, onDone }: { api: MoneyApi; sna
 /** 月底盤點（2026-11-18 確認）：每個要盤點的帳戶輸入實際餘額 */
 export function StocktakeView({ api, snap, onBack, onOpen }: { api: MoneyApi; snap: MoneySnapshot; onBack: () => void; onOpen: (name: string) => void }) {
   const [date, setDate] = useState(() => defaultCheckDate(snap));
-  const list = stocktakeAccounts(snap.accounts);
+  // 2026-12-04 使用者決定：同類型排在一起，沿用帳戶清單的出現順序。
+  const groups = new Map<Account['type'], Account[]>();
+  for (const account of stocktakeAccounts(snap.accounts)) {
+    const group = groups.get(account.type);
+    if (group) group.push(account);
+    else groups.set(account.type, [account]);
+  }
   const others = snap.accounts.filter((a) => !a.archived && !a.monthlyCheck);
   return (
     <section className="card">
@@ -91,29 +97,34 @@ export function StocktakeView({ api, snap, onBack, onOpen }: { api: MoneyApi; sn
       <p className="hint">
         每個帳戶輸入實際餘額（信用卡填未繳金額）。有差額也可以先存；漏記的照實際日期補登，差額會自動重算。找不到原因再到帳戶裡按「調整差額」。
       </p>
-      {list.map((acc) => {
-        const c = [...snap.balanceChecks].reverse().find((x) => x.account === acc.name && x.date === date);
-        const d = c ? checkDiff(acc, c, snap.txns) : null;
-        return (
-          <div className="check-row" key={acc.id}>
-            <button className="link check-name" onClick={() => onOpen(acc.name)}>
-              {acc.name}
-              {acc.last4 && <small>（{acc.last4}）</small>}
-            </button>
-            {c ? (
-              <div className="row wrap">
-                <span className="num">實際 {fmtMoney(c.actual, acc.currency)}</span>
-                <DiffText diff={d!.now} currency={acc.currency} />
-                <button className="link small" onClick={() => onOpen(acc.name)}>
-                  詳細
+      {[...groups].map(([type, accounts]) => (
+        <section className="grp" key={type}>
+          <h3 className="grp-head">{type}</h3>
+          {accounts.map((acc) => {
+            const c = [...snap.balanceChecks].reverse().find((x) => x.account === acc.name && x.date === date);
+            const d = c ? checkDiff(acc, c, snap.txns) : null;
+            return (
+              <div className="check-row" key={acc.id}>
+                <button className="link check-name" onClick={() => onOpen(acc.name)}>
+                  {acc.name}
+                  {acc.last4 && <small>（{acc.last4}）</small>}
                 </button>
+                {c ? (
+                  <div className="row wrap">
+                    <span className="num">實際 {fmtMoney(c.actual, acc.currency)}</span>
+                    <DiffText diff={d!.now} currency={acc.currency} />
+                    <button className="link small" onClick={() => onOpen(acc.name)}>
+                      詳細
+                    </button>
+                  </div>
+                ) : (
+                  <CheckForm api={api} snap={snap} acc={acc} date={date} />
+                )}
               </div>
-            ) : (
-              <CheckForm api={api} snap={snap} acc={acc} date={date} />
-            )}
-          </div>
-        );
-      })}
+            );
+          })}
+        </section>
+      ))}
       {others.length > 0 && (
         <p className="hint">
           不用每月盤點的帳戶：{others.map((a) => a.name).join('、')}（要盤點請點帳戶進去；在「修改帳戶」可以改）
