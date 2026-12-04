@@ -373,13 +373,14 @@ export const roundMoney = (n: number, currency = 'TWD') => {
 };
 const SYMBOL: Record<string, string> = { TWD: 'NT$', USD: 'US$', JPY: '¥', KRW: '₩', EUR: '€', CNY: 'CN¥', HKD: 'HK$', GBP: '£' };
 
-/** 1280 → 「NT$ 1,280」；12.9 USD →「US$ 12.90」 */
-export function fmtMoney(n: number, currency = 'TWD', withSymbol = true): string {
-  const d = currencyDigits(currency);
-  const s = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+/** （2026-12-04 使用者決定：台幣總額顯示整元，投資平均單位成本可顯示 5 位小數。） */
+export function fmtMoney(n: number | null | undefined, currency = 'TWD', withSymbol = true, digits = currencyDigits(currency)): string {
+  if (n == null) return '—';
+  const code = currency.toUpperCase();
+  const s = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
   const sign = n < 0 ? '−' : '';
   if (!withSymbol) return sign + s;
-  return `${sign}${SYMBOL[currency.toUpperCase()] ?? currency.toUpperCase()} ${s}`;
+  return code === 'TWD' ? `${sign}NT$${s}` : `${sign}${SYMBOL[code] ?? code} ${s}`;
 }
 
 /** 金額相等（容許小數誤差） */

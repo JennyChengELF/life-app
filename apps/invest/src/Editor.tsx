@@ -2,16 +2,14 @@ import { useState } from 'react';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import {
   blankInvestEvent, canGenerateCash, dividendEligibility, dividendEstimate, impliedInvestPrice, INVEST_KINDS, investCategory,
-  investIsDividend, investIsPurchase, investIsSale, investPurchaseAmounts, investmentMemo, type InvestEvent, type InvestKind,
+  fmtMoney, investIsDividend, investIsPurchase, investIsSale, investPurchaseAmounts, investmentMemo, txnCurrency, type InvestEvent, type InvestKind,
   type InvestSnapshot, type MoneySnapshot,
 } from '@life/db';
 import { ExchangeRateLookup } from './ExchangeRateLookup';
 import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
+import { format, formatInvestmentAmount } from './display';
 
 const unitLabel = (label: string, currency: string) => currency ? `${label}（${currency}）` : label;
-
-export const format = (n: number | null | undefined) => n == null ? '—'
-  : new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 10 }).format(n);
 
 export function dividendHint(e: InvestEvent, snap: InvestSnapshot) {
   if (!investIsDividend(e) || e.eligible == null) return '';
@@ -92,6 +90,7 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
   const fundBuy = draft.kind === 'buy' && a?.kind === 'fund';
   const pricingCurrency = a?.currency ?? '';
   const amounts = a && (stockBuy || fundBuy) ? investPurchaseAmounts(draft, a) : null;
+  const stockAmount = amounts?.stockAmount ?? draft.originalAmount;
   const feeCurrency = draft.feeCurrency || pricingCurrency;
   const entryCurrencies = [...COMMON_CURRENCIES, ...(money?.accounts.map((account) => account.currency) ?? []), pricingCurrency, draft.cashCurrency];
   const forecast = a && isCashDividend ? dividendEstimate(draft, dividendEligibility(draft, snap.assets, snap.events), a) : null;
@@ -159,7 +158,7 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
       {isDividend && num('eligible', '通知單上的符合資格股數／單位')}
       {isDividend && num('perUnit', isCashDividend ? '每股／單位配息' : '每股配發股數（選填）')}
       {stockBuy ? <label className="field">{unitLabel('原幣成交金額', pricingCurrency)}
-        <input type="number" readOnly value={amounts?.stockAmount ?? draft.originalAmount ?? ''} />
+        <input readOnly value={stockAmount == null ? '' : formatInvestmentAmount(stockAmount, pricingCurrency)} />
       </label> : draft.kind !== 'stockDividend' && !fundBuy &&
         num('originalAmount', isCashDividend ? '原幣股利毛額' : isSwitch ? '原幣換出金額' : '原幣成交金額')}
       {!isSwitch && (!fundBuy || !!initial.fee) && draft.kind !== 'stockDividend' &&
@@ -193,14 +192,14 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
     </div>
     {a && <p className="hint">計價幣別 {a.currency || '待補'}{implied != null &&
       ` · ${investIsSale(draft) ? '推算每單位實收' : '推算淨值'} ${format(implied)} ${a.currency}`}</p>}
-    {amounts?.estimatedTwd != null && <p className="hint">預估台幣金額 NT$ {format(amounts.estimatedTwd)}</p>}
+    {amounts?.estimatedTwd != null && <p className="hint">預估台幣金額 {fmtMoney(amounts.estimatedTwd)}</p>}
     {typePending && <p className="hint">類型待補。要產生記帳時，請先到「更多 → 標的與保單」補上類型。</p>}
     {isDividend && <p className={eligibleHint.startsWith('股數待核對') ? 'msg warn' : 'hint'}>
       依紀錄算出的符合資格股數 {format(eligible)}{eligibleHint && ` · ${eligibleHint}`}
       {draft.kind === 'stockDividend' && draft.perUnit != null && (draft.eligible ?? eligible) != null &&
         ` · 應配約 ${format(draft.perUnit * (draft.eligible ?? eligible)!)} 股`}
     </p>}
-    {isCashDividend && draft.cashAmount == null && forecast != null && <p className="hint">推算實收 {format(forecast)} {draft.cashCurrency}，可填通知單或銀行確認的實收金額。
+    {isCashDividend && draft.cashAmount == null && forecast != null && <p className="hint">推算實收 {formatInvestmentAmount(forecast, draft.cashCurrency)}，可填通知單或銀行確認的實收金額。
       <button type="button" className="btn" onClick={() => patch({ cashAmount: forecast })}>使用推算金額</button>
     </p>}
     {text('note', '補充備註')}
@@ -216,7 +215,7 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
       </select></label>
       {a && showCash && <label className="field">整筆自動備註<input readOnly value={investmentMemo(draft, a)} /></label>}
     </div>}
-    {historic && <p className="hint">已連結既有記帳{linkedTxn && ` · ${linkedTxn.date} · ${format(linkedTxn.amount)}`}</p>}
+    {historic && <p className="hint">已連結既有記帳{linkedTxn && ` · ${linkedTxn.date} · ${formatInvestmentAmount(linkedTxn.amount, txnCurrency(linkedTxn, money?.accounts ?? []))}`}</p>}
     <div className="sticky-form-actions">
       <button className="btn primary" type="submit" disabled={busy || (showCash && !money) || (generated && typePending)}>{showCash ? '儲存並同步記帳' : '儲存投資紀錄'}</button>
       <button className="btn" type="button" onClick={onCancel}>取消</button>

@@ -2,7 +2,8 @@ import { useState, type CSSProperties } from 'react';
 import { fmtMoney, INVEST_KINDS, investDate, type InvestAsset, type InvestEvent, type InvestPosition, type InvestSnapshot } from '@life/db';
 import { Icon, type IconName } from '@life/ui/icon';
 import { DateSwitcher } from '@life/ui/date-switcher';
-import { dividendHint, format } from './Editor';
+import { dividendHint } from './Editor';
+import { format } from './display';
 
 export const assetKinds = [
   { kind: 'stock', label: '股票', icon: 'trend', color: '#246dcc' },

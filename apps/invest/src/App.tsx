@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  addSharedOrganization, AuthError, blankAsset, blankInvestEvent, dividendEligibility, dividendEstimate, GoogleAuth, importInvestRows, INVEST_KINDS, INVEST_PASTE_SHEETS, InvestMoney, investDate,
-  investPortfolio, investmentsForMoney, isInvestmentCashBatch, loadSharedOrganizations, LocalBackend, parseDateText, previewInvestImport, SheetsBackend, todayKey,
+  addSharedOrganization, AuthError, blankAsset, blankInvestEvent, dividendEligibility, dividendEstimate, fmtMoney, GoogleAuth, importInvestRows, INVEST_KINDS, INVEST_PASTE_SHEETS, InvestMoney, investDate,
+  investPortfolio, investmentsForMoney, isInvestmentCashBatch, loadSharedOrganizations, LocalBackend, parseDateText, previewInvestImport, SheetsBackend, todayKey, txnCurrency,
   type InvestAsset, type InvestEvent, type InvestImportRow, type InvestSnapshot, type MoneySnapshot, type SharedOrganization, type Txn,
 } from '@life/db';
 import { AppSwitcher } from '@life/ui/app-switcher';
@@ -13,7 +13,8 @@ import { OrganizationPicker } from '@life/ui/organization-picker';
 import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import { CashBatch } from './CashBatch';
-import { dividendHint, Editor, format } from './Editor';
+import { dividendHint, Editor } from './Editor';
+import { format, formatInvestmentAmount } from './display';
 import { AssetDetail, AssetDirectory, assetKinds, DayInvestmentList, InvestmentAllocation, marketValueTwd } from './InvestmentViews';
 import { refreshQuotes } from './quotes';
 
@@ -436,7 +437,7 @@ function MoneySummary({ txn, money, group, assets, busy, onOpen, onAllocate }: {
   const net = txn.origCurrency && bank?.currency === 'TWD' ? txn.twdAmount : txn.amount;
   return <section className="card">
     <h2>原記帳摘要</h2>
-    <p>{txn.date} · {txn.account || '帳戶未填'} · {txn.direction === '入' ? '實收' : '實扣'} {bank?.currency || txn.currency || 'TWD'} {format(net)}</p>
+    <p>{txn.date} · {txn.account || '帳戶未填'} · {txn.direction === '入' ? '實收' : '實扣'} {formatInvestmentAmount(net, bank?.currency ?? txnCurrency(txn, money.accounts))}</p>
     {txn.note && <p className="hint">{txn.note}</p>}
     {group.length > 0 && <ul className="invest-list">{group.map((event) => {
       const asset = assets.find((row) => row.id === event.asset);
@@ -467,10 +468,10 @@ function EventList({ title, rows, snap, day, onOpen }: {
       return <li key={e.id}><button type="button" onClick={() => onOpen(e)}>
         <strong>{!day && `${investDate(e)} · `}{e.kind === 'switch' && day === e.secondDate && day !== investDate(e) ? '基金換入' : INVEST_KINDS[e.kind]} · {a?.symbol} {a?.name}</strong>
         <small>{e.quantity != null ? `${format(e.quantity)} ${a?.kind === 'stock' ? '股' : '單位'}` : ''}
-          {e.cashAmount != null ? ` · ${e.cashCurrency} ${format(e.cashAmount)}` : ''}
-          {forecast != null ? ` · 推算實收 ${e.cashCurrency || '幣別待補'} ${format(forecast)}` : ''}
-          {gain?.native != null ? ` · 損益 ${a?.currency} ${format(gain.native)}` : ''}
-          {gain?.twd != null && a?.currency !== 'TWD' ? ` · 台幣損益 ${format(gain.twd)}` : ''}</small>
+          {e.cashAmount != null ? ` · ${formatInvestmentAmount(e.cashAmount, e.cashCurrency)}` : ''}
+          {forecast != null ? ` · 推算實收 ${formatInvestmentAmount(forecast, e.cashCurrency || '幣別待補')}` : ''}
+          {gain?.native != null ? ` · 損益 ${formatInvestmentAmount(gain.native, a?.currency)}` : ''}
+          {gain?.twd != null && a?.currency !== 'TWD' ? ` · 台幣損益 ${fmtMoney(gain.twd)}` : ''}</small>
         {hint.startsWith('股數待核對') && <span className="msg warn">{hint}</span>}
         {e.kind === 'dividend' && !e.moneyId && <span className={e.cashDate && e.cashDate <= todayKey() ? 'msg warn' : 'hint'}>尚未連結記帳</span>}
         {e.kind === 'switch' && !e.secondQuantity && <small>待補換入</small>}
@@ -497,8 +498,8 @@ function DividendTotals({ snap }: { snap: InvestSnapshot }) {
     totals.set(currency, amounts);
   }
   return <section className="card"><h2>現金股利</h2>
-    {totals.size ? [...totals].map(([currency, a]) => <p key={currency}>{currency} · 確認實收 {format(a.actual)}
-      {a.estimate > 0 && ` · 另有推算 ${format(a.estimate)}`}{a.missing > 0 && ` · 待補金額 ${a.missing} 筆`}</p>)
+    {totals.size ? [...totals].map(([currency, a]) => <p key={currency}>確認實收 {formatInvestmentAmount(a.actual, currency)}
+      {a.estimate > 0 && ` · 另有推算 ${formatInvestmentAmount(a.estimate, currency)}`}{a.missing > 0 && ` · 待補金額 ${a.missing} 筆`}</p>)
       : <p className="hint">還沒有已到發放日的股利</p>}
   </section>;
 }
@@ -521,11 +522,13 @@ function Positions({ snap, portfolio, onAsset }: {
         const a = p.asset;
         const value = a.quote == null ? null : p.quantity * a.quote;
         const twd = marketValueTwd(p);
+        const average = p.cost != null && p.quantity > 0 ? p.cost / p.quantity : null;
+        const displayTotal = (amount: number | null) => a.currency ? fmtMoney(amount, a.currency) : format(amount);
         return <li key={a.id}><button type="button" className="app-row" onClick={() => onAsset(a)}>
           <span className="app-row-main"><strong>{a.symbol} {a.name}</strong>
-          <small>{a.currency || '幣別待補'} · 成本 {format(p.cost)} · 平均 {format(p.cost != null && p.quantity > 0 ? p.cost / p.quantity : null)} ·
-            市值 {format(value)} · 帳面損益 {format(value == null || p.cost == null ? null : value - p.cost)}</small>
-          {a.currency !== 'TWD' && <small>台幣成本 {format(p.twdCost)} · 台幣市值 {format(twd)} · 台幣損益 {format(twd == null || p.twdCost == null ? null : twd - p.twdCost)}</small>}
+          <small>{!a.currency && '幣別待補 · '}成本 {displayTotal(p.cost)} · 平均 {fmtMoney(average, a.currency, !!a.currency, 5)} ·
+            市值 {displayTotal(value)} · 帳面損益 {displayTotal(value == null || p.cost == null ? null : value - p.cost)}</small>
+          {a.currency !== 'TWD' && <small>約合台幣 · 成本 {fmtMoney(p.twdCost)} · 市值 {fmtMoney(twd)} · 帳面損益 {fmtMoney(twd == null || p.twdCost == null ? null : twd - p.twdCost)}</small>}
           <small>價格／淨值 {format(a.quote)} · {a.quoteDate || '未更新'} · {a.quoteSource || '無來源'}{a.kind === 'policy' && ` · 單位數更新至 ${p.lastDate}`}</small>
           {a.quoteFx != null && a.currency !== 'TWD' && <small>估值匯率 {a.quoteFx} · {a.quoteFxDate || '日期未填'}</small>}
           {p.incomplete && <span className="msg warn">買進資料待補</span>}
@@ -549,10 +552,10 @@ function Positions({ snap, portfolio, onAsset }: {
         const rate = p.asset.currency === 'TWD' ? 1 : p.asset.quoteFx;
         return sum == null || p.asset.quote == null || rate == null || p.incomplete ? null : sum + p.quantity * p.asset.quote * rate;
       }, 0 as number | null);
-      return <section className="card" key={name}><h2>{name}</h2><p>已繳保費 NT$ {format(totals((e) => e.kind === 'premium'))}</p>
-        <p>加值回饋 NT$ {format(totals((e) => e.kind === 'bonus'))}</p>
-        <p>保單內扣費用 NT$ {format(totals((e) => e.kind === 'insuranceCost' || e.kind === 'policyFee'))}</p>
-        <p>目前保單估算價值 NT$ {format(valuation)}</p></section>;
+      return <section className="card" key={name}><h2>{name}</h2><p>已繳保費 {fmtMoney(totals((e) => e.kind === 'premium'))}</p>
+        <p>加值回饋 {fmtMoney(totals((e) => e.kind === 'bonus'))}</p>
+        <p>保單內扣費用 {fmtMoney(totals((e) => e.kind === 'insuranceCost' || e.kind === 'policyFee'))}</p>
+        <p>目前保單估算價值 {fmtMoney(valuation)}</p></section>;
     })}
   </>;
 }

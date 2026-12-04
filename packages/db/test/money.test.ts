@@ -106,9 +106,16 @@ describe('金額', () => {
     expect(splitEven(10, 3, 1, 'USD')).toEqual([3.33, 3.34, 3.33]);
   });
   it('顯示：新台幣整數、美元兩位小數', () => {
-    expect(fmtMoney(1280)).toBe('NT$ 1,280');
+    expect(fmtMoney(15521.6)).toBe('NT$15,522');
+    expect(fmtMoney(-15521.6)).toBe('−NT$15,522');
+    expect(fmtMoney(15521.6, 'TWD', false)).toBe('15,522');
     expect(fmtMoney(12.9, 'USD')).toBe('US$ 12.90');
     expect(fmtMoney(-4500, 'JPY')).toBe('−¥ 4,500');
+  });
+  it('投資平均成本可顯示 5 位，缺值維持空缺', () => {
+    expect(fmtMoney(15.522, 'TWD', true, 5)).toBe('NT$15.52200');
+    expect(fmtMoney(10.005002, 'USD', true, 5)).toBe('US$ 10.00500');
+    expect(fmtMoney(null, 'TWD', true, 5)).toBe('—');
   });
 });
 
@@ -782,8 +789,8 @@ describe('統計：佔比、年統計、首頁時間軸', () => {
     expect(year[2]).toMatchObject({ month: '2026-03', expense: 86 });
     const entries = moneyEntries(snap, '2026-03-05');
     const e = entries.find((x) => x.name === '食 / 三餐')!;
-    expect(e).toMatchObject({ icon: 'wallet', name: '食 / 三餐', value: '−NT$ 86', extra: '八方雲集・錢包', ref: { app: 'money', kind: 'money' } });
-    expect(entries.find((x) => x.name === '住 / 日用品')).toMatchObject({ value: 'NT$ 0', extra: '僅記錄・市集' });
+    expect(e).toMatchObject({ icon: 'wallet', name: '食 / 三餐', value: '−NT$86', extra: '八方雲集・錢包', ref: { app: 'money', kind: 'money' } });
+    expect(entries.find((x) => x.name === '住 / 日用品')).toMatchObject({ value: 'NT$0', extra: '僅記錄・市集' });
     expect(moneyDayTotals(snap, '2026-03-05')).toEqual({ expense: 86, income: 0 });
     expect(parseEditHash(`#edit/money/${e.ref.id}`)).toEqual({ kind: 'money', id: e.ref.id });
   });
