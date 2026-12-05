@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { BowelStore, ConditionStore, LocalBackend, conditionCounts, conditionGroupKey, memoryStorage } from '../src';
 
 const date = '2026-12-05';
@@ -29,7 +29,9 @@ it('同分鐘或沒填時間仍分組，只修改指定組別，且本人與家�
   expect((await health.load()).logs.map((row) => row.id).sort()).toEqual(['a', 'c', 'd', 'e', 'f']);
 });
 
-it('單次如廁連結可重試、搬到另一天與刪除，舊排便觀察不受共用項目影響', async () => {
+it('單次如廁連結可重試、搬到另一天與刪除，舊排便觀察不受共用項目影響', async ({ onTestFinished }) => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(time('12:00'));
+  onTestFinished(() => { clock.mockRestore(); });
   const backend = new LocalBackend(memoryStorage());
   const bowel = new BowelStore(backend);
   const conditions = new ConditionStore(backend, 'bowel');
