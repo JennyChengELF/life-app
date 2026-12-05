@@ -521,7 +521,7 @@ export const TABLES = {
   },
   healthConditionItems: {
     file: 'health',
-    description: '共用身體狀況清單。生理期 APP 第一版可管理 showInPeriod；同名項目只保留一筆。',
+    description: '健康、廁所大事、生理期共用症狀清單。分類留空時畫面顯示「其他」。',
     columns: [
       { name: 'name', type: 'text', label: '症狀名稱（必填、不可重複）' },
       { name: 'showInHealth', type: 'bool', label: '是否顯示於健康 APP' },
@@ -530,6 +530,8 @@ export const TABLES = {
       { name: 'sort', type: 'number', label: '排序' },
       { name: 'archived', type: 'bool', label: '停用（TRUE；歷史紀錄仍保留）' },
       ...systemCols,
+      { name: 'category', type: 'text', label: '症狀分類（選填）' },
+      { name: 'note', type: 'text', label: '選擇症狀時的填寫參考（選填）' },
     ],
   },
   healthConditionLogs: {
@@ -542,8 +544,12 @@ export const TABLES = {
       { name: 'severity', type: 'text', label: '程度（輕微、中等、嚴重；選填）' },
       { name: 'note', type: 'text', label: '備註' },
       { name: 'personId', type: 'text', label: '是誰的資料（第一版空白 = 我自己）' },
-      { name: 'createdVia', type: 'text', label: '在哪裡輸入（period、health、sheet）' },
+      { name: 'createdVia', type: 'text', label: '在哪裡輸入（period、health、bowel、sheet）' },
       ...systemCols,
+      { name: 'groupId', type: 'text', label: '同次健康記錄編號（由 APP 填寫）' },
+      { name: 'groupTime', type: 'datetime', label: '健康記錄的本次時間（選填）' },
+      { name: 'bowelId', type: 'text', label: '關聯如廁紀錄編號（由 APP 填寫）' },
+      { name: 'useBowelTime', type: 'bool', label: '隨如廁時間更新（TRUE）' },
     ],
   },
   periodCycles: {

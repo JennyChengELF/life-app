@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import type { ConditionItem, ConditionSnapshot, PeriodSettings, PeriodSnapshot } from '@life/db';
+import type { ConditionSnapshot, PeriodSettings, PeriodSnapshot } from '@life/db';
 import type { PeriodApi } from '../usePeriod';
 import { Icon } from '@life/ui/icon';
+import { ConditionSettings } from '@life/ui/conditions';
 
 export type PeriodSettingSection = 'cycle' | 'reminders' | 'conditions' | 'data' | 'issues';
 export function SettingsView({ api, snap, conditions, section, onBack }: { api: PeriodApi; snap: PeriodSnapshot; conditions: ConditionSnapshot; section: PeriodSettingSection; onBack: () => void }) {
   const [settings, setSettings] = useState<PeriodSettings>(snap.settings);
-  const [newItem, setNewItem] = useState('');
   const set = <K extends keyof PeriodSettings>(key: K, value: PeriodSettings[K]) => setSettings({ ...settings, [key]: value });
   const issues = [...snap.issues, ...conditions.issues];
   return <div className="settings">
@@ -26,17 +26,9 @@ export function SettingsView({ api, snap, conditions, section, onBack }: { api: 
       <p className="muted small">第一版只顯示在生理期 APP，不使用瀏覽器通知或手機推播。</p>
       <button className="primary" disabled={api.busy} onClick={() => void api.run(async (p) => { await p.saveSettings(settings); return true; }).then((ok) => ok && api.showToast('設定已儲存'))}>儲存設定</button>
     </section>}
-    {section === 'conditions' && <section className="card"><h2>生理期的身體狀況</h2><p className="muted small">這裡只管理生理期 APP 是否顯示，不會出現健康或廁所大事的勾選設定。</p>
-      <ul className="condition-admin">{conditions.items.filter((i) => !i.archived).map((item) => <ConditionItemRow key={item.id} api={api} item={item} />)}</ul>
-      <div className="row"><input value={newItem} onChange={(e) => setNewItem(e.target.value)} placeholder="新增症狀名稱" /><button disabled={!newItem.trim() || api.busy} onClick={() => void api.run(async (_p, c) => { await c.addItem(newItem); return true; }).then((ok) => ok && setNewItem(''))}>新增</button></div>
-    </section>}
+    {section === 'conditions' && <ConditionSettings items={conditions.items} app="period" busy={api.busy}
+      run={async (action) => (await api.run(async (_p, c) => { await action(c); return true; })) === true} />}
     {section === 'issues' && <section className="card issues"><h2>試算表有 {issues.length} 列需要修正</h2>{issues.length ? <><p className="muted small">APP 不會自動刪除、合併或改寫這些內容，請依列數回試算表修正。</p>{issues.map((x) => <div className="issue-row" key={`${x.table}-${x.rowNumber}`}><strong>{x.table} 第 {x.rowNumber} 列</strong><ul className="problems">{x.problems.map((p) => <li key={p}>{p}</li>)}</ul></div>)}</> : <p className="muted">目前沒有需要處理的資料。</p>}</section>}
     {section === 'data' && <section className="card"><h2>試算表</h2><div className="editor-actions">{api.periodFileUrl() && <a className="btn" href={api.periodFileUrl()!} target="_blank" rel="noreferrer">開啟生理期試算表</a>}{api.healthFileUrl() && <a className="btn" href={api.healthFileUrl()!} target="_blank" rel="noreferrer">開啟健康試算表</a>}</div><p className="muted small">補舊資料時，一列填一次經期的開始日與結束日即可，其他欄位可留白。</p></section>}
   </div>;
-}
-
-function ConditionItemRow({ api, item }: { api: PeriodApi; item: ConditionItem }) {
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(item.name);
-  return <li>{editing ? <div className="row grow"><input value={name} onChange={(e) => setName(e.target.value)} aria-label="症狀名稱" /><button className="primary" disabled={!name.trim() || api.busy} onClick={() => void api.run(async (_p, c) => { await c.updateItem(item, { name }); return true; }).then((ok) => ok && setEditing(false))}>儲存</button><button onClick={() => { setName(item.name); setEditing(false); }}>取消</button></div> : <><label className="check"><input type="checkbox" checked={item.showInPeriod} onChange={(e) => void api.run((_p, c) => c.updateItem(item, { showInPeriod: e.target.checked }))} />{item.name}</label><span className="row"><button className="link" onClick={() => setEditing(true)}>改名</button><button className="link danger-text" onClick={() => { if (confirm(`刪除「${item.name}」？歷史紀錄會保留。`)) void api.run((_p, c) => c.deleteItem(item)); }}>刪除</button></span></>}</li>;
 }

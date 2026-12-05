@@ -477,3 +477,17 @@ button.app-row:hover { background: var(--bg); }
 
 /* （2026-12-03 使用者決定：日曆下方的空白提示共用字色、字級和留白。） */
 .day-record-empty { margin: 0; padding: 12px 4px; color: var(--muted); font-size: 0.95rem; line-height: 1.5; text-align: center; }
+.condition-fields { display: grid; gap: .65rem; }
+.condition-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .65rem; align-items: end; }
+.condition-toolbar input { min-width: 0; }
+.condition-fields summary { cursor: pointer; padding-block: .35rem; }
+.condition-options { display: flex; flex-wrap: wrap; gap: .45rem; padding: .4rem 0; }
+.condition-options > div { max-width: 100%; }
+.condition-options p { max-width: 26ch; margin: .25rem 0; }
+.condition-detail { border: 1px solid var(--line); border-radius: .75rem; padding: .65rem; margin-block: .45rem; }
+.condition-detail > .field { display: flex; flex-direction: row; align-items: center; gap: .6rem; }
+.condition-detail > .field select { width: auto; }
+.condition-readonly { display: grid; gap: .35rem; padding-inline-start: 1.2rem; }
+.condition-readonly span { margin-inline-start: .55em; overflow-wrap: anywhere; }
+.condition-settings-row { padding-block: .45rem; border-bottom: 1px solid var(--line); }
+.condition-settings-row:last-of-type { margin-bottom: .65rem; }

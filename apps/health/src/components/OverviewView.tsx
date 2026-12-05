@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
-import type { HealthSnapshot } from '@life/db';
+import type { ConditionLog, HealthSnapshot } from '@life/db';
 import { Icon } from '@life/ui/icon';
-import { healthDayCounts, healthEntries, healthForPerson, mismatchFields, sortEntries, todayKey } from '@life/db';
+import { conditionGroupKey, conditionGroupTime, healthDayCounts, healthEntries, healthForPerson, mismatchFields, sortEntries, todayKey, toHHmm } from '@life/db';
 import { MonthCalendar } from '@life/ui/month-calendar';
 import { dateLabel, Timeline } from '@life/ui/timeline';
 import type { HealthApi } from '../useHealth';
 import type { Nav } from '../App';
+import { ConditionList } from '@life/ui/conditions';
 
 function badgeTextColor(color: string) {
   const [red, green, blue] = [1, 3, 5].map((start) => {
@@ -27,15 +28,31 @@ export function OverviewView(props: {
     .filter((person) => personId === undefined || person.id === personId)
     .map((person) => {
       const records = healthForPerson(snap, person.id);
-      return { person, records, counts: healthDayCounts(records) };
-    }), [snap, personId]);
-  const groups = people.map(({ person, records }) => ({
+      const counts = healthDayCounts(records);
+      const byDate = new Map<string, Map<string, ConditionLog[]>>();
+      const visible = new Set(api.conditions?.items.filter((item) => item.showInHealth).map((item) => item.name));
+      for (const log of api.conditions?.logs ?? []) {
+        if (log.personId !== person.id || (log.createdVia !== 'health' && !visible.has(log.symptom))) continue;
+        let groups = byDate.get(log.date);
+        if (!groups) byDate.set(log.date, groups = new Map());
+        const key = conditionGroupKey(log);
+        const group = groups.get(key);
+        if (group) group.push(log);
+        else {
+          groups.set(key, [log]);
+          counts.set(log.date, (counts.get(log.date) ?? 0) + 1);
+        }
+      }
+      return { person, records, counts, byDate };
+    }), [snap, personId, api.conditions]);
+  const groups = people.map(({ person, records, byDate }) => ({
     person,
+    conditions: [...(byDate.get(date)?.values() ?? [])].sort(([a], [b]) => (conditionGroupTime(a) ?? 0) - (conditionGroupTime(b) ?? 0)),
     entries: sortEntries(healthEntries(records, date, { separateSizes: true })).map((entry) => ({
       ...entry,
       name: `${person.id === null ? '我' : person.name}的${entry.name}`,
     })),
-  })).filter(({ entries }) => entries.length > 0);
+  })).filter(({ entries, conditions }) => entries.length > 0 || conditions.length > 0);
   const calendarInfo = (calendarDate: string) => {
     const marks = people.flatMap(({ person, counts }) => {
       const count = counts.get(calendarDate);
@@ -76,12 +93,21 @@ export function OverviewView(props: {
 
       <h2>{dateLabel(date)}健康紀錄</h2>
       {/* 2026-12-04 使用者決定：日曆下方的每筆健康紀錄都可直接編輯。 */}
-      {groups.length === 0 ? <section className="card"><p className="day-record-empty">這天沒有紀錄</p></section> : groups.map(({ person, entries }) => (
+      {groups.length === 0 ? <section className="card"><p className="day-record-empty">這天沒有紀錄</p></section> : groups.map(({ person, entries, conditions }) => (
         <section className="card" key={person.id ?? ''}>
           <h2>{person.name}</h2>
-          <Timeline entries={entries} pickTitle="點一下編輯" onPick={({ ref }) => {
+          {!!entries.length && <Timeline entries={entries} pickTitle="點一下編輯" onPick={({ ref }) => {
             if (ref.app === 'health') nav.openRecord(ref.kind, ref.id, 'calendar');
-          }} />
+          }} />}
+          {conditions.map((logs) => {
+            const first = logs[0];
+            const time = conditionGroupTime(first);
+            return <div className="condition-detail" key={conditionGroupKey(first)}>
+              {first.bowelId ? <strong>如廁身體狀況</strong>
+                : <button type="button" className="link" onClick={() => nav.condition(logs)}>{time == null ? '' : `${toHHmm(time)} `}身體狀況 · 編輯</button>}
+              <ConditionList logs={logs} />
+            </div>;
+          })}
         </section>
       ))}
       <button type="button" className="calendar-add-button" onClick={() => nav.go('add')} aria-label={`新增 ${date} 健康紀錄`}><Icon name="plus" size={28} /></button>

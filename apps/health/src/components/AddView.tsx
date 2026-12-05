@@ -20,6 +20,7 @@ export function AddView({ snap, nav, date, setDate }: { snap: HealthSnapshot; na
       <WeekDateStrip selected={date} setDate={setDate} maxDate={todayKey()} />
       <h2>新增健康紀錄</h2>
       <div className="entry-card-grid">
+        <button type="button" onClick={() => nav.condition()}><Icon name="clipboard" /><b>身體狀況</b><small>記錄症狀、程度與備註</small></button>
         <button type="button" onClick={() => nav.newBody('calendar', at())}><Icon name="weight" /><b>體重紀錄</b><small>體重、體脂、肌肉、水分、BMI</small></button>
         <button type="button" onClick={() => nav.vital('bp', { rec: null, initialTime: at() }, 'calendar')}><Icon name="heartPulse" /><b>血壓</b><small>收縮壓、舒張壓與脈搏</small></button>
         <button type="button" onClick={() => nav.vital('glucose', { rec: null, initialTime: at() }, 'calendar')}><Icon name="candy" /><b>血糖</b><small>數值、時機與餐別</small></button>

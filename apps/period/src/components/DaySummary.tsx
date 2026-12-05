@@ -1,6 +1,7 @@
 import type { ConditionSnapshot, PeriodCycle, PeriodDay, PeriodSnapshot } from '@life/db';
-import { dateDiff, isDateInCycle, projectPeriods, todayKey, toHHmm } from '@life/db';
+import { dateDiff, isDateInCycle, projectPeriods, todayKey } from '@life/db';
 import { Icon } from '@life/ui/icon';
+import { ConditionList } from '@life/ui/conditions';
 
 export function periodDateContext(snap: PeriodSnapshot, date: string): { cycle: PeriodCycle | null; predictionLabel: string | null } {
   const today = todayKey();
@@ -47,7 +48,7 @@ export function DaySummary({ conditions, date, cycle, predictionLabel, day, onEd
       </dl>
     </section>
     <section className="card"><h2>備註</h2><p className={day?.note ? '' : 'muted'}>{day?.note ?? '沒有紀錄'}</p></section>
-    <section className="card"><h2>身體狀況</h2>{currentLogs.length ? <ul className="condition-summary-list">{currentLogs.map((log) => <li key={log.id}><strong>{log.symptom}</strong>{log.severity && <span>程度：{log.severity}</span>}{log.time != null && <span>時間：{toHHmm(log.time)}</span>}{log.note && <span>備註：{log.note}</span>}</li>)}</ul> : <p className="muted">沒有紀錄</p>}</section>
+    <section className="card"><h2>身體狀況</h2>{currentLogs.length ? <ConditionList logs={currentLogs} /> : <p className="muted">沒有紀錄</p>}</section>
     <button className="app-corner-action day-edit-fab" aria-label="編輯這天的紀錄" title="編輯這天的紀錄" onClick={onEdit}><Icon name="pencil" size={22} /><span>編輯</span></button>
   </>;
 }

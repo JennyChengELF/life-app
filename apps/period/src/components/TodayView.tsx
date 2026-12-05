@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { ConditionLogDraft, ConditionSeverity, ConditionSnapshot, PeriodCycle, PeriodDay, PeriodSnapshot } from '@life/db';
+import type { ConditionSnapshot, PeriodCycle, PeriodDay, PeriodSnapshot } from '@life/db';
 import {
-  CONDITION_SEVERITIES,
   cycleDifference,
   dateDiff,
   durationDifference,
@@ -11,18 +10,12 @@ import {
   PERIOD_FLOWS,
   predictPeriod,
   todayKey,
-  toHHmm,
 } from '@life/db';
 import { Icon } from '@life/ui/icon';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
-import { TimeField } from '@life/ui/time-field';
+import { ConditionFields, ConditionList, draftCondition, type ConditionDraft } from '@life/ui/conditions';
 import type { PeriodApi } from '../usePeriod';
 import { periodDateContext } from './DaySummary';
-
-interface DraftCondition extends ConditionLogDraft {
-  key: string;
-  expanded: boolean;
-}
 
 export function TodayView({ api, snap, conditions, date, setDate, goSettings, onDirtyChange, onDone }: { api: PeriodApi; snap: PeriodSnapshot; conditions: ConditionSnapshot; date: string; setDate: (d: string) => void; goSettings: () => void; onDirtyChange: (value: boolean) => void; onDone: () => void }) {
   const today = todayKey();
@@ -124,14 +117,20 @@ function PeriodControlCard({ api, date, cycle, cycles, settings }: { api: Period
 }
 
 function DailyDetails({ api, conditions, date, day, onDirtyChange, onSaved }: { api: PeriodApi; conditions: ConditionSnapshot; date: string; day: PeriodDay | null; onDirtyChange: (value: boolean) => void; onSaved: () => void }) {
-  const items = conditions.items.filter((x) => x.showInPeriod && !x.archived);
-  const currentLogs = conditions.logs.filter((x) => x.date === date && conditions.items.find((i) => i.name === x.symptom)?.showInPeriod);
-  const toDraft = (): DraftCondition[] => currentLogs.map((x) => ({ key: x.id, id: x.id, rowNumber: x.rowNumber, symptom: x.symptom, severity: x.severity, note: x.note, time: x.time, expanded: false }));
+  const dayLogs = conditions.logs.filter((x) => x.date === date && conditions.items.find((i) => i.name === x.symptom)?.showInPeriod);
+  const currentLogs = dayLogs.filter((x) => !x.bowelId);
+  const bowelLogs = dayLogs.filter((x) => x.bowelId);
+  const bowelIds = [...new Set(bowelLogs.map((x) => x.bowelId!))];
+  const bowelUrl = import.meta.env.DEV ? `http://${location.hostname}:5175/` : '../bowel/';
+  const bowelParams = new URLSearchParams({ date, condition: '1' });
+  if (new URLSearchParams(location.search).has('local')) bowelParams.set('local', '');
+  const toDraft = () => currentLogs.map(draftCondition);
   const [flow, setFlow] = useState<PeriodDay['flow']>(day?.flow ?? null);
   const [colors, setColors] = useState<PeriodDay['colors']>(day?.colors ?? []);
   const [clotSize, setClot] = useState<PeriodDay['clotSize']>(day?.clotSize ?? null);
   const [note, setNote] = useState(day?.note ?? '');
-  const [drafts, setDrafts] = useState<DraftCondition[]>(toDraft);
+  const [drafts, setDrafts] = useState<ConditionDraft[]>(toDraft);
+  const [baseline, setBaseline] = useState(currentLogs);
 
   const reset = () => {
     setFlow(day?.flow ?? null);
@@ -139,30 +138,29 @@ function DailyDetails({ api, conditions, date, day, onDirtyChange, onSaved }: { 
     setClot(day?.clotSize ?? null);
     setNote(day?.note ?? '');
     setDrafts(toDraft());
+    setBaseline(currentLogs);
   };
   useEffect(() => {
     reset();
-  }, [date, day?.id, day?.flow, day?.clotSize, day?.note, day?.colors.join('、'), conditions.loadedAt]);
+  }, [date]);
 
   const originalDay = JSON.stringify({ flow: day?.flow ?? null, colors: day?.colors ?? [], clotSize: day?.clotSize ?? null, note: day?.note ?? '' });
   const editedDay = JSON.stringify({ flow, colors, clotSize, note });
-  const logValues = (rows: DraftCondition[]) => rows.map(({ key: _key, expanded: _expanded, ...x }) => x);
-  const originalConditions = JSON.stringify(logValues(toDraft()));
-  const editedConditions = JSON.stringify(logValues(drafts));
+  const originalConditions = JSON.stringify(baseline.map(draftCondition));
+  const editedConditions = JSON.stringify(drafts);
   const dirty = originalDay !== editedDay || originalConditions !== editedConditions;
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
   const toggleColor = (x: (typeof PERIOD_COLORS)[number]) => setColors(colors.includes(x) ? colors.filter((c) => c !== x) : [...colors, x]);
-  const addCondition = (symptom: string) => setDrafts((rows) => [...rows, { key: `new-${Date.now()}-${rows.length}`, symptom, severity: null, note: null, time: null, expanded: false }]);
-  const updateCondition = (key: string, patch: Partial<DraftCondition>) => setDrafts((rows) => rows.map((x) => x.key === key ? { ...x, ...patch } : x));
-  const removeCondition = (key: string) => setDrafts((rows) => rows.filter((x) => x.key !== key));
   const hasDayContent = !!flow || colors.length > 0 || !!clotSize || !!note.trim();
   const save = async () => {
     const ok = await api.run(async (p, c) => {
-      if (hasDayContent) await p.saveDay(date, { flow, colors, clotSize, note }, day ?? undefined);
-      else if (day) await p.deleteDay(day);
-      if (originalConditions !== editedConditions) await c.saveDayLogs(date, drafts, currentLogs);
+      if (originalDay !== editedDay) {
+        if (hasDayContent) await p.saveDay(date, { flow, colors, clotSize, note }, day ?? undefined);
+        else if (day) await p.deleteDay(day);
+      }
+      if (originalConditions !== editedConditions) await c.saveDayLogs(date, drafts, baseline);
       return true;
     });
     if (ok) {
@@ -184,25 +182,17 @@ function DailyDetails({ api, conditions, date, day, onDirtyChange, onSaved }: { 
     </section>
     <section className="card"><h2>備註</h2><label className="field">這天的備註（選填）<input value={note} onChange={(e) => setNote(e.target.value)} /></label></section>
     <section className="card"><h2>身體狀況</h2>
-      <div className="choice condition-choices">{items.map((item) => <button key={item.id} onClick={() => addCondition(item.name)}>{item.name}</button>)}</div>
-      {drafts.length === 0 ? <p className="muted small">點選上方症狀後會新增一列；程度、時間與備註都可留白。</p>
-        : <div className="condition-drafts">{drafts.map((draft) => <ConditionDraftRow key={draft.key} date={date} draft={draft} update={(patch) => updateCondition(draft.key, patch)} remove={() => removeCondition(draft.key)} />)}</div>}
+      {bowelIds.map((id) => <div className="condition-detail" key={id}>
+        <ConditionList logs={bowelLogs.filter((log) => log.bowelId === id)} />
+        <a href={`${bowelUrl}?${bowelParams}#edit/bowel/${encodeURIComponent(id)}`} target="_blank" rel="noreferrer">到廁所大事編輯</a>
+      </div>)}
+      <ConditionFields snapshot={conditions} app="period" personId={null} date={date} drafts={drafts} onChange={setDrafts} />
     </section>
     <div className="sticky-form-actions">
       <button className="primary" disabled={!dirty || api.busy} onClick={() => void save()}>{api.busy ? '儲存中…' : '儲存這天的紀錄'}</button>
       <button onClick={cancel}>取消</button>
       {dirty && <span className="muted small">尚未儲存</span>}
     </div>
-  </div>;
-}
-
-function ConditionDraftRow({ date, draft, update, remove }: { date: string; draft: DraftCondition; update: (patch: Partial<DraftCondition>) => void; remove: () => void }) {
-  const localTime = draft.time == null ? '' : toHHmm(draft.time);
-  const setTime = (value: string) => update({ time: value ? new Date(`${date}T${value}`).getTime() : null });
-  const hasMore = draft.time != null || !!draft.note?.trim();
-  return <div className="condition-draft">
-    <div className="condition-main-row"><strong>{draft.symptom}</strong><div className="choice condition-severity">{CONDITION_SEVERITIES.map((x) => <button key={x} className={draft.severity === x ? 'active' : ''} onClick={() => update({ severity: draft.severity === x ? null : x as ConditionSeverity })}>{x}</button>)}</div><button className="link more-toggle" onClick={() => update({ expanded: !draft.expanded })}>{draft.expanded ? '收合' : `更多${hasMore ? '・已填' : ''}`}</button><button className="link danger-text" onClick={remove}>移除</button></div>
-    {draft.expanded && <div className="condition-more"><TimeField label="時間（選填）" value={localTime} onChange={setTime} showNow={date === todayKey()} allowEmpty /><label className="field">備註（選填）<input value={draft.note ?? ''} onChange={(e) => update({ note: e.target.value })} /></label></div>}
   </div>;
 }
 

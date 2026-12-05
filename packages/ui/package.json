@@ -19,6 +19,7 @@
     "./people-fields": "./src/PeopleFields.tsx",
     "./organization-picker": "./src/OrganizationPicker.tsx",
     "./currency-select": "./src/CurrencySelect.tsx",
+    "./conditions": "./src/Conditions.tsx",
     "./icon": "./src/Icon.tsx"
   },
   "peerDependencies": {

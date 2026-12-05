@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Backend, BowelSnapshot } from '@life/db';
-import { AuthError, GoogleAuth, LocalBackend, SheetsBackend, BowelStore } from '@life/db';
+import type { Backend, BowelSnapshot, ConditionSnapshot } from '@life/db';
+import { AuthError, ConditionStore, GoogleAuth, LocalBackend, SheetsBackend, BowelStore } from '@life/db';
 
 const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? '';
 /** 網址加 ?local 可強制用本機測試模式 */
@@ -16,14 +16,15 @@ export interface Toast {
 }
 
 export function useBowel() {
-  const { backend, auth, store } = useMemo(() => {
+  const { backend, auth, store, conditionStore } = useMemo(() => {
     const auth = CLIENT_ID && !FORCE_LOCAL ? new GoogleAuth(CLIENT_ID) : null;
     const backend: Backend = auth ? new SheetsBackend(auth) : new LocalBackend();
-    return { backend, auth, store: new BowelStore(backend) };
+    return { backend, auth, store: new BowelStore(backend), conditionStore: new ConditionStore(backend, 'bowel') };
   }, []);
 
   const [status, setStatus] = useState<Status>('starting');
   const [snap, setSnap] = useState<BowelSnapshot | null>(null);
+  const [conditions, setConditions] = useState<ConditionSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -57,11 +58,12 @@ export function useBowel() {
       });
     }
     await initPromise.current;
-    const s = await store.load();
+    const [s, conditionData] = await Promise.all([store.load(), conditionStore.load()]);
     setSnap(s);
+    setConditions(conditionData);
     setStatus('ready');
     setError(null);
-  }, [backend, store]);
+  }, [backend, store, conditionStore]);
 
   // 開啟時
   useEffect(() => {
@@ -114,11 +116,11 @@ export function useBowel() {
 
   /** 執行寫入：可先在畫面上樂觀更新，寫完再重新讀取 */
   const run = useCallback(
-    async <T>(action: (s: BowelStore) => Promise<T>, optimistic?: (s: BowelSnapshot) => BowelSnapshot): Promise<T | undefined> => {
+    async <T>(action: (s: BowelStore, c: ConditionStore) => Promise<T>, optimistic?: (s: BowelSnapshot) => BowelSnapshot): Promise<T | undefined> => {
       if (optimistic) setSnap((s) => (s ? optimistic(s) : s));
       setBusy(true);
       try {
-        const result = await action(store);
+        const result = await action(store, conditionStore);
         await load();
         return result;
       } catch (e) {
@@ -133,13 +135,17 @@ export function useBowel() {
         setBusy(false);
       }
     },
-    [store, load, handleError],
+    [store, conditionStore, load, handleError],
   );
+  const runConditions = async (action: (store: ConditionStore) => Promise<void>) => (
+    await run(async (_bowel, conditions) => { await action(conditions); return true; })
+  ) === true;
 
   const signOut = useCallback(() => {
     auth?.signOut();
     initPromise.current = null;
     setSnap(null);
+    setConditions(null);
     setStatus('need-connect');
   }, [auth]);
 
@@ -147,6 +153,8 @@ export function useBowel() {
     mode: backend.kind,
     status,
     snap,
+    conditions,
+    runConditions,
     error,
     busy,
     toast,

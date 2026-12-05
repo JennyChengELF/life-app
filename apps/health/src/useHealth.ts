@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Backend, HealthSnapshot } from '@life/db';
-import { AuthError, GoogleAuth, LocalBackend, SheetsBackend, HealthStore, PeriodStore } from '@life/db';
+import type { Backend, ConditionSnapshot, HealthSnapshot } from '@life/db';
+import { AuthError, ConditionStore, GoogleAuth, LocalBackend, SheetsBackend, HealthStore, PeriodStore } from '@life/db';
 
 const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? '';
 /** 網址加 ?local 可強制用本機測試模式 */
@@ -16,14 +16,15 @@ export interface Toast {
 }
 
 export function useHealth() {
-  const { backend, auth, store, periodStore } = useMemo(() => {
+  const { backend, auth, store, periodStore, conditionStore } = useMemo(() => {
     const auth = CLIENT_ID && !FORCE_LOCAL ? new GoogleAuth(CLIENT_ID) : null;
     const backend: Backend = auth ? new SheetsBackend(auth) : new LocalBackend();
-    return { backend, auth, store: new HealthStore(backend), periodStore: new PeriodStore(backend) };
+    return { backend, auth, store: new HealthStore(backend), periodStore: new PeriodStore(backend), conditionStore: new ConditionStore(backend, 'health') };
   }, []);
 
   const [status, setStatus] = useState<Status>('starting');
   const [snap, setSnap] = useState<HealthSnapshot | null>(null);
+  const [conditions, setConditions] = useState<ConditionSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -57,11 +58,12 @@ export function useHealth() {
       });
     }
     await initPromise.current;
-    const s = await store.load();
+    const [s, conditionData] = await Promise.all([store.load(), conditionStore.load()]);
     setSnap(s);
+    setConditions(conditionData);
     setStatus('ready');
     setError(null);
-  }, [backend, store]);
+  }, [backend, store, conditionStore]);
 
   // 開啟時
   useEffect(() => {
@@ -137,11 +139,15 @@ export function useHealth() {
   );
 
   const loadPeriodCycles = useCallback(async () => (await periodStore.load(Date.now(), { repairMissingIds: false })).cycles, [periodStore]);
+  const runConditions = async (action: (store: ConditionStore) => Promise<void>) => (
+    await run(async () => { await action(conditionStore); return true; })
+  ) === true;
 
   const signOut = useCallback(() => {
     auth?.signOut();
     initPromise.current = null;
     setSnap(null);
+    setConditions(null);
     setStatus('need-connect');
   }, [auth]);
 
@@ -149,6 +155,8 @@ export function useHealth() {
     mode: backend.kind,
     status,
     snap,
+    conditions,
+    runConditions,
     error,
     busy,
     toast,

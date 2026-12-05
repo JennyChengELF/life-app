@@ -11,6 +11,7 @@ export function MoreView({ snap, nav, onSettings }: { snap: HealthSnapshot; nav:
     <nav className="app-menu-rows" aria-label="更多功能">
       <h2>更多</h2>
       <MoreMenuRow icon="user" title="記錄對象" detail="新增代記人物、顏色與停用" onClick={() => onSettings('people')} />
+      <MoreMenuRow icon="clipboard" title="身體狀況項目" detail="名稱、分類、填寫參考與排序" onClick={() => nav.go('conditionItems')} />
       <MoreMenuRow icon="weight" title="體重紀錄設定" detail="顯示欄位與順序" onClick={() => onSettings('body')} />
       <MoreMenuRow icon="heartPulse" title="血壓設定" detail="722 早晚量測時段" onClick={() => onSettings('bp')} />
       <MoreMenuRow icon="thermometer" title="體溫設定" detail="一般／基礎體溫預設部位" onClick={() => onSettings('temp')} />

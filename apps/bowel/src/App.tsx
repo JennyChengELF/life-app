@@ -10,6 +10,7 @@ import { SettingsView } from './components/SettingsView';
 import { IssuesView } from './components/IssuesView';
 import { MoreView, type MoreSection } from './components/MoreView';
 import { AppSwitcher } from '@life/ui/app-switcher';
+import { ConditionSettings } from '@life/ui/conditions';
 
 const HOME_URL = import.meta.env.DEV ? `http://${location.hostname}:5172/` : '../';
 type MainTab = 'add' | 'calendar' | 'stats' | 'more';
@@ -43,7 +44,7 @@ export function App() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending>(initialPending);
   const [fromHome, setFromHome] = useState(false);
-  const [moreSection, setMoreSection] = useState<'settings' | 'data'>('settings');
+  const [moreSection, setMoreSection] = useState<'settings' | 'data' | 'conditions'>('settings');
 
   const setTab = (value: Tab) => {
     if (value !== 'add') setOpenId(null);
@@ -56,7 +57,7 @@ export function App() {
     if (!pending || !api.snap) return;
     setPending(null);
     history.replaceState(null, '', location.pathname + location.search);
-    setFromHome(true);
+    setFromHome(!new URLSearchParams(location.search).has('condition'));
     setTabState('add');
     if (pending.kind === 'new') {
       const selected = requestedDate();
@@ -95,7 +96,9 @@ export function App() {
           {tab === 'calendar' && <CalendarView api={api} snap={api.snap} date={date} setDate={setDate} onAdd={() => setTab('add')} onEdit={(log) => { setDate(log.date); setOpenId(log.id); setFromHome(false); setTabState('add'); }} onIssues={() => setTab('issues')} />}
           {tab === 'stats' && <StatsView snap={api.snap} />}
           {tab === 'more' && <MoreView issueCount={api.snap.issues.length} open={openMore} />}
-          {tab === 'settings' && <SettingsView key={`${api.snap.loadedAt}-${moreSection}`} api={api} snap={api.snap} section={moreSection} onBack={() => setTab('more')} />}
+          {tab === 'settings' && (moreSection === 'conditions'
+            ? api.conditions && <><button type="button" className="link more-back" onClick={() => setTab('more')}>返回更多</button><ConditionSettings items={api.conditions.items} app="bowel" run={api.runConditions} busy={api.busy} /></>
+            : <SettingsView key={`${api.snap.loadedAt}-${moreSection}`} api={api} snap={api.snap} section={moreSection} onBack={() => setTab('more')} />)}
           {tab === 'issues' && <IssuesView api={api} snap={api.snap} onDone={() => setTab('more')} />}
         </> : null}
       </main>

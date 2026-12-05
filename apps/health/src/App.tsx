@@ -19,12 +19,15 @@ import { AppSwitcher } from '@life/ui/app-switcher';
 import { AddView } from './components/AddView';
 import { StatsMenu } from './components/StatsMenu';
 import { RecordPersonField } from './components/RecordPeople';
+import { ConditionEditor } from './components/ConditionEditor';
+import { ConditionSettings } from '@life/ui/conditions';
+import type { ConditionLog } from '@life/db';
 
 /** 綜合首頁：上線時在上一層路徑；開發時是另一個 port */
 const HOME_URL = import.meta.env.DEV ? `http://${location.hostname}:5172/` : '../';
 
 export type MainTab = 'add' | 'calendar' | 'stats' | 'more';
-export type Tab = MainTab | 'body' | 'bodyForm' | 'bp' | 'glucose' | 'temp' | 'lab' | 'occ' | 'occStats' | 'settings' | 'issues';
+export type Tab = MainTab | 'body' | 'bodyForm' | 'bp' | 'glucose' | 'temp' | 'lab' | 'occ' | 'occStats' | 'settings' | 'issues' | 'conditionForm' | 'conditionItems';
 export type VitalTab = 'bp' | 'glucose' | 'temp';
 /** 輸入畫面存好 / 取消後回到哪裡；home = 綜合首頁（從首頁點某一筆進來的） */
 export type Back = Tab | 'home';
@@ -86,6 +89,7 @@ export function App() {
   /** 總覽看的日期（去修改再回來時保留） */
   const [overviewDate, setOverviewDate] = useState(initialDate);
   const [calendarPerson, setCalendarPerson] = useState<string | null | undefined>(undefined);
+  const [conditionGroup, setConditionGroup] = useState<ConditionLog[]>([]);
   const [statsPerson, setStatsPerson] = useState<string | null>(null);
   const statsSnap = useMemo(() => api.snap && healthForPerson(api.snap, statsPerson), [api.snap, statsPerson]);
   /** 身體尺寸畫面要先填的項目（例：BMI 不同時按「改身高」） */
@@ -141,6 +145,10 @@ export function App() {
       setFormBack(back);
     },
     closeBody: () => (formBack === 'home' ? goHome() : setTab(formBack ?? 'body')),
+    condition: (group = []) => {
+      setConditionGroup(group);
+      setTab('conditionForm');
+    },
     occ: (item = null, initialTime, back = null, personId = null) => {
       setTab('occ');
       setFocusItem(item);
@@ -213,10 +221,10 @@ export function App() {
   }, [pendingEdit, api.snap]);
 
   const active: MainTab =
-    tab === 'bodyForm' || tab === 'occ' || vitalForm !== null || labOpen?.mode === 'form' ? 'add'
+    tab === 'bodyForm' || tab === 'conditionForm' || tab === 'occ' || vitalForm !== null || labOpen?.mode === 'form' ? 'add'
     : tab === 'lab' && formBack === 'more' ? 'more'
     : tab === 'body' || tab === 'bp' || tab === 'glucose' || tab === 'temp' || tab === 'lab' || tab === 'occStats' ? 'stats'
-    : tab === 'settings' || tab === 'issues' ? 'more'
+    : tab === 'settings' || tab === 'issues' || tab === 'conditionItems' ? 'more'
     : tab;
   const vitalKey = vitalForm ? (vitalForm.rec?.id ?? `new-${vitalForm.tempKind ?? ''}`) : 'list';
   const showStatsPerson = active === 'stats' && labOpen?.mode !== 'detail' && labOpen?.mode !== 'items';
@@ -231,7 +239,7 @@ export function App() {
           current="health"
           homeUrl={HOME_URL}
           date={overviewDate}
-          confirmLeave={tab === 'bodyForm' || vitalForm !== null || labOpen?.mode === 'form' || tab === 'occ' || tab === 'settings'}
+          confirmLeave={tab === 'bodyForm' || tab === 'conditionForm' || vitalForm !== null || labOpen?.mode === 'form' || tab === 'occ' || tab === 'settings'}
         />
         <h1>健康</h1>
         <AppTabs items={TABS} current={active} onChange={setTab} placement="top" />
@@ -278,6 +286,9 @@ export function App() {
             {tab === 'temp' && <>{vitalForm && !vitalForm.rec && <button type="button" className="link more-back" onClick={changeAddKind}>更換項目</button>}{vitalForm ? <TempView key={vitalKey} api={api} snap={healthForPerson(api.snap, vitalForm.rec?.personId ?? null)} nav={nav} form={vitalForm} /> : <StatsSubpage onBack={() => setTab('stats')}><TempView key={statsPerson ?? ''} api={api} snap={statsSnap} nav={nav} form={null} /></StatsSubpage>}</>}
             {tab === 'lab' && <>{labOpen?.mode === 'form' && !labOpen.id && <button type="button" className="link more-back" onClick={changeAddKind}>更換項目</button>}<LabView key={labOpen ? `${labOpen.mode}-${'id' in labOpen ? labOpen.id ?? '' : ''}` : 'list'} api={api} snap={api.snap} statsSnap={statsSnap} nav={nav} open={labOpen} /></>}
             {tab === 'more' && <MoreView snap={api.snap} nav={nav} onSettings={(section) => { setSettingSection(section); setTab('settings'); }} />}
+            {tab === 'conditionForm' && api.conditions && <ConditionEditor snapshot={api.conditions} people={api.snap.people} date={overviewDate} current={conditionGroup}
+              run={api.runConditions} busy={api.busy} onDone={() => setTab('calendar')} />}
+            {tab === 'conditionItems' && api.conditions && <><button type="button" className="link more-back" onClick={() => setTab('more')}>返回更多</button><ConditionSettings items={api.conditions.items} app="health" run={api.runConditions} busy={api.busy} /></>}
             {tab === 'occ' && <>{!occEditing && <button type="button" className="link more-back" onClick={changeAddKind}>更換項目</button>}<OccView key={occEditing?.id ?? `${focusItem ?? ''}-${occInitialTime ?? ''}-${occPerson ?? ''}`} api={api} snap={api.snap} focusItem={focusItem} initialTime={occInitialTime ?? undefined} initialPerson={occPerson} editing={occEditing} onDone={nav.closeForm} /></>}
             {tab === 'occStats' && <StatsSubpage onBack={() => setTab('stats')}><OccView key={statsPerson ?? ''} api={api} snap={statsSnap} focusItem={null} mode="stats" onEdit={nav.editOcc} /></StatsSubpage>}
             {tab === 'settings' && <SettingsView api={api} snap={api.snap} section={settingSection} onBack={() => setTab('more')} />}
@@ -315,6 +326,7 @@ function StatsSubpage({ onBack, children }: { onBack: () => void; children: Reac
 }
 
 export type Nav = {
+  condition: (group?: ConditionLog[]) => void;
   /** back：存好 / 取消後回到哪個分頁（預設回身體） */
   edit: (m: BodyMeasurement, back?: Back | null) => void;
   newBody: (back?: Back | null, initialTime?: number) => void;

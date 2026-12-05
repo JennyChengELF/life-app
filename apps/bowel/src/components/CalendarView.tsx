@@ -1,9 +1,10 @@
-import type { BowelLog, BowelSnapshot, SingleField } from '@life/db';
+import type { BowelLog, BowelSnapshot, ConditionLog, SingleField } from '@life/db';
 import { bowelMonth, bowelSummary, diarrhea, judgeBowel, SINGLE_FIELDS, todayKey, toHHmm } from '@life/db';
 import { MonthCalendar } from '@life/ui/month-calendar';
 import { dateLabel } from '@life/ui/timeline';
 import { Icon } from '@life/ui/icon';
 import type { BowelApi } from '../useBowel';
+import { ConditionList } from '@life/ui/conditions';
 
 const DETAIL_FIELDS: SingleField[] = ['amount', 'color', 'afterFeeling', 'ease', 'urgency', 'duration', 'smellLevel', 'smellType'];
 const colorOf = (level: 'ok' | 'warn' | 'bad' | null) => level === 'bad' ? 'var(--danger)' : level === 'warn' ? 'var(--warn)' : level === 'ok' ? 'var(--ok)' : 'var(--muted)';
@@ -35,7 +36,8 @@ export function CalendarView({ api, snap, date, setDate, onAdd, onEdit, onIssues
       {diar && <div className="msg warn">這天排便 {diar.count} 次、偏稀，記得補充水分。</div>}
       <MonthCalendar selected={date} setDate={setDate} dayInfo={dayInfo} maxDate={todayKey()} />
       <h2>{dateLabel(date)}排便紀錄</h2>
-      {logs.length === 0 ? <section className="card"><p className="day-record-empty">這天沒有紀錄</p></section> : logs.map((log) => <ReadonlyLog key={log.id} log={log} onEdit={() => onEdit(log)} />)}
+      {logs.length === 0 ? <section className="card"><p className="day-record-empty">這天沒有紀錄</p></section> : logs.map((log) => <ReadonlyLog key={log.id} log={log}
+        conditions={api.conditions?.logs.filter((row) => row.bowelId === log.id) ?? []} onEdit={() => onEdit(log)} />)}
       <button type="button" className="calendar-add-button" onClick={onAdd} aria-label={`新增 ${date} 排便紀錄`}><Icon name="plus" size={28} /></button>
       {api.busy && <p className="muted small center-text">更新中⋯</p>}
       <p className="muted small center-text">顏色標示僅供紀錄參考，不能取代醫療建議。</p>
@@ -43,14 +45,15 @@ export function CalendarView({ api, snap, date, setDate, onAdd, onEdit, onIssues
   );
 }
 
-function ReadonlyLog({ log, onEdit }: { log: BowelLog; onEdit: () => void }) {
+function ReadonlyLog({ log, conditions, onEdit }: { log: BowelLog; conditions: ConditionLog[]; onEdit: () => void }) {
   const judge = judgeBowel(log);
   const details = DETAIL_FIELDS.map((field) => ({ label: SINGLE_FIELDS[field].label, value: log[field] })).filter((entry) => entry.value);
   return (
     <section className="card bowel-readonly">
       <div className="readonly-head"><h2>{toHHmm(log.time)}　{bowelSummary(log) || '有便意，但沒排出'}</h2>{judge && <span className={`lv ${judge.level}`}>{judge.label}</span>}</div>
       {details.length > 0 && <dl>{details.map((entry) => <div key={entry.label}><dt>{entry.label}</dt><dd>{entry.value}</dd></div>)}</dl>}
-      {log.symptoms.length > 0 && <p><b>症狀：</b>{log.symptoms.join('、')}</p>}
+      {log.symptoms.length > 0 && <p><b>排便觀察：</b>{log.symptoms.join('、')}</p>}
+      {conditions.length > 0 && <div><strong>當次身體狀況</strong><ConditionList logs={conditions} /></div>}
       {log.note && <p><b>備註：</b>{log.note}</p>}
       {judge && judge.level !== 'ok' && <div className={`attention-box ${judge.level}`}><b>為什麼需要注意</b><ul>{judge.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>{judge.seeDoctor && <p>這類狀況建議就醫檢查。</p>}</div>}
       <button type="button" onClick={onEdit}>編輯</button>

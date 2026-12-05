@@ -4,6 +4,8 @@ import { BOWEL_TYPES, judgeBowel, parseDateTimeText, SINGLE_FIELDS, SYMPTOMS, to
 import type { BowelApi } from '../useBowel';
 import { COLOR_SWATCH, TypeIcon } from './icons';
 import { DateTimeField } from '@life/ui/date-time-field';
+import { ConditionFields, conditionTimeOn, draftCondition } from '@life/ui/conditions';
+import { toHHmm } from '@life/db';
 
 type Patch = Partial<BowelInput> & { time?: number };
 
@@ -20,15 +22,25 @@ export function LogEditor(props: { api: BowelApi; log: BowelLog; onClose: () => 
   const [d, setD] = useState<BowelLog>(log);
   const [time, setTime] = useState(toInputDateTime(log.time));
   const [note, setNote] = useState(log.note ?? '');
+  const [conditionEdits, setConditionEdits] = useState<{
+    original: NonNullable<BowelApi['conditions']>['logs'];
+    drafts: ReturnType<typeof draftCondition>[];
+  } | null>(null);
+  const originalConditions = conditionEdits?.original ?? api.conditions?.logs.filter((row) => row.bowelId === log.id) ?? [];
+  const conditionDrafts = conditionEdits?.drafts ?? originalConditions.map(draftCondition);
   const filledMore = MORE_PASSED.filter((k) => log[k] != null).length + (log.symptoms.length ? 1 : 0) + (log.note ? 1 : 0);
   const [more, setMore] = useState(false);
   const latest = useRef(log);
   latest.current = log;
   const pending = useRef<Patch>({});
+  const movedTime = useRef<number | null>(null);
 
   const write = (patch: Patch) =>
     api.run(
-      (s) => s.updateLog(latest.current, patch),
+      async (s, conditions) => {
+        await s.updateLog(latest.current, patch);
+        if (patch.time !== undefined) await conditions.moveBowelLogs(log.id, patch.time);
+      },
       (s) => ({ ...s, logs: s.logs.map((l) => (l.id === log.id ? { ...l, ...patch, ...(patch.time ? { date: toDateKey(patch.time) } : {}) } : l)) }),
     );
 
@@ -50,7 +62,7 @@ export function LogEditor(props: { api: BowelApi; log: BowelLog; onClose: () => 
       : patch.passed === false
         ? { ...patch, types: [], amount: null, color: null }
         : patch;
-    setD((x) => ({ ...x, ...full }));
+    setD((x) => ({ ...x, ...full, ...(full.time === undefined ? {} : { date: toDateKey(full.time) }) }));
     if (latest.current.rowNumber < 0) pending.current = { ...pending.current, ...full };
     else write(full);
   };
@@ -85,6 +97,13 @@ export function LogEditor(props: { api: BowelApi; log: BowelLog; onClose: () => 
     const ms = parseDateTimeText(v.replace('T', ' '));
     if (ms == null || ms === d.time) return;
     if (ms > Date.now() + 5 * 60000) return api.showToast({ kind: 'error', text: '時間不能是未來' });
+    movedTime.current = ms;
+    if (conditionEdits) {
+      const date = toDateKey(ms);
+      setConditionEdits({ ...conditionEdits, drafts: conditionDrafts.map((draft) => ({
+        ...draft, time: draft.useBowelTime ? ms : draft.time == null ? null : conditionTimeOn(date, toHHmm(draft.time)),
+      })) });
+    }
     commit({ time: ms });
     if (toDateKey(ms) !== toDateKey(d.time)) props.onMoved(toDateKey(ms));
   };
@@ -92,30 +111,41 @@ export function LogEditor(props: { api: BowelApi; log: BowelLog; onClose: () => 
     const n = note.trim() || null;
     if (n !== (d.note ?? null)) commit({ note: n });
   };
-  const close = () => {
-    saveNote();
-    props.onClose();
+  const close = async () => {
+    const ok = await api.run(async (store, conditions) => {
+      const n = note.trim() || null;
+      if (n !== (latest.current.note ?? null)) await store.updateLog(latest.current, { note: n });
+      if (movedTime.current !== null) {
+        if (latest.current.time !== movedTime.current) await store.updateLog(latest.current, { time: movedTime.current });
+        await conditions.moveBowelLogs(log.id, movedTime.current);
+      }
+      if (conditionEdits) await conditions.saveLogs(d.date, conditionDrafts, originalConditions, { bowelId: log.id, personId: null });
+      return true;
+    });
+    if (ok) props.onClose();
   };
   const remove = async () => {
     if (!confirm('確定要刪除這筆紀錄嗎？')) return;
-    props.onClose();
-    await api.run(
-      (s) => s.deleteLog(latest.current),
-      (s) => ({ ...s, logs: s.logs.filter((l) => l.id !== log.id) }),
-    );
+    const ok = await api.run(async (s, conditions) => {
+      await conditions.deleteBowelLogs(log.id);
+      await s.deleteLog(latest.current);
+      return true;
+    });
+    if (ok) props.onClose();
   };
 
   const judge = judgeBowel(d);
   const showMore = !d.passed || more;
   const symptomsField = (
-    <Field label="症狀（可複選）">
+    <Field label="排便觀察（可複選）">
       <Chips options={SYMPTOMS} isOn={(o) => d.symptoms.includes(o)} onTap={toggleSymptom} />
     </Field>
   );
   const noteField = (
     <label className="field">
       備註
-      <input type="text" value={note} onChange={(e) => setNote(e.target.value)} onBlur={saveNote} maxLength={200} />
+      <input type="text" value={note} onChange={(e) => setNote(e.target.value)}
+        onBlur={(event) => { if (!event.relatedTarget?.closest('.sticky-form-actions')) saveNote(); }} maxLength={200} />
     </label>
   );
 
@@ -157,11 +187,15 @@ export function LogEditor(props: { api: BowelApi; log: BowelLog; onClose: () => 
         </>
       )}
 
+      {api.conditions && <section className="card"><h2>當次身體狀況</h2>
+        <ConditionFields snapshot={api.conditions} app="bowel" personId={null} date={d.date} defaultTime={d.time}
+          drafts={conditionDrafts} onChange={(drafts) => setConditionEdits({ original: originalConditions, drafts })} />
+      </section>}
       <div className="sticky-form-actions">
-        <button className="primary" onClick={close}>
+        <button className="primary" disabled={api.busy || log.rowNumber < 0} onClick={() => void close()}>
           完成
         </button>
-        <button className="danger" onClick={remove} disabled={log.rowNumber < 0}>
+        <button className="danger" onClick={remove} disabled={api.busy || log.rowNumber < 0}>
           刪除
         </button>
         {(api.busy || log.rowNumber < 0) && <span className="muted small">儲存中⋯⋯</span>}

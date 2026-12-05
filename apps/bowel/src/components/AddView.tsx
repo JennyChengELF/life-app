@@ -73,6 +73,7 @@ export function AddView({ api, snap, date, setDate, openId, setOpenId, onDone }:
       {open && (
         <section className="card">
           <LogEditor
+            key={open.id}
             api={api}
             log={open}
             onClose={() => {
