@@ -33,14 +33,18 @@ export function DateNav({ date, setDate }: { date: string; setDate: (d: string) 
   );
 }
 
+type TimelineRow = Omit<TimelineEntry, 'ref'> & { hideTime?: boolean; readOnly?: boolean };
+
 /** 依時間排好的紀錄；未傳 onPick 時只顯示、不可點擊。 */
-export function Timeline({ entries, onPick, pickTitle = '點一下查看' }: { entries: TimelineEntry[]; onPick?: (e: TimelineEntry) => void; pickTitle?: string }) {
+export function Timeline<T extends TimelineRow>({ entries, onPick, pickTitle = '點一下查看' }: { entries: T[]; onPick?: (e: T) => void; pickTitle?: string }) {
   if (entries.length === 0) return <p className="muted center-text">這天沒有紀錄</p>;
   return (
     <ul className="timeline">
-      {entries.map((e) => (
-        <li key={e.key} onClick={onPick ? () => onPick(e) : undefined} title={onPick ? pickTitle : undefined} className={onPick ? 'clickable' : undefined}>
-          <span className="tl-time">{e.allDay ? '' : toHHmm(e.time)}</span>
+      {entries.map((e) => {
+        const pick = !e.readOnly && onPick ? () => onPick(e) : undefined;
+        return (
+        <li key={e.key} onClick={pick} title={pick ? pickTitle : undefined} className={pick ? 'clickable' : undefined}>
+          <span className="tl-time">{e.allDay || e.hideTime ? '' : toHHmm(e.time)}</span>
           <span className="tl-icon">
             <Icon name={e.icon} size={18} />
           </span>
@@ -52,7 +56,8 @@ export function Timeline({ entries, onPick, pickTitle = '點一下查看' }: { e
           </span>
           {e.judge && <span className={`lv ${e.judge.level}`}>{e.judge.label}</span>}
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }

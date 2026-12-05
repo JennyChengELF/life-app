@@ -7,6 +7,7 @@ import { newId } from './ids';
 import type { TableName } from './schema';
 import { addDays, startOfDay, toDateKey } from './time';
 import type { Judge, Level } from './vitals';
+import { canonicalConditionName, legacyBowelObservationNames, NO_BOWEL_OBSERVATION } from './bowel-observations';
 
 // ───────────── 選項 ─────────────
 
@@ -96,6 +97,7 @@ export interface BowelInput {
   smellLevel: (typeof SMELL_LEVELS)[number] | null;
   smellType: (typeof SMELL_TYPES)[number] | null;
   symptoms: Symptom[];
+  noSpecialObservation?: boolean | null;
   note: string | null;
 }
 
@@ -105,6 +107,7 @@ export interface BowelLog extends BowelInput {
   time: number;
   date: string;
   createdVia: string | null;
+  linkedSymptoms?: string[];
 }
 
 export interface BowelSettings {
@@ -163,7 +166,7 @@ export interface BowelJudge extends Judge {
  * 型態 3–5 正常；1、2、6 注意；7 異常。顏色：綠色注意；黑色、紅色、灰白色異常。出血類症狀異常。
  * 型態複選時看最嚴重的。什麼都沒填（或只填未觀察）→ null（不標）
  */
-export function judgeBowel(x: Pick<BowelInput, 'passed' | 'types' | 'color' | 'symptoms'>): BowelJudge | null {
+export function judgeBowel(x: Pick<BowelInput, 'passed' | 'types' | 'color' | 'symptoms'> & Pick<BowelLog, 'linkedSymptoms'>): BowelJudge | null {
   let level: Level | null = null;
   const reasons: string[] = [];
   let seeDoctor = false;
@@ -183,8 +186,8 @@ export function judgeBowel(x: Pick<BowelInput, 'passed' | 'types' | 'color' | 's
       if (x.color !== '紅色') seeDoctor = true;
     }
   }
-  const blood = x.symptoms.filter((s) => (BLOOD_SYMPTOMS as readonly string[]).includes(s));
-  if (blood.length) {
+  const blood = [...x.symptoms, ...(x.linkedSymptoms ?? [])].some((s) => (BLOOD_SYMPTOMS as readonly string[]).includes(s));
+  if (blood) {
     add('bad', '帶血');
     seeDoctor = true;
   }
@@ -193,6 +196,11 @@ export function judgeBowel(x: Pick<BowelInput, 'passed' | 'types' | 'color' | 's
   if (level == null) return null;
   const label = level === 'bad' ? '異常' : level === 'warn' ? '注意' : '正常';
   return { level, label, reasons, seeDoctor };
+}
+
+export function bowelNoSpecialObservation(log: Pick<BowelLog, 'noSpecialObservation' | 'symptoms' | 'linkedSymptoms'>) {
+  return !log.linkedSymptoms?.length && !legacyBowelObservationNames(log.symptoms).length
+    && (log.noSpecialObservation ?? log.symptoms.includes(NO_BOWEL_OBSERVATION));
 }
 
 /** 一筆的摘要文字（例：4 光滑長條・普通・褐色） */
@@ -390,6 +398,7 @@ function toLog(r: TableRow): BowelLog {
     smellLevel: one('smellLevel'),
     smellType: one('smellType'),
     symptoms: SYMPTOMS.filter((s) => splitMulti(v.symptoms).includes(s)),
+    noSpecialObservation: typeof v.noSpecialObservation === 'boolean' ? v.noSpecialObservation : null,
     note: str(v.note),
   };
 }
@@ -432,6 +441,7 @@ function toValues(patch: Partial<BowelInput>): RowValues {
     out.symptoms = joinMulti(SYMPTOMS.filter((s) => patch.symptoms!.includes(s)));
   }
   if (patch.note !== undefined) out.note = patch.note?.trim() || null;
+  if (patch.noSpecialObservation !== undefined) out.noSpecialObservation = patch.noSpecialObservation;
   return out;
 }
 
@@ -453,7 +463,19 @@ export class BowelStore {
   }
 
   private async loadNow(now: number): Promise<BowelSnapshot> {
-    const [rows, setRows] = await Promise.all([this.b.read('bowelLogs'), this.b.read('bowelSettings')]);
+    const [rows, setRows, conditionRows] = await Promise.all([
+      this.b.read('bowelLogs'), this.b.read('bowelSettings'), this.b.read('healthConditionLogs'),
+    ]);
+    const linked = new Map<string, string[]>();
+    for (const row of conditionRows) {
+      if (!isLive(row) || String(row.values.personId ?? '').trim()) continue;
+      const id = str(row.values.bowelId)?.trim();
+      const name = str(row.values.symptom)?.trim();
+      if (!id || !name) continue;
+      const group = linked.get(id);
+      if (group) group.push(canonicalConditionName(name));
+      else linked.set(id, [canonicalConditionName(name)]);
+    }
     const logs: BowelLog[] = [];
     const fixes: RowUpdate[] = [];
     const issues: BowelIssue[] = [];
@@ -485,7 +507,9 @@ export class BowelStore {
         fixes.push({ rowNumber: r.rowNumber, values: fill, expectId: id ?? '' });
         values = { ...values, ...fill };
       }
-      logs.push(toLog({ ...r, values }));
+      const log = toLog({ ...r, values });
+      const linkedSymptoms = linked.get(log.id);
+      logs.push(linkedSymptoms ? { ...log, linkedSymptoms } : log);
     }
     if (fixes.length) await this.b.update('bowelLogs', fixes);
     logs.sort((a, b) => a.time - b.time);

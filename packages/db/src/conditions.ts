@@ -4,6 +4,7 @@ import { newId } from './ids';
 import type { TableName } from './schema';
 import { toDateKey } from './time';
 import { isOwnHealthRow } from './health';
+import { BOWEL_OBSERVATION_CATEGORY, BOWEL_OBSERVATION_ITEMS, canonicalConditionName } from './bowel-observations';
 
 export const CONDITION_SEVERITIES = ['輕微', '中等', '嚴重'] as const;
 export type ConditionSeverity = (typeof CONDITION_SEVERITIES)[number];
@@ -73,7 +74,7 @@ export interface ConditionLogDraft {
 }
 
 const periodDefaults = new Set('下腹痛、腹脹、脹氣、腹部絞痛、頭痛、腰痠、腰痛、乳房脹痛、噁心、疲倦、頭暈、水腫、長痘、睡不好'.split('、'));
-const bowelDefaults = new Set('下腹痛、腹脹、脹氣、腹部絞痛、腸鳴、頻繁排氣、拉肚子'.split('、'));
+const bowelDefaults = new Set('下腹痛、腹痛、腹脹、脹氣、腹部絞痛、腸鳴、放屁多、拉肚子'.split('、'));
 const starterNotes: Record<string, string> = {
   頭暈: '可描述頭昏、飄浮或站不穩的感覺，以及當時在做什麼。',
   暈眩: '可記下是否感覺自己或周圍在轉動。',
@@ -84,17 +85,18 @@ const starterNotes: Record<string, string> = {
 export const DEFAULT_CONDITION_ITEMS = [
   ['頭部與神經', '頭痛、頭暈、暈眩、眼前發黑、記憶力減退、精神不集中／反應變慢'],
   ['筋骨與行動', '腰痠、腰痛、背痛、肩頸痠痛、右肩痛、左肩痛、右膝痛、左膝痛、關節僵硬、手麻、腳麻、小腿抽筋、走路沒力、走路會偏、步態不穩／差點跌倒'],
-  ['消化與排便', '下腹痛、腹脹、脹氣、腹部絞痛、腸鳴、噁心、頻繁排氣、拉肚子、饑餓感、胃痛、胃酸逆流、食慾不振'],
+  ['消化與排便', '下腹痛、腹痛、腹脹、脹氣、腹部絞痛、腸鳴、噁心、放屁多、拉肚子、饑餓感、胃痛、胃酸逆流、食慾不振'],
   ['呼吸道與感冒', '喉嚨痛、流鼻水、鼻塞、咳嗽、發燒、畏寒、全身痠痛'],
   ['心肺與代謝', '手抖、冒冷汗、心悸、胸悶、容易喘／氣短'],
   ['全身／皮膚與婦科', '疲倦、睡不好、水腫、長痘、脣疱疹、乳房脹痛'],
+  [BOWEL_OBSERVATION_CATEGORY, BOWEL_OBSERVATION_ITEMS.join('、')],
 ].flatMap(([category, names]) => names.split('、').map((name) => ({
-  name, category, note: starterNotes[name] ?? null, showInHealth: true,
-  showInPeriod: periodDefaults.has(name), showInBowel: bowelDefaults.has(name),
+  name, category, note: starterNotes[name] ?? null, showInHealth: category !== BOWEL_OBSERVATION_CATEGORY,
+  showInPeriod: periodDefaults.has(name), showInBowel: category === BOWEL_OBSERVATION_CATEGORY || bowelDefaults.has(name),
 })));
 
 const SEED_KEY = 'health.conditionSeedVersion';
-const SEED_VERSION = 2;
+const SEED_VERSION = 3;
 const str = (v: unknown) => (v == null ? null : String(v));
 const live = (r: TableRow) => !r.empty && r.values.deletedAt == null;
 const asBool = (v: unknown) => v === true;
@@ -112,6 +114,14 @@ export function conditionCounts(logs: readonly ConditionLog[], personId: string 
 
 export const conditionGroupKey = (log: ConditionLog) => log.groupId ?? log.bowelId ?? log.id;
 export const conditionGroupTime = (log: ConditionLog) => log.groupId ? log.groupTime : log.time;
+
+/** （2026-12-05 使用者決定：健康日曆依本次時間，其次取最早的症狀時間。） */
+export function conditionTimelineTime(logs: readonly ConditionLog[]): number | null {
+  const groupTime = logs[0]?.groupTime;
+  if (groupTime != null) return groupTime;
+  return logs.reduce<number | null>((earliest, log) =>
+    log.time != null && (earliest == null || log.time < earliest) ? log.time : earliest, null);
+}
 
 interface ConditionWriteContext {
   personId?: string | null;
@@ -147,8 +157,19 @@ export class ConditionStore {
       const existing = new Set(itemRows.map((r) => cleanText(r.values.name)));
       const sortStart = Math.max(0, ...itemRows.map((r) => asNum(r.values.sort, 0)));
       const rows: RowValues[] = [];
+      const oldFlatulence = itemRows.find((row) => {
+        const name = cleanText(row.values.name);
+        return live(row) && name && name !== '放屁多' && canonicalConditionName(name) === '放屁多';
+      });
       DEFAULT_CONDITION_ITEMS.forEach((x, i) => {
         if (existing.has(x.name) || (seedVersion >= 1 && isOriginalItem(x.name))) return;
+        if (seedVersion >= 2 && x.category !== BOWEL_OBSERVATION_CATEGORY && x.name !== '腹痛' && x.name !== '放屁多') return;
+        if (x.name === '放屁多' && oldFlatulence) {
+          const { sort, category, note, showInHealth, showInPeriod, showInBowel, archived } = oldFlatulence.values;
+          rows.push({ ...x, sort: sort ?? sortStart + i + 1, category: category ?? x.category, note,
+            showInHealth, showInPeriod, showInBowel, archived, id: newId(now + i), createdAt: now, updatedAt: now });
+          return;
+        }
         rows.push({ ...x, sort: sortStart + i + 1, archived: false, id: newId(now + i), createdAt: now, updatedAt: now });
       });
       if (rows.length) await this.b.append('healthConditionItems', rows);
@@ -161,9 +182,11 @@ export class ConditionStore {
     const itemFixes: RowUpdate[] = [];
     const items: ConditionItem[] = [];
     const names = new Set<string>();
+    const hasCanonicalFlatulence = itemRows.some((row) => live(row) && cleanText(row.values.name) === '放屁多');
     for (const r of itemRows) {
       if (!live(r)) continue;
       const name = str(r.values.name)?.trim();
+      if (name && name !== '放屁多' && hasCanonicalFlatulence && canonicalConditionName(name) === '放屁多') continue;
       const problems: string[] = [];
       if (!name) problems.push('沒有填症狀名稱');
       else if (names.has(name)) problems.push(`症狀名稱「${name}」重複`);
@@ -204,7 +227,9 @@ export class ConditionStore {
       if (r.errors.includes('time')) problems.push('時間格式看不懂');
       if (time != null) date = toDateKey(time);
       if (r.errors.includes('date') || !date) problems.push('日期看不懂或沒有填');
-      const symptom = str(r.values.symptom)?.trim();
+      const rawSymptom = cleanText(r.values.symptom);
+      const canonicalName = rawSymptom ? canonicalConditionName(rawSymptom) : null;
+      const symptom = canonicalName && names.has(canonicalName) ? canonicalName : rawSymptom;
       if (!symptom) problems.push('沒有填症狀');
       else if (!items.some((x) => x.name === symptom)) problems.push(`症狀「${symptom}」不在項目清單裡`);
       const severity = str(r.values.severity)?.trim() || null;

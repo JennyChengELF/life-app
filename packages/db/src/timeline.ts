@@ -25,7 +25,7 @@ export type EntryRef =
   | { app: 'money'; kind: 'money'; id: string };
 
 /** 時間軸的線條圖示名稱（2026-11-19；要是 @life/ui/icon 有的圖示） */
-export type TimelineIcon = 'weight' | 'heartPulse' | 'candy' | 'thermometer' | 'ruler' | 'testTube' | 'droplet' | 'toilet' | 'wallet';
+export type TimelineIcon = 'weight' | 'heartPulse' | 'candy' | 'thermometer' | 'ruler' | 'testTube' | 'droplet' | 'toilet' | 'wallet' | 'clipboard';
 
 export interface TimelineEntry {
   key: string;
@@ -246,7 +246,8 @@ export function waterSummary(snap: WaterSnapshot, date: string): { total: number
   return { total, goal };
 }
 
-export const sortEntries = (list: TimelineEntry[]) => [...list].sort((a, b) => Number(!!b.allDay) - Number(!!a.allDay) || a.time - b.time);
+export const sortEntries = <T extends Pick<TimelineEntry, 'allDay' | 'time'>>(list: T[]) =>
+  [...list].sort((a, b) => Number(!!b.allDay) - Number(!!a.allDay) || a.time - b.time);
 
 /**
  * 從別的頁面（例：綜合首頁）直接打開某一筆的修改畫面：網址 #edit/種類/id

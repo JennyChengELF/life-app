@@ -30,6 +30,7 @@ const READ_PARAMS = 'valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SE
 const q = (title: string) => `'${title.replace(/'/g, "''")}'`;
 type SheetGrid = { sheetId: number; columnCount: number };
 const gridForTable = (table: TableName) => ({ frozenRowCount: 1, columnCount: Math.max(26, TABLES[table].columns.length) });
+const activeColumns = (table: TableName) => (TABLES[table].columns as ColumnDef[]).filter((column) => !column.legacyRead);
 
 /** 0 → A、25 → Z、26 → AA */
 export function colLetter(index: number): string {
@@ -333,11 +334,11 @@ export class SheetsBackend implements Backend {
         valueInputOption: 'RAW',
         data: [
           { range: `${q(INFO_SHEET)}!A1`, values: this.infoRows(file) },
-          ...tables.map((t) => ({ range: `${q(t)}!A1`, values: [TABLES[t].columns.map((c) => c.name)] })),
+          ...tables.map((t) => ({ range: `${q(t)}!A1`, values: [activeColumns(t).map((c) => c.name)] })),
         ],
       }),
     });
-    for (const t of tables) this.headers.set(t, TABLES[t].columns.map((c) => c.name));
+    for (const t of tables) this.headers.set(t, activeColumns(t).map((c) => c.name));
     return id;
   }
 
@@ -351,7 +352,7 @@ export class SheetsBackend implements Backend {
     ];
     for (const t of tablesOfFile(file)) {
       rows.push([`【${t}】`, TABLES[t].description]);
-      for (const c of TABLES[t].columns as ColumnDef[]) rows.push([c.name, c.label]);
+      for (const c of activeColumns(t)) rows.push([c.name, c.label]);
       rows.push([]);
     }
     return rows;
@@ -383,7 +384,7 @@ export class SheetsBackend implements Backend {
     const expand: object[] = [];
     tables.forEach((t, i) => {
       const header: string[] = (res.valueRanges?.[i]?.values?.[0] ?? []).map((h: unknown) => String(h).trim());
-      const add = TABLES[t].columns.map((c) => c.name).filter((n) => !header.includes(n));
+      const add = activeColumns(t).map((c) => c.name).filter((n) => !header.includes(n));
       if (add.length) {
         const grid = existingSheets.get(t);
         const needed = header.length + add.length;

@@ -1,12 +1,24 @@
 import { useMemo } from 'react';
-import type { ConditionLog, HealthSnapshot } from '@life/db';
+import type { ConditionLog, HealthSnapshot, TimelineEntry } from '@life/db';
 import { Icon } from '@life/ui/icon';
-import { conditionGroupKey, conditionGroupTime, healthDayCounts, healthEntries, healthForPerson, mismatchFields, sortEntries, todayKey, toHHmm } from '@life/db';
+import { conditionGroupKey, conditionTimelineTime, healthDayCounts, healthEntries, healthForPerson, mismatchFields, sortEntries, todayKey } from '@life/db';
 import { MonthCalendar } from '@life/ui/month-calendar';
 import { dateLabel, Timeline } from '@life/ui/timeline';
 import type { HealthApi } from '../useHealth';
 import type { Nav } from '../App';
-import { ConditionList } from '@life/ui/conditions';
+
+function conditionEntry(logs: ConditionLog[], personName: string) {
+  const first = logs[0];
+  const time = conditionTimelineTime(logs);
+  return {
+    key: `condition-${conditionGroupKey(first)}`, name: `${personName}的${first.bowelId ? '如廁身體狀況' : '身體狀況'}`,
+    time: time ?? Number.POSITIVE_INFINITY, hideTime: time == null, readOnly: !!first.bowelId,
+    icon: 'clipboard' as const,
+    value: logs.map((log) => log.severity ? `${log.symptom}（${log.severity}）` : log.symptom).join('、'),
+    extra: logs.flatMap((log) => log.note ? [`${log.symptom}：${log.note}`] : []).join('；'),
+    conditionLogs: logs,
+  };
+}
 
 function badgeTextColor(color: string) {
   const [red, green, blue] = [1, 3, 5].map((start) => {
@@ -45,14 +57,13 @@ export function OverviewView(props: {
       }
       return { person, records, counts, byDate };
     }), [snap, personId, api.conditions]);
-  const groups = people.map(({ person, records, byDate }) => ({
-    person,
-    conditions: [...(byDate.get(date)?.values() ?? [])].sort(([a], [b]) => (conditionGroupTime(a) ?? 0) - (conditionGroupTime(b) ?? 0)),
-    entries: sortEntries(healthEntries(records, date, { separateSizes: true })).map((entry) => ({
-      ...entry,
-      name: `${person.id === null ? '我' : person.name}的${entry.name}`,
-    })),
-  })).filter(({ entries, conditions }) => entries.length > 0 || conditions.length > 0);
+  const groups = people.map(({ person, records, byDate }) => {
+    const name = person.id === null ? '我' : person.name;
+    const entries: (TimelineEntry | ReturnType<typeof conditionEntry>)[] = healthEntries(records, date, { separateSizes: true })
+      .map((entry) => ({ ...entry, name: `${name}的${entry.name}` }));
+    for (const logs of byDate.get(date)?.values() ?? []) entries.push(conditionEntry(logs, name));
+    return { person, entries: sortEntries(entries) };
+  }).filter(({ entries }) => entries.length > 0);
   const calendarInfo = (calendarDate: string) => {
     const marks = people.flatMap(({ person, counts }) => {
       const count = counts.get(calendarDate);
@@ -93,21 +104,13 @@ export function OverviewView(props: {
 
       <h2>{dateLabel(date)}健康紀錄</h2>
       {/* 2026-12-04 使用者決定：日曆下方的每筆健康紀錄都可直接編輯。 */}
-      {groups.length === 0 ? <section className="card"><p className="day-record-empty">這天沒有紀錄</p></section> : groups.map(({ person, entries, conditions }) => (
+      {groups.length === 0 ? <section className="card"><p className="day-record-empty">這天沒有紀錄</p></section> : groups.map(({ person, entries }) => (
         <section className="card" key={person.id ?? ''}>
           <h2>{person.name}</h2>
-          {!!entries.length && <Timeline entries={entries} pickTitle="點一下編輯" onPick={({ ref }) => {
-            if (ref.app === 'health') nav.openRecord(ref.kind, ref.id, 'calendar');
-          }} />}
-          {conditions.map((logs) => {
-            const first = logs[0];
-            const time = conditionGroupTime(first);
-            return <div className="condition-detail" key={conditionGroupKey(first)}>
-              {first.bowelId ? <strong>如廁身體狀況</strong>
-                : <button type="button" className="link" onClick={() => nav.condition(logs)}>{time == null ? '' : `${toHHmm(time)} `}身體狀況 · 編輯</button>}
-              <ConditionList logs={logs} />
-            </div>;
-          })}
+          <Timeline entries={entries} pickTitle="點一下編輯" onPick={(entry) => {
+            if ('conditionLogs' in entry) nav.condition(entry.conditionLogs);
+            else if (entry.ref.app === 'health') nav.openRecord(entry.ref.kind, entry.ref.id, 'calendar');
+          }} />
         </section>
       ))}
       <button type="button" className="calendar-add-button" onClick={() => nav.go('add')} aria-label={`新增 ${date} 健康紀錄`}><Icon name="plus" size={28} /></button>

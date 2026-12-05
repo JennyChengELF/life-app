@@ -5,7 +5,6 @@ import { TimeField } from './TimeField';
 
 export interface ConditionDraft extends ConditionLogDraft {
   key: string;
-  useGroupTime?: boolean;
 }
 
 export const draftCondition = (row: ConditionLog): ConditionDraft => ({
@@ -39,14 +38,15 @@ export function ConditionFields({ snapshot, app, personId, date, drafts, onChang
   }
   const categories = [...groups].sort(([a], [b]) => Number(a === '其他') - Number(b === '其他'));
   const add = (item: ConditionItem) => {
+    if (app === 'bowel' && drafts.some((draft) => draft.symptom === item.name)) return;
     const key = newId();
     onChange([...drafts, {
       key, newId: key, symptom: item.name, severity: null, note: null, time: defaultTime,
-      useBowelTime: app === 'bowel', useGroupTime: app === 'health',
+      useBowelTime: app === 'bowel',
     }]);
   };
   const options = (rows: ConditionItem[]) => <div className="condition-options">{rows.map((item) => <div key={item.id}>
-    <button type="button" onClick={() => add(item)}>{item.name}{frequent && <small> · {item.category ?? '其他'}</small>}</button>
+    <button type="button" disabled={app === 'bowel' && drafts.some((draft) => draft.symptom === item.name)} onClick={() => add(item)}>{item.name}{frequent && <small> · {item.category ?? '其他'}</small>}</button>
     {item.note && <details><summary className="muted small">{item.name}的填寫參考</summary><p>{item.note}</p></details>}
   </div>)}</div>;
   return <div className="condition-fields">
@@ -59,18 +59,17 @@ export function ConditionFields({ snapshot, app, personId, date, drafts, onChang
       : categories.map(([category, rows], index) => <details key={category} open={index === 0 || !!search.trim()}>
         <summary>{category}</summary>{options(rows)}
       </details>)}
-    {drafts.map((draft) => <ConditionDetail key={draft.key} draft={draft} date={date} defaultTime={defaultTime} bowel={app === 'bowel'}
+    {drafts.map((draft) => <ConditionDetail key={draft.key} draft={draft} date={date} showTime={app === 'period'}
       reference={snapshot.items.find((item) => item.name === draft.symptom)?.note}
       onChange={(patch) => onChange(drafts.map((row) => row.key === draft.key ? { ...row, ...patch } : row))}
       onRemove={() => onChange(drafts.filter((row) => row.key !== draft.key))} />)}
   </div>;
 }
 
-function ConditionDetail({ draft, date, defaultTime, bowel, reference, onChange, onRemove }: {
+function ConditionDetail({ draft, date, showTime, reference, onChange, onRemove }: {
   draft: ConditionDraft;
   date: string;
-  defaultTime: number | null;
-  bowel: boolean;
+  showTime: boolean;
   reference?: string | null;
   onChange: (patch: Partial<ConditionDraft>) => void;
   onRemove: () => void;
@@ -79,19 +78,18 @@ function ConditionDetail({ draft, date, defaultTime, bowel, reference, onChange,
     <div className="row"><strong className="grow">{draft.symptom}</strong><button type="button" className="link danger-text" onClick={onRemove} aria-label={`移除${draft.symptom}`}>移除</button></div>
     <label className="field">程度<select value={draft.severity ?? ''} onChange={(event) => onChange({ severity: (event.target.value || null) as ConditionDraft['severity'] })}><option value="">未填</option>{CONDITION_SEVERITIES.map((level) => <option key={level}>{level}</option>)}</select></label>
     <details>
-      <summary>時間、備註與填寫參考{(draft.time != null || draft.note) ? '（已填）' : ''}</summary>
-      <TimeField label="時間（選填）" allowEmpty showNow={date === todayKey()} value={draft.time == null ? '' : toHHmm(draft.time)}
-        onChange={(value) => onChange({ time: conditionTimeOn(date, value), useBowelTime: false, useGroupTime: false })} />
-      {bowel && <button type="button" className="link" onClick={() => onChange({ time: defaultTime, useBowelTime: true })}>使用如廁時間</button>}
+      <summary>{showTime ? '時間、備註與填寫參考' : '備註與填寫參考'}{((showTime && draft.time != null) || draft.note) ? '（已填）' : ''}</summary>
+      {showTime && <TimeField label="時間（選填）" allowEmpty showNow={date === todayKey()} value={draft.time == null ? '' : toHHmm(draft.time)}
+        onChange={(value) => onChange({ time: conditionTimeOn(date, value) })} />}
       <label className="field">這次的備註（選填）<input value={draft.note ?? ''} onChange={(event) => onChange({ note: event.target.value })} /></label>
       {reference && <p className="muted small">填寫參考：{reference}</p>}
     </details>
   </div>;
 }
 
-export function ConditionList({ logs }: { logs: readonly ConditionLog[] }) {
+export function ConditionList({ logs, showTime = true }: { logs: readonly ConditionLog[]; showTime?: boolean }) {
   return <ul className="condition-readonly">{logs.map((log) => <li key={log.id}>
-    <strong>{log.symptom}</strong>{log.severity && <span>{log.severity}</span>}{log.time != null && <span>{toHHmm(log.time)}</span>}{log.note && <span>{log.note}</span>}
+    <strong>{log.symptom}</strong>{log.severity && <span>{log.severity}</span>}{showTime && log.time != null && <span>{toHHmm(log.time)}</span>}{log.note && <span>{log.note}</span>}
   </li>)}</ul>;
 }
 

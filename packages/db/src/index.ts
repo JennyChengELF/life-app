@@ -11,6 +11,8 @@ export * from './health';
 export * from './vitals';
 export * from './lab';
 export * from './bowel';
+export * from './bowel-observations';
+export * from './bowel-observation-migration';
 export * from './hub';
 export * from './calendar';
 export * from './calendar-stats';

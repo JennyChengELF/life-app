@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { BowelStore, ConditionStore, LocalBackend, conditionCounts, conditionGroupKey, memoryStorage } from '../src';
+import { BowelStore, ConditionStore, LocalBackend, bowelNoSpecialObservation, conditionCounts, conditionGroupKey, conditionTimelineTime, judgeBowel, memoryStorage, previewBowelObservationMigration, sortEntries } from '../src';
 
 const date = '2026-12-05';
 const time = (value: string) => new Date(`${date}T${value}`).getTime();
@@ -72,4 +72,46 @@ it('舊清單升級保留自訂開關與空白分類，既有症狀列不需有�
   expect(first.items.some((item) => item.name === '腰痛')).toBe(false);
   expect(first.logs).toMatchObject([{ date, symptom: '頭痛', groupId: null, bowelId: null }]);
   expect((await store.load()).items).toHaveLength(first.items.length);
+});
+
+it('健康時間軸按本次時間、最早症狀時間排序，無時間置於最後', async () => {
+  const store = new ConditionStore(new LocalBackend(memoryStorage()), 'health');
+  await store.load();
+  await store.saveLogs(date, [draft('頭痛', 'a', time('09:30'))], [], { groupId: 'first', groupTime: time('08:00') });
+  await store.saveLogs(date, [draft('腰痛', 'b', time('19:40')), draft('頭暈', 'c', time('19:30'))], [], { groupId: 'second' });
+  await store.saveLogs(date, [draft('頭痛', 'd')], [], { groupId: 'untimed' });
+  const { logs } = await store.load();
+  const entries = ['first', 'second', 'untimed'].map((id) => ({
+    id, time: conditionTimelineTime(logs.filter((row) => row.groupId === id)) ?? Number.POSITIVE_INFINITY,
+  }));
+  expect(entries.map((entry) => entry.time)).toEqual([time('08:00'), time('19:30'), Number.POSITIVE_INFINITY]);
+  expect(sortEntries([...entries, { id: 'glucose', time: time('19:27') }]).map((entry) => entry.id))
+    .toEqual(['first', 'glucose', 'second', 'untimed']);
+});
+
+it('共用排便觀察維持出血提示，預覽合併放屁多並保留既有明細', async () => {
+  const backend = new LocalBackend(memoryStorage());
+  const bowel = new BowelStore(backend);
+  const conditions = new ConditionStore(backend, 'bowel');
+  await backend.appendRaw('healthSettings', { key: 'health.conditionSeedVersion', value: 2 });
+  await backend.appendRaw('healthConditionItems', { name: '頻繁排氣', showInBowel: true, showInHealth: true, note: '舊提示' });
+  await conditions.load();
+  await bowel.addLog({ symptoms: ['排氣多', '衛生紙有血'] }, time('08:00'), 'old');
+  await bowel.addLog({ symptoms: ['無特殊狀況'] }, time('08:30'), 'normal');
+  await bowel.addLog({}, time('09:00'), 'new');
+  await conditions.saveLogs(date, [{ ...draft('放屁多', 'a', time('08:00')), severity: '中等', note: '原備註' }], [], { bowelId: 'old' });
+  await conditions.saveLogs(date, [draft('衛生紙有血', 'b', time('09:00'))], [], { bowelId: 'new' });
+  const before = await conditions.load();
+  const snap = await bowel.load();
+  expect(before.items.find((item) => item.name === '衛生紙有血')).toMatchObject({ category: '排便觀察', showInHealth: false, showInPeriod: false, showInBowel: true });
+  expect(before.items.find((item) => item.name === '放屁多')).toMatchObject({ note: '舊提示' });
+  expect(before.items.some((item) => item.name === '頻繁排氣')).toBe(false);
+  expect(judgeBowel(snap.logs.find((row) => row.id === 'old')!)?.seeDoctor).toBe(true);
+  expect(judgeBowel(snap.logs.find((row) => row.id === 'new')!)?.seeDoctor).toBe(true);
+  expect(bowelNoSpecialObservation(snap.logs.find((row) => row.id === 'normal')!)).toBe(true);
+  expect(bowelNoSpecialObservation(snap.logs.find((row) => row.id === 'new')!)).toBe(false);
+  const preview = previewBowelObservationMigration(snap, before);
+  expect(preview.rows).toMatchObject([{ id: 'old', add: ['衛生紙有血'], keep: ['放屁多'] }, { id: 'normal', setNoSpecial: true }]);
+  expect((await conditions.load()).logs.find((row) => row.id === 'a')).toMatchObject({ severity: '中等', note: '原備註' });
+  expect((await backend.read('bowelLogs'))[0].values.symptoms).toBe('衛生紙有血、排氣多');
 });

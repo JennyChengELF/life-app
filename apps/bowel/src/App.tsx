@@ -11,10 +11,11 @@ import { IssuesView } from './components/IssuesView';
 import { MoreView, type MoreSection } from './components/MoreView';
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { ConditionSettings } from '@life/ui/conditions';
+import { ObservationMigrationPreview } from './components/ObservationMigrationPreview';
 
 const HOME_URL = import.meta.env.DEV ? `http://${location.hostname}:5172/` : '../';
 type MainTab = 'add' | 'calendar' | 'stats' | 'more';
-export type Tab = MainTab | 'settings' | 'issues';
+export type Tab = MainTab | 'settings' | 'issues' | 'migration';
 
 /** 2026-11-22 使用者決定：廁所大事使用新增、日曆、統計、更多四個分頁。 */
 const TABS: AppTabItem<MainTab>[] = [
@@ -73,10 +74,11 @@ export function App() {
 
   const openMore = (section: MoreSection) => {
     if (section === 'issues') return setTab('issues');
+    if (section === 'migration') return setTab('migration');
     setMoreSection(section);
     setTab('settings');
   };
-  const active: MainTab = tab === 'settings' || tab === 'issues' ? 'more' : tab;
+  const active: MainTab = tab === 'settings' || tab === 'issues' || tab === 'migration' ? 'more' : tab;
 
   return (
     <div className="app">
@@ -95,7 +97,9 @@ export function App() {
           {tab === 'add' && <AddView api={api} snap={api.snap} date={date} setDate={setDate} openId={openId} setOpenId={setOpenId} onDone={() => fromHome ? goHome() : setTab('calendar')} />}
           {tab === 'calendar' && <CalendarView api={api} snap={api.snap} date={date} setDate={setDate} onAdd={() => setTab('add')} onEdit={(log) => { setDate(log.date); setOpenId(log.id); setFromHome(false); setTabState('add'); }} onIssues={() => setTab('issues')} />}
           {tab === 'stats' && <StatsView snap={api.snap} />}
-          {tab === 'more' && <MoreView issueCount={api.snap.issues.length} open={openMore} />}
+          {tab === 'more' && <MoreView issueCount={api.snap.issues.length} open={openMore}
+            hasLegacy={api.snap.logs.some((log) => log.symptoms.length > 0) || api.snap.issues.some((issue) => !!issue.raw.symptoms)} />}
+          {tab === 'migration' && api.conditions && <ObservationMigrationPreview bowel={api.snap} conditions={api.conditions} onBack={() => setTab('more')} />}
           {tab === 'settings' && (moreSection === 'conditions'
             ? api.conditions && <><button type="button" className="link more-back" onClick={() => setTab('more')}>返回更多</button><ConditionSettings items={api.conditions.items} app="bowel" run={api.runConditions} busy={api.busy} /></>
             : <SettingsView key={`${api.snap.loadedAt}-${moreSection}`} api={api} snap={api.snap} section={moreSection} onBack={() => setTab('more')} />)}

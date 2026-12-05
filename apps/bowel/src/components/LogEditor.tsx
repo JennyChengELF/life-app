@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { BowelInput, BowelLog, BowelType, SingleField, Symptom } from '@life/db';
-import { BOWEL_TYPES, judgeBowel, parseDateTimeText, SINGLE_FIELDS, SYMPTOMS, toDateKey, toInputDateTime, typeLabel } from '@life/db';
+import type { BowelInput, BowelLog, BowelType, SingleField } from '@life/db';
+import { BOWEL_TYPES, bowelNoSpecialObservation, judgeBowel, legacyBowelObservationNames, parseDateTimeText, SINGLE_FIELDS, toDateKey, toInputDateTime, typeLabel } from '@life/db';
 import type { BowelApi } from '../useBowel';
 import { COLOR_SWATCH, TypeIcon } from './icons';
 import { DateTimeField } from '@life/ui/date-time-field';
@@ -28,7 +28,11 @@ export function LogEditor(props: { api: BowelApi; log: BowelLog; onClose: () => 
   } | null>(null);
   const originalConditions = conditionEdits?.original ?? api.conditions?.logs.filter((row) => row.bowelId === log.id) ?? [];
   const conditionDrafts = conditionEdits?.drafts ?? originalConditions.map(draftCondition);
-  const filledMore = MORE_PASSED.filter((k) => log[k] != null).length + (log.symptoms.length ? 1 : 0) + (log.note ? 1 : 0);
+  const legacy = legacyBowelObservationNames(d.symptoms);
+  const legacyOnly = legacy.filter((name) => !conditionDrafts.some((row) => row.symptom === name));
+  const linkedSymptoms = conditionDrafts.map((row) => row.symptom);
+  const noSpecialObservation = bowelNoSpecialObservation({ ...d, linkedSymptoms });
+  const filledMore = MORE_PASSED.filter((k) => log[k] != null).length + (log.note ? 1 : 0);
   const [more, setMore] = useState(false);
   const latest = useRef(log);
   latest.current = log;
@@ -74,13 +78,6 @@ export function LogEditor(props: { api: BowelApi; log: BowelLog; onClose: () => 
     else next = [...d.types.filter((x) => x !== '未觀察'), t];
     commit({ types: next });
   };
-  const toggleSymptom = (s: Symptom) => {
-    let next = d.symptoms.includes(s) ? d.symptoms.filter((x) => x !== s) : [...d.symptoms, s];
-    // 「無特殊狀況」和其他症狀不會同時成立
-    if (s === '無特殊狀況' && next.includes(s)) next = [s];
-    else if (s !== '無特殊狀況') next = next.filter((x) => x !== '無特殊狀況');
-    commit({ symptoms: next });
-  };
   const single = (k: SingleField) => (
     <Field key={k} label={SINGLE_FIELDS[k].label}>
       <Chips
@@ -119,7 +116,14 @@ export function LogEditor(props: { api: BowelApi; log: BowelLog; onClose: () => 
         if (latest.current.time !== movedTime.current) await store.updateLog(latest.current, { time: movedTime.current });
         await conditions.moveBowelLogs(log.id, movedTime.current);
       }
-      if (conditionEdits) await conditions.saveLogs(d.date, conditionDrafts, originalConditions, { bowelId: log.id, personId: null });
+      if (conditionEdits) {
+        // （2026-12-05 使用者決定：新項目只用上方的如廁時間；保留舊的自訂時刻。）
+        const timedDrafts = conditionDrafts.map((row) => !row.id ? { ...row, time: d.time, useBowelTime: true } : row);
+        await conditions.saveLogs(d.date, timedDrafts, originalConditions, { bowelId: log.id, personId: null });
+        if (timedDrafts.length && bowelNoSpecialObservation({ ...d, linkedSymptoms: [] })) {
+          await store.updateLog(latest.current, { noSpecialObservation: false });
+        }
+      }
       return true;
     });
     if (ok) props.onClose();
@@ -134,13 +138,8 @@ export function LogEditor(props: { api: BowelApi; log: BowelLog; onClose: () => 
     if (ok) props.onClose();
   };
 
-  const judge = judgeBowel(d);
+  const judge = judgeBowel({ ...d, linkedSymptoms });
   const showMore = !d.passed || more;
-  const symptomsField = (
-    <Field label="排便觀察（可複選）">
-      <Chips options={SYMPTOMS} isOn={(o) => d.symptoms.includes(o)} onTap={toggleSymptom} />
-    </Field>
-  );
   const noteField = (
     <label className="field">
       備註
@@ -182,12 +181,15 @@ export function LogEditor(props: { api: BowelApi; log: BowelLog; onClose: () => 
       {showMore && (
         <>
           {(d.passed ? MORE_PASSED : MORE_NOT_PASSED).map(single)}
-          {symptomsField}
           {noteField}
         </>
       )}
 
       {api.conditions && <section className="card"><h2>當次身體狀況</h2>
+        <div className="choice"><button type="button" className={noSpecialObservation ? 'active' : ''}
+          aria-pressed={noSpecialObservation} disabled={!!linkedSymptoms.length || !!legacy.length}
+          onClick={() => commit({ noSpecialObservation: !noSpecialObservation })}>無特殊狀況</button></div>
+        {legacyOnly.length > 0 && <p className="muted small">舊紀錄：{legacyOnly.join('、')}</p>}
         <ConditionFields snapshot={api.conditions} app="bowel" personId={null} date={d.date} defaultTime={d.time}
           drafts={conditionDrafts} onChange={(drafts) => setConditionEdits({ original: originalConditions, drafts })} />
       </section>}

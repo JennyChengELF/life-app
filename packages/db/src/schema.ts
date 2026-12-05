@@ -26,8 +26,9 @@
  * 22：子彈筆記與行事曆連動（2026-11-26）
  * 25：記帳外幣收支可另存手動輸入的匯率（2026-12-04）
  * 26：健康檢驗項目新增分類（2026-12-04）
+ * 27：如廁無特殊觀察獨立保存，舊 symptoms 欄只供相容讀取（2026-12-05）
  */
-export const SCHEMA_VERSION = 26;
+export const SCHEMA_VERSION = 27;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -36,6 +37,8 @@ export interface ColumnDef {
   type: ColType;
   /** 給「說明」工作表看的中文說明 */
   label: string;
+  /** 舊欄若仍存在就讀取；新建、補欄及「說明」不再加入這個欄位。 */
+  legacyRead?: boolean;
 }
 
 export type FileKey = 'water' | 'health' | 'bowel' | 'hub' | 'money' | 'calendar' | 'period' | 'meds' | 'bujo' | 'invest';
@@ -599,11 +602,12 @@ export const TABLES = {
       { name: 'duration', type: 'text', label: '花多久（5分鐘內、5～10分鐘、10～20分鐘、20分鐘以上）' },
       { name: 'smellLevel', type: 'text', label: '氣味強度（很淡、普通、較臭、非常臭、未觀察）' },
       { name: 'smellType', type: 'text', label: '特殊氣味（甜味、酸味、腐敗味、其他、無特殊氣味、未觀察）' },
-      { name: 'symptoms', type: 'text', label: '症狀（可以填好幾個，用「、」分開；選項見 APP）' },
+      { name: 'symptoms', type: 'text', legacyRead: true, label: '舊排便觀察（供搬移）' },
       { name: 'note', type: 'text', label: '備註' },
       { name: 'date', type: 'date', label: '日期（APP 依 time 自動填）' },
       { name: 'createdVia', type: 'text', label: '在哪裡輸入（bowel = 廁所大事 APP、hub = 綜合首頁、sheet = 直接在試算表）' },
       ...systemCols,
+      { name: 'noSpecialObservation', type: 'bool', label: '有觀察但沒有特殊狀況（TRUE；空白為未記錄）' },
     ],
   },
   hubTags: {
