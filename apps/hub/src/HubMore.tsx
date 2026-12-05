@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { HUB_TIMELINE_OPTIONS, type HubTimelineKind } from '@life/db';
 import { Icon, type IconName } from '@life/ui/icon';
+import { VersionMenuRow } from '@life/ui/more-menu-row';
 import { PersonAnniversaries } from './PersonAnniversaries';
 import type { useHub } from './useHub';
 
@@ -9,10 +10,10 @@ export type EditState = 'clean' | 'dirty' | 'saving';
 type Page = 'data' | 'settings' | 'people' | 'anniversaries';
 
 const PAGES: Record<Page, { label: string; icon: IconName }> = {
-  data: { label: '資料與試算表', icon: 'clipboard' },
   settings: { label: '首頁設定', icon: 'settings' },
   people: { label: '人物資料表', icon: 'user' },
   anniversaries: { label: '人物紀念日設定', icon: 'calendar' },
+  data: { label: '資料與試算表', icon: 'clipboard' },
 };
 
 export function HubMore({ hub, timelineKinds, canLeave, onEditState }: {
@@ -30,6 +31,7 @@ export function HubMore({ hub, timelineKinds, canLeave, onEditState }: {
           <Icon name={PAGES[key].icon} /><b>{PAGES[key].label}</b><Icon name="right" />
         </button>
       ))}
+      <VersionMenuRow />
     </section>
   );
 

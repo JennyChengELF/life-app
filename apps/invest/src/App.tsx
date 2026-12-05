@@ -7,7 +7,7 @@ import {
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { Icon } from '@life/ui/icon';
-import { MoreMenuRow } from '@life/ui/more-menu-row';
+import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
 import { MonthCalendar } from '@life/ui/month-calendar';
 import { OrganizationPicker } from '@life/ui/organization-picker';
 import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
@@ -381,6 +381,7 @@ export function App() {
           <MoreMenuRow icon="trend" title="標的與保單" detail="股票、基金和保單持有紀錄" onClick={() => setMorePage('assets')} />
           <MoreMenuRow icon="bookOpen" title="舊資料匯入" detail="預覽並匯入試算表貼上區" onClick={() => setMorePage('import')} />
           <MoreMenuRow icon="clipboard" title="資料與試算表" detail="查看投資資料和估值來源" onClick={() => setMorePage('data')} />
+          <VersionMenuRow />
         </nav>}
         {morePage && !assetId && !asset && <button type="button" className="link more-back" onClick={() => setMorePage(null)}>
           <Icon name="left" size={18} /> 返回更多

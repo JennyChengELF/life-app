@@ -1,6 +1,6 @@
 import type { HealthSnapshot } from '@life/db';
 import { mismatchFields } from '@life/db';
-import { MoreMenuRow } from '@life/ui/more-menu-row';
+import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
 import type { Nav } from '../App';
 import type { HealthSettingSection } from './SettingsView';
 
@@ -19,6 +19,7 @@ export function MoreView({ snap, nav, onSettings }: { snap: HealthSnapshot; nav:
       <MoreMenuRow icon="testTube" title="健檢／檢驗項目" detail="類型、單位與參考範圍" onClick={() => nav.lab({ mode: 'items' }, 'more')} />
       {issueCount > 0 && <MoreMenuRow icon="alert" title="需要處理的資料" detail={`${issueCount} 筆資料需要確認`} onClick={() => nav.go('issues')} warn />}
       <MoreMenuRow icon="clipboard" title="資料與試算表" detail="開啟健康資料與連線設定" onClick={() => onSettings('data')} />
+      <VersionMenuRow />
     </nav>
   );
 }

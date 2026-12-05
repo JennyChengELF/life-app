@@ -1,5 +1,5 @@
 import type { IconName } from '@life/ui/icon';
-import { MoreMenuRow } from '@life/ui/more-menu-row';
+import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
 
 export type PeriodMoreKey = 'cycle' | 'reminders' | 'conditions' | 'data' | 'issues';
 const ITEMS: { key: PeriodMoreKey; icon: IconName; label: string; note: string }[] = [
@@ -17,6 +17,7 @@ export function MoreMenu({ issues, open }: { issues: number; open: (key: PeriodM
       ))}
       {issues > 0 && <MoreMenuRow icon="alert" title="需要處理的資料" detail={`${issues} 列需要修正`} onClick={() => open('issues')} warn />}
       <MoreMenuRow icon="clipboard" title="資料與試算表" detail="生理期與健康共用資料" onClick={() => open('data')} />
+      <VersionMenuRow />
     </nav>
   );
 }

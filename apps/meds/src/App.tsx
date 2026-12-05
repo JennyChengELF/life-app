@@ -3,7 +3,7 @@ import { canPickMed, parseDateText, toDateKey, toHHmm, todayKey, type MedLog, ty
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { Icon, type IconName } from '@life/ui/icon';
-import { MoreMenuRow } from '@life/ui/more-menu-row';
+import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
 import { MonthCalendar } from '@life/ui/month-calendar';
 import { EntryEditor } from './EntryEditor';
 import { Inventory } from './Inventory';
@@ -118,6 +118,7 @@ export function App() {
             {moreOptions.map(({ key, label, icon, detail }) => (
               <MoreMenuRow key={key} icon={icon} title={label} detail={detail} onClick={() => setMore(key)} />
             ))}
+            <VersionMenuRow />
           </nav>}
           {tab === 'more' && more && !editor && <button className="link med-more-back" type="button" onClick={() => setMore(null)}>
             <Icon name="left" size={17} /> 返回更多

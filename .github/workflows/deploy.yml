@@ -34,6 +34,10 @@ jobs:
       - name: Update Taiwan office calendar
         continue-on-error: true
         run: node scripts/update-taiwan-calendar.mjs
+      - name: Set the shared app version
+        run: |
+          echo "VITE_APP_VERSION=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
+          echo "VITE_APP_BUILD_DATE=$(TZ=Asia/Taipei date +%Y-%m-%d)" >> "$GITHUB_ENV"
       # 用戶端 ID 不是密碼（本來就會出現在網頁裡），存在 GitHub 的 Variables
       - name: Build hub
         run: pnpm --filter hub build

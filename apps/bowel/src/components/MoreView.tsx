@@ -1,4 +1,4 @@
-import { MoreMenuRow } from '@life/ui/more-menu-row';
+import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
 
 export type MoreSection = 'settings' | 'data' | 'issues' | 'conditions';
 
@@ -10,6 +10,7 @@ export function MoreView({ issueCount, open }: { issueCount: number; open: (sect
       <MoreMenuRow icon="clipboard" title="身體狀況項目" detail="管理廁所大事的症狀選項" onClick={() => open('conditions')} />
       {issueCount > 0 && <MoreMenuRow icon="alert" title="需要處理的資料" detail={`${issueCount} 筆資料需要確認`} onClick={() => open('issues')} warn />}
       <MoreMenuRow icon="clipboard" title="資料與試算表" detail="開啟排便資料與連線設定" onClick={() => open('data')} />
+      <VersionMenuRow />
     </nav>
   );
 }

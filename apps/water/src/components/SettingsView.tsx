@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Icon } from '@life/ui/icon';
-import { MoreMenuRow } from '@life/ui/more-menu-row';
+import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
 import type { Cup, WaterSnapshot } from '@life/db';
 import { computeGoal, FACTOR_MAX, FACTOR_MIN, goalWeight, latestWeight, toDateKey, todayKey, toHHmm } from '@life/db';
 import type { WaterApi } from '../useWater';
@@ -25,6 +25,7 @@ export function SettingsView({ api, snap }: { api: WaterApi; snap: WaterSnapshot
       <MoreMenuRow icon="cup" title="常用杯子" detail="管理杯子名稱與容量" onClick={() => setPage('cups')} />
       {issueCount > 0 && <MoreMenuRow icon="alert" title="需要處理的資料" detail={`${issueCount} 筆資料需要補齊`} onClick={() => setPage('issues')} warn />}
       <MoreMenuRow icon="clipboard" title="資料與試算表" detail="開啟資料或中斷 Google 連線" onClick={() => setPage('data')} />
+      <VersionMenuRow />
     </nav>
   );
 }

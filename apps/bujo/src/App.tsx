@@ -7,7 +7,7 @@ import { AppSwitcher } from '@life/ui/app-switcher';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { DateSwitcher } from '@life/ui/date-switcher';
 import { Icon } from '@life/ui/icon';
-import { MoreMenuRow } from '@life/ui/more-menu-row';
+import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
 import { MonthCalendar } from '@life/ui/month-calendar';
 import { personLabel } from '@life/ui/people-fields';
 import { tagLabel } from '@life/ui/tag-picker';
@@ -293,6 +293,7 @@ export function App() {
           </> : <nav className="app-menu-rows" aria-label="更多功能">
             <MoreMenuRow icon="calendar" title="重複待辦" detail="查看、修改與停用排程" onClick={() => setMorePage('schedules')} />
             <MoreMenuRow icon="clipboard" title="資料與試算表" detail="開啟子彈筆記試算表與查看資料問題" onClick={() => setMorePage('data')} />
+            <VersionMenuRow />
           </nav>)}
       </>}
     </main>

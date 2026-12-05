@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Icon } from '@life/ui/icon';
 import { DateSwitcher } from '@life/ui/date-switcher';
-import { MoreMenuRow } from '@life/ui/more-menu-row';
+import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { MonthCalendar, type MonthCalendarMark } from '@life/ui/month-calendar';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
@@ -456,6 +456,7 @@ function MoreView({ issues, open }: { issues: number; open: (tab: Exclude<Tab, M
       ))}
       {issues > 0 && <MoreMenuRow icon="alert" title="需要處理的資料" detail={`${issues} 列需要修正`} onClick={() => open('issues')} warn />}
       <MoreMenuRow icon="clipboard" title="資料與試算表" detail="行事曆資料與 Google 連線" onClick={() => open('data')} />
+      <VersionMenuRow />
     </nav>
   );
 }

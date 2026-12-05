@@ -1,4 +1,4 @@
-import { MoreMenuRow } from '@life/ui/more-menu-row';
+import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
 
 export type MoreKey = 'budgets' | 'accounts' | 'categories' | 'people' | 'stores' | 'settings' | 'data' | 'issues';
 
@@ -15,6 +15,7 @@ export function MoreMenu({ issues, open }: { issues: number; open: (key: MoreKey
       <MoreMenuRow icon="settings" title="記帳設定" detail="預算收入比較與欠款提醒" onClick={() => open('settings')} />
       {issues > 0 && <MoreMenuRow icon="alert" title="需要處理的資料" detail={`${issues} 筆資料需要確認`} onClick={() => open('issues')} warn />}
       <MoreMenuRow icon="clipboard" title="資料與試算表" detail="記帳資料與 Google 連線" onClick={() => open('data')} />
+      <VersionMenuRow />
     </nav>
   );
 }
