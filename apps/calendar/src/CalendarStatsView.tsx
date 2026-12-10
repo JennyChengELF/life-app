@@ -4,6 +4,7 @@ import { calendarStats, todayKey, type CalendarSnapshot } from '@life/db';
 const TABS = [['overview', '總覽'], ['elapsed', '經過時間'], ['countdown', '倒數日']] as const;
 type StatsTab = typeof TABS[number][0];
 const slashDate = (date: string) => date.replaceAll('-', '/');
+const elapsedDuration = (duration: string) => duration.replace(/天$/, '日');
 
 function useToday() {
   const [today, setToday] = useState(() => todayKey());
@@ -50,8 +51,8 @@ export function CalendarStatsView({ snapshot }: { snapshot: CalendarSnapshot }) 
     </nav>
     {tab !== 'countdown' && <section className="card">
       <h2>經過時間</h2>
-      <StatsList empty="目前沒有進行中的項目">{elapsed.map(({ id, title, duration }) => (
-        <li key={id}><strong>{title}</strong> <span>{duration}</span></li>
+      <StatsList empty="目前沒有進行中的項目">{elapsed.map(({ id, title, startDate, duration }) => (
+        <li key={id}><strong>{title}</strong> <span>從{slashDate(startDate)}開始，經過 {elapsedDuration(duration)}</span></li>
       ))}</StatsList>
     </section>}
     {tab !== 'elapsed' && <section className="card">
@@ -61,8 +62,8 @@ export function CalendarStatsView({ snapshot }: { snapshot: CalendarSnapshot }) 
       ))}</StatsList>
     </section>}
     {tab === 'elapsed' && <StatsHistory key="elapsed-history" count={elapsedHistory.length}>
-      <StatsList empty="目前沒有已停止的項目">{elapsedHistory.map(({ id, title, stopDate, duration }) => (
-        <li key={id}><strong>{title}</strong>（截至 {slashDate(stopDate)}，共 {duration}）</li>
+      <StatsList empty="目前沒有已停止的項目">{elapsedHistory.map(({ id, title, startDate, stopDate, duration }) => (
+        <li key={id}><strong>{title}</strong>（從{slashDate(startDate)}截至 {slashDate(stopDate)}，共 {elapsedDuration(duration)}）</li>
       ))}</StatsList>
     </StatsHistory>}
     {tab === 'countdown' && <StatsHistory key="countdown-history" count={countdownHistory.length}>
