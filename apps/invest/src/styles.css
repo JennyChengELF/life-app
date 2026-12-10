@@ -3,12 +3,6 @@
 .invest-add-menu > h2, .invest-day-list > h2 { margin: 16px 0 10px; }
 .invest-day-list { padding-bottom: 80px; }
 .invest-app .more-back { margin: 6px 0 10px; }
-.invest-topbar .tabs-top { display: flex; }
-@media (max-width: 759px) {
-  .invest-topbar { flex-wrap: wrap; row-gap: 4px; }
-  .invest-topbar .tabs-top { order: 1; flex-basis: 100%; }
-  .invest-topbar .tabs-top button { flex: 1; gap: 2px; padding-inline: 2px; }
-}
 .invest-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
 .invest-grid .field { min-width: 0; }
 .invest-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }

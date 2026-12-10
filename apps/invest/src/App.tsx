@@ -246,17 +246,18 @@ export function App() {
     cashDate: oldTxn?.date ?? (viaMoney ? day : ''), cashAmount: oldTxn?.direction === '入' ? oldTxn.amount : null, cashAccount: oldTxn?.account ?? '',
     cashCurrency: money?.accounts.find((a) => a.name === oldTxn?.account)?.currency ?? 'TWD',
   };
+  const changeTab = (next: Tab) => {
+    setTab(next);
+    setAsset(null);
+    if (next !== 'add') { setEvent(null); setAddMode(null); }
+    if (next === 'more') { setMorePage(null); setAssetId(''); }
+  };
   return <div className="app invest-app">
-    <header className="topbar invest-topbar">
+    <header className="topbar">
       <AppSwitcher current={params.has('investEditor') ? 'money' : 'invest'} homeUrl={home} date={day} />
       <h1>{params.has('investEditor') ? '記帳 · 投資交易' : '投資'}</h1>
-      {/* 2026-11-28 使用者決定：四個分頁在桌面與手機都放在頁首。 */}
-      {status === 'ready' && <AppTabs items={tabs} current={tab} placement="top"
-        onChange={(next) => {
-          setTab(next); setAsset(null);
-          if (next !== 'add') { setEvent(null); setAddMode(null); }
-          if (next === 'more') { setMorePage(null); setAssetId(''); }
-        }} />}
+      {/* 2026-12-10 使用者決定：電腦版分頁在頁首，手機版分頁在底部。 */}
+      {status === 'ready' && <AppTabs items={tabs} current={tab} placement="top" onChange={changeTab} />}
       <button type="button" className="icon-btn" aria-label="重新整理" title="重新整理"
         disabled={busy || status !== 'ready'} onClick={() => void run(load)}>
         <span className={busy ? 'spin' : ''}><Icon name="refresh" /></span>
@@ -427,6 +428,7 @@ export function App() {
         const id = await store.saveAsset(a); setAssetId(id); setAsset(null); await load();
       })} />}
     </>}
+    {status === 'ready' && <AppTabs items={tabs} current={tab} placement="bottom" onChange={changeTab} />}
   </div>;
 }
 
