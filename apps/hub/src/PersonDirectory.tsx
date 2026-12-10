@@ -1,0 +1,189 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  editHash, fmtMoney, newId, PERSON_ANNIVERSARY_FIELDS, personDirectoryDraft, personRelatedCalendar, personRelatedMoney, txnCurrency,
+  type PersonDirectoryDraft, type PersonDirectorySnapshot, type PersonRelationEndpoint,
+} from '@life/db';
+import { PersonEditor } from './PersonEditor';
+import { PersonChoices } from './PersonChoices';
+import type { EditState } from './HubMore';
+import type { useHub } from './useHub';
+
+type Hub = ReturnType<typeof useHub>;
+export type PersonRecordHref = (app: 'calendar' | 'money', hash: string, date?: string) => string;
+const tabs = ['資料表', '人物關係', '相關行程', '相關帳務', '借貸狀況'] as const;
+const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+export function PersonDirectory({ hub, canLeave, onEditState, recordHref }: {
+  hub: Hub;
+  canLeave: () => boolean;
+  onEditState: (state: EditState) => void;
+  recordHref: PersonRecordHref;
+}) {
+  const [snap, setSnap] = useState<PersonDirectorySnapshot | null>(null);
+  const [personId, setPersonId] = useState('');
+  const [tab, setTab] = useState<typeof tabs[number]>('資料表');
+  const [query, setQuery] = useState('');
+  const [group, setGroup] = useState('');
+  const [manage, setManage] = useState(false);
+  const [draft, setDraft] = useState<PersonDirectoryDraft | null>(null);
+  const original = useRef<PersonDirectoryDraft | null>(null);
+  const pending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const request = useRef(0);
+  const { loadPeople } = hub;
+  const reload = useCallback(async () => {
+    const version = ++request.current;
+    setLoadError('');
+    try {
+      const next = await loadPeople();
+      if (version === request.current) setSnap(next);
+    } catch (e) {
+      if (version === request.current) setLoadError(errorText(e));
+    }
+  }, [loadPeople]);
+  useEffect(() => {
+    void reload();
+    return () => { request.current++; };
+  }, [reload, hub.hubSnap?.loadedAt]);
+
+  const open = (id: string) => { setPersonId(id); setTab('資料表'); };
+  const start = (id?: string) => {
+    if (!snap) return;
+    const next = personDirectoryDraft(snap, id ?? newId());
+    original.current = id ? next : null;
+    setDraft(next);
+    setSaveError('');
+  };
+  const closeEditor = () => {
+    setDraft(null);
+    onEditState('clean');
+  };
+  const save = async () => {
+    if (!draft || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setSaveError('');
+    onEditState('saving');
+    try {
+      await hub.savePerson(draft, original.current);
+      await reload();
+      open(draft.id);
+      closeEditor();
+    } catch (e) {
+      setSaveError(errorText(e));
+      onEditState('dirty');
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  };
+  if (draft && snap) return <PersonEditor draft={draft} snap={snap} busy={busy} saveError={saveError || null}
+    onChange={(next) => { setDraft(next); onEditState('dirty'); setSaveError(''); }}
+    onSubmit={() => void save()} onCancel={() => { if (canLeave()) closeEditor(); }} />;
+
+  const error = loadError && <div className="msg warn" role="alert">{loadError} <button type="button" onClick={() => void reload()}>重試</button></div>;
+  if (!snap) return error || <p className="muted" role="status">讀取人物中⋯⋯</p>;
+  if (manage) return <>{error}<PersonChoices snap={snap} save={hub.updatePersonChoice} reload={reload}
+    onEditState={onEditState} canLeave={canLeave} onBack={() => setManage(false)} /></>;
+  const selected = snap.people.find((p) => p.id === personId);
+  if (selected) {
+    const person = personDirectoryDraft(snap, selected.id);
+    return <section className="person-detail">
+      {error}
+      <div className="person-head">
+        <button type="button" className="link" onClick={() => open('')}>‹ 返回人物清單</button>
+        <button type="button" onClick={() => start(person.id)}>編輯</button>
+      </div>
+      <h3>{person.nickname}</h3>
+      <p>{person.fullName && <>{person.fullName} ・ </>}{person.archived ? '停用' : '使用中'}</p>
+      <div className="chips">{person.groups.map((g) => <span key={g.id} className="chip">{g.name}</span>)}</div>
+      <nav className="person-tabs" aria-label="人物資料分類">
+        {tabs.map((item) => <button type="button" key={item} aria-pressed={tab === item} onClick={() => setTab(item)}>{item}</button>)}
+      </nav>
+      {tab === '資料表' && <PersonInfo person={person} />}
+      {tab === '人物關係' && (person.relations.length ? <ul className="person-records">{person.relations.map((relation) => {
+        const name = (endpoint: PersonRelationEndpoint) => {
+          const related = snap.people.find((p) => p.id === endpoint.id);
+          if (!related || related.id === person.id) return related?.nickname || endpoint.name || '找不到的人物';
+          return <button type="button" className="link" onClick={() => open(related.id)}>{related.nickname}</button>;
+        };
+        return <li key={relation.id}>{name(relation.a)}是{name(relation.b)}的{relation.type.name}</li>;
+      })}</ul> : <p className="muted">目前沒有記錄人物關係。</p>)}
+      {tab === '相關行程' && <RelatedCalendar hub={hub} id={person.id} recordHref={recordHref} />}
+      {(tab === '相關帳務' || tab === '借貸狀況') && <RelatedMoney hub={hub} nickname={person.nickname}
+        balancesOnly={tab === '借貸狀況'} recordHref={recordHref} />}
+    </section>;
+  }
+  const needle = query.trim().toLocaleLowerCase();
+  const results = snap.people.filter((p) => (!needle || [p.nickname, p.fullName].some((n) => n.toLocaleLowerCase().includes(needle)))
+    && (!group || (group === 'ungrouped' ? !snap.members.some((m) => m.personId === p.id)
+      : snap.members.some((m) => m.personId === p.id && m.group.id === group))));
+  return <>
+    {error}
+    <div className="person-search">
+      <label className="field">群組<select value={group} onChange={(e) => setGroup(e.target.value)}>
+        <option value="">全部群組</option><option value="ungrouped">未分組</option>
+        {snap.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+      </select></label>
+      <label className="field">姓名或暱稱<input type="search" placeholder="輸入姓名或暱稱" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+      <button type="button" className="primary" onClick={() => start()}>新增人物</button>
+    </div>
+    <button type="button" className="link" onClick={() => setManage(true)}>管理群組、資訊項目與關係稱呼</button>
+    {results.length ? <table className="hub-people-table" aria-label="共用人物">
+      <thead><tr><th scope="col">暱稱</th><th scope="col">姓名</th><th scope="col">狀態</th><th scope="col">操作</th></tr></thead>
+      <tbody>{results.map((person) => <tr key={person.id}>
+        <td>{person.nickname}</td><td>{person.fullName || '—'}</td><td>{person.archived ? '停用' : '使用中'}</td>
+        <td><button type="button" aria-label={`查看 ${person.nickname}`} onClick={() => open(person.id)}>查看</button></td>
+      </tr>)}</tbody>
+    </table> : <p className="muted" role="status">{snap.people.length ? '沒有符合條件的人物。' : '共用人物清單目前是空的。'}</p>}
+  </>;
+}
+
+function PersonInfo({ person }: { person: PersonDirectoryDraft }) {
+  const dates = PERSON_ANNIVERSARY_FIELDS.filter(([field]) => person.anniversaries.dates[field]);
+  return <>
+    {person.note && <p className="person-note">{person.note}</p>}
+    {person.info.length ? <dl className="person-info">{person.info.map(({ item, content }) =>
+      <div key={item.id}><dt>{item.name}</dt><dd>{content}</dd></div>)}</dl> : <p className="muted">目前沒有自訂資訊。</p>}
+    {(dates.length > 0 || person.anniversaries.noLongerInContact) && <section>
+      <h4>紀念日</h4>
+      <dl className="person-info">{dates.map(([field, label]) =>
+        <div key={field}><dt>{label}</dt><dd>{person.anniversaries.dates[field]}</dd></div>)}</dl>
+      {person.anniversaries.noLongerInContact && <p className="muted">不再聯繫，行事曆已隱藏此人的紀念日。</p>}
+    </section>}
+  </>;
+}
+
+function RelatedCalendar({ hub, id, recordHref }: { hub: Hub; id: string; recordHref: PersonRecordHref }) {
+  if (!hub.calendarSnap) return <p className="muted">{hub.calendarError ? '行事曆載入失敗，請重新整理。' : '讀取行事曆中⋯⋯'}</p>;
+  const events = personRelatedCalendar(hub.calendarSnap, id);
+  if (!events.length) return <p className="muted">目前沒有相關行程。</p>;
+  return <ul className="person-records">{events.map((event) => <li key={event.id}>
+    <a href={recordHref('calendar', `#event/${encodeURIComponent(event.id)}`, event.startDate)}>{event.title}</a>
+    <small>{event.startDate}{event.endDate !== event.startDate && ` ～ ${event.endDate}`}
+      {event.recurrence && !event.isRecurrenceInstance && ' ・ 重複行程'}{event.status === 'cancelled' && ' ・ 已取消'}</small>
+  </li>)}</ul>;
+}
+
+function RelatedMoney({ hub, nickname, balancesOnly, recordHref }: { hub: Hub; nickname: string; balancesOnly: boolean; recordHref: PersonRecordHref }) {
+  if (!hub.moneySnap) return <p className="muted">目前無法讀取記帳資料，請重新整理。</p>;
+  const { accounts } = hub.moneySnap;
+  const { transactions, balances } = personRelatedMoney(hub.moneySnap, nickname);
+  if (balancesOnly) return balances.length ? <ul className="person-records">{balances.map((balance) => <li key={balance.currency}>
+    {balance.net > 0 ? `${nickname}欠我` : `我欠${nickname}`}　<b>{fmtMoney(Math.abs(balance.net), balance.currency)}</b>
+  </li>)}</ul> : <p className="muted">目前沒有未結清的借貸。</p>;
+  if (!transactions.length) return <p className="muted">目前沒有相關帳務。</p>;
+  return <ul className="person-records">{transactions.map((txn) => {
+    const lines = txn.lines.filter((line) => line.person === nickname);
+    const currency = txnCurrency(txn, accounts);
+    const title = txn.store || txn.note || lines[0]?.note || lines[0]?.kind || txn.direction || '記帳紀錄';
+    return <li key={txn.id}>
+      <a href={recordHref('money', editHash({ app: 'money', kind: 'money', id: txn.id }), txn.date)}>{title}</a>
+      <small>{txn.date}{txn.paidBy === nickname && ` ・ ${nickname}先付`}</small>
+      {lines.map((line) => <small key={line.id}>{line.kind}　{fmtMoney(line.amount, currency)}</small>)}
+      {!lines.length && txn.amount != null && <small>{fmtMoney(txn.amount, currency)}</small>}
+    </li>;
+  })}</ul>;
+}

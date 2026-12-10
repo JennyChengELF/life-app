@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Backend, BowelSnapshot, CalendarSnapshot, HealthSnapshot, HubSnapshot, HubTimelineKind, MoneySnapshot, PersonAnniversarySettings, TaiwanCalendarResource, WaterSnapshot } from '@life/db';
-import { AuthError, BowelStore, CalendarStore, GoogleAuth, HealthStore, HubStore, installTaiwanCalendarResource, LocalBackend, MoneyStore, SheetsBackend, WaterStore } from '@life/db';
+import type { Backend, BowelSnapshot, CalendarSnapshot, HealthSnapshot, HubSnapshot, HubTimelineKind, MoneySnapshot, PersonDirectoryChoice, PersonDirectoryChoiceKind, PersonDirectoryDraft, TaiwanCalendarResource, WaterSnapshot } from '@life/db';
+import { AuthError, BowelStore, CalendarStore, GoogleAuth, HealthStore, HubStore, installTaiwanCalendarResource, LocalBackend, MoneyStore, PersonDirectoryStore, SheetsBackend, WaterStore } from '@life/db';
 
 const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? '';
 /** 網址加 ?local 可強制用本機測試模式 */
@@ -13,10 +13,10 @@ export type Status = 'starting' | 'need-connect' | 'loading' | 'ready' | 'error'
  * 首頁只顯示（讀取時和各 APP 一樣會補齊試算表）；要新增 / 修改就跳到那個 APP。
  */
 export function useHub() {
-  const { backend, auth, water, health, bowel, money, calendar, hubStore } = useMemo(() => {
+  const { backend, auth, water, health, bowel, money, calendar, hubStore, directory } = useMemo(() => {
     const auth = CLIENT_ID && !FORCE_LOCAL ? new GoogleAuth(CLIENT_ID) : null;
     const backend: Backend = auth ? new SheetsBackend(auth) : new LocalBackend();
-    return { backend, auth, water: new WaterStore(backend, 'hub'), health: new HealthStore(backend, 'hub'), bowel: new BowelStore(backend, 'hub'), money: new MoneyStore(backend, 'hub'), calendar: new CalendarStore(backend), hubStore: new HubStore(backend) };
+    return { backend, auth, water: new WaterStore(backend, 'hub'), health: new HealthStore(backend, 'hub'), bowel: new BowelStore(backend, 'hub'), money: new MoneyStore(backend, 'hub'), calendar: new CalendarStore(backend), hubStore: new HubStore(backend), directory: new PersonDirectoryStore(backend) };
   }, []);
 
   const [status, setStatus] = useState<Status>('starting');
@@ -128,8 +128,14 @@ export function useHub() {
     setHubSnap((snap) => snap && { ...snap, settings: { ...snap.settings, timelineKinds: kinds } });
   }, [hubStore]);
 
-  const loadPeople = useCallback(() => hubStore.loadPeople(), [hubStore]);
-  const loadPersonAnniversaries = useCallback(() => hubStore.loadPersonAnniversaryProfiles(), [hubStore]);
-  const savePersonAnniversaries = useCallback((id: string, settings: PersonAnniversarySettings) => hubStore.savePersonAnniversaryProfile(id, settings), [hubStore]);
-  return { mode: backend.kind, status, waterSnap, healthSnap, bowelSnap, moneySnap, hubSnap, calendarSnap, calendarError, error, busy, connect, refresh, saveTimelineKinds, loadPeople, loadPersonAnniversaries, savePersonAnniversaries, fileUrl: () => backend.fileUrl('hub') };
+  const loadPeople = useCallback(() => directory.load(), [directory]);
+  const savePerson = useCallback(async (draft: PersonDirectoryDraft, original: PersonDirectoryDraft | null) => {
+    await directory.save(draft, original);
+    if (original && draft.nickname.trim() !== original.nickname) {
+      try { setMoneySnap(await money.load()); } catch { setMoneySnap(null); }
+    }
+  }, [directory, money]);
+  const updatePersonChoice = useCallback((kind: PersonDirectoryChoiceKind, original: PersonDirectoryChoice, draft: PersonDirectoryChoice) =>
+    directory.updateChoice(kind, original, draft), [directory]);
+  return { mode: backend.kind, status, waterSnap, healthSnap, bowelSnap, moneySnap, hubSnap, calendarSnap, calendarError, error, busy, connect, refresh, saveTimelineKinds, loadPeople, savePerson, updatePersonChoice, fileUrl: () => backend.fileUrl('hub') };
 }

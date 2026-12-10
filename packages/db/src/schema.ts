@@ -27,8 +27,9 @@
  * 25：記帳外幣收支可另存手動輸入的匯率（2026-12-04）
  * 26：健康檢驗項目新增分類（2026-12-04）
  * 27：如廁無特殊觀察獨立保存，舊 symptoms 欄只供相容讀取（2026-12-05）
+ * 28：綜合人物群組、自訂資訊及人物關係（2026-12-10）
  */
-export const SCHEMA_VERSION = 27;
+export const SCHEMA_VERSION = 28;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -639,6 +640,61 @@ export const TABLES = {
       { name: 'lunarBirthdayLeap', type: 'text', label: '農曆生日閏月（fallback = 無閏月時用普通月；only = 只在同閏月）' },
       { name: 'lunarMemorialLeap', type: 'text', label: '農曆祭日閏月（fallback = 無閏月時用普通月；only = 只在同閏月）' },
       { name: 'noLongerInContact', type: 'bool', label: '不再聯繫（TRUE = 行事曆不顯示人物紀念日）' },
+    ],
+  },
+  hubPersonGroups: {
+    file: 'hub', description: '人物群組清單，一列一個群組。',
+    columns: [
+      { name: 'name', type: 'text', label: '群組名稱' },
+      { name: 'sort', type: 'number', label: '排序（選填）' },
+      { name: 'archived', type: 'bool', label: '停用（既有資料仍顯示）' },
+      ...systemCols,
+    ],
+  },
+  hubPersonGroupMembers: {
+    file: 'hub', description: '人物群組成員，一列代表某人加入一個群組。',
+    columns: [
+      { name: 'personId', type: 'text', label: '人物編號（hubPeople.id）' },
+      { name: 'groupId', type: 'text', label: '群組編號（hubPersonGroups.id）' },
+      ...systemCols,
+    ],
+  },
+  hubPersonInfoItems: {
+    file: 'hub', description: '共用人物資訊項目清單，一列一個項目。',
+    columns: [
+      { name: 'name', type: 'text', label: '項目名稱' },
+      { name: 'sort', type: 'number', label: '排序（選填）' },
+      { name: 'archived', type: 'bool', label: '停用（既有資料仍顯示）' },
+      ...systemCols,
+    ],
+  },
+  hubPersonInfoValues: {
+    file: 'hub', description: '人物資訊，一列是某人填的一個項目。',
+    columns: [
+      { name: 'personId', type: 'text', label: '人物編號（hubPeople.id）' },
+      { name: 'itemId', type: 'text', label: '項目編號（hubPersonInfoItems.id）' },
+      { name: 'content', type: 'text', label: '資訊內容' },
+      ...systemCols,
+    ],
+  },
+  hubPersonRelationTypes: {
+    file: 'hub', description: '共用人物關係稱呼，一列一個稱呼。',
+    columns: [
+      { name: 'name', type: 'text', label: '關係稱呼（如媽媽）' },
+      { name: 'sort', type: 'number', label: '排序（選填）' },
+      { name: 'archived', type: 'bool', label: '停用（既有資料仍顯示）' },
+      ...systemCols,
+    ],
+  },
+  hubPersonRelations: {
+    file: 'hub', description: '每段關係只存一列。人物 A 是人物 B 的某個關係稱呼。',
+    columns: [
+      { name: 'personAId', type: 'text', label: '人物 A 編號（未連結可留空）' },
+      { name: 'personAName', type: 'text', label: '人物 A 的名字（未連結時使用）' },
+      { name: 'personBId', type: 'text', label: '人物 B 編號（未連結可留空）' },
+      { name: 'personBName', type: 'text', label: '人物 B 的名字（未連結時使用）' },
+      { name: 'typeId', type: 'text', label: '關係稱呼編號（hubPersonRelationTypes.id）' },
+      ...systemCols,
     ],
   },
   hubOrganizations: {
