@@ -72,14 +72,16 @@
 .agenda { display: grid; gap: 12px; }
 .agenda .card { margin-bottom: 0; }
 .agenda-controls { padding: 12px; margin-bottom: 14px; }
-.agenda-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.agenda-modes button.active, .history-options button.active { color: #fff; background: var(--accent); border-color: var(--accent); font-weight: 700; }
 .agenda-controls > p { margin: 8px 2px 0; }
-.month-picker { display: flex; align-items: center; gap: 10px; margin-top: 10px; color: var(--muted); }
-.month-picker input { width: auto; }
-.history-picker { margin-top: 10px; display: grid; gap: 7px; }
-.history-options { display: flex; flex-wrap: wrap; gap: 6px; }
-.history-options button { padding: 7px 10px; }
+.agenda-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.agenda-dates .field, .agenda-dates input { min-width: 0; }
+.agenda-options { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.agenda-options label, .agenda-checklist label { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.agenda-controls input[type='checkbox'] { width: auto; flex-shrink: 0; }
+.agenda-content { margin-top: 8px; border-block: 1px solid var(--line); }
+.agenda-content summary { padding: 10px 0; cursor: pointer; }
+.agenda-content summary small { margin-inline-start: 4px; color: var(--muted); }
+.agenda-checklist { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 0 12px; padding-bottom: 8px; }
 .show-cancelled { display: flex; align-items: center; gap: 6px; width: fit-content; margin-top: 10px; color: var(--muted); font-size: .85rem; }
 .show-cancelled input { width: auto; }
 .agenda-month-title { margin: 18px 2px 7px; font-size: 1rem; }

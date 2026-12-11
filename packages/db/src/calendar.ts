@@ -104,6 +104,7 @@ export interface CalendarEvent extends CalendarEventInput {
   titleMissing: boolean;
   /** 由系統資料產生的唯讀行程；一般行程為 null。 */
   systemSource: string | null;
+  anniversaryKind?: 'birthday' | 'memorial';
   startUtcOffset: string | null;
   startDisambiguation: CalendarTimeDisambiguation;
   endUtcOffset: string | null;
@@ -288,6 +289,7 @@ export function expandPersonAnniversaries(snapshot: CalendarSnapshot, from: stri
       note: '在綜合 APP 的「人物紀念日」修改這個日期。',
       status: 'scheduled', createdVia: PERSON_ANNIVERSARY_SOURCE, createdAt: 0, updatedAt: 0,
       titleMissing: false, systemSource: PERSON_ANNIVERSARY_SOURCE,
+      anniversaryKind: field.endsWith('Birthday') ? 'birthday' : 'memorial',
       recurrence: null, recurrenceParentId: null, recurrenceInstanceKey: null, recurrenceExceptions: [],
       isRecurrenceInstance: false, recurrenceOverride: false, peopleIds: [person.id],
     })));
