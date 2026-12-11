@@ -15,6 +15,7 @@ export * from './bowel-observations';
 export * from './bowel-observation-migration';
 export * from './hub';
 export * from './calendar';
+export * from './calendar-agenda';
 export * from './calendar-stats';
 export * from './calendar-time';
 export * from './calendar-recurrence';

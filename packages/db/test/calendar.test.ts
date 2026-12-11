@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calendarParentKey, CalendarStore, dueCalendarReminders, emptyForm, expandCalendarEvents, findCalendarParent, formToTxn, LocalBackend, memoryStorage, MoneyStore, taiwanDayInfo } from '../src';
+import { agendaContentOptions, agendaResults, calendarParentKey, CalendarStore, defaultAgendaRange, dueCalendarReminders, emptyForm, expandCalendarEvents, findCalendarParent, formToTxn, HubStore, LocalBackend, memoryStorage, MoneyStore, readPersonAnniversaries, taiwanDayInfo } from '../src';
 
 const base = (groupId: string) => ({
   title: '台南旅遊',
@@ -22,6 +22,45 @@ const base = (groupId: string) => ({
 });
 
 describe('行事曆資料', () => {
+  it('行程表從今天前後各取半年，目標月份沒有同日就取月底', () => {
+    expect(defaultAgendaRange('2026-12-11')).toEqual({ start: '2026-06-11', end: '2027-06-11' });
+    expect(defaultAgendaRange('2023-08-31')).toEqual({ start: '2023-02-28', end: '2024-02-29' });
+  });
+
+  it('行程表可跨年查群組，並保留符合日期的跨日行程與不同群組細項', async () => {
+    const store = new CalendarStore(new LocalBackend(memoryStorage()));
+    const { defaultGroupId } = await store.load();
+    const travel = await store.addGroup('旅遊', '#112233');
+    await store.addEvent({ ...base(defaultGroupId), title: '週末安排' }, 'PARENT');
+    await store.addEvent({ ...base(travel), parentEventId: 'PARENT' }, 'CHILD');
+    await store.addEvent({ ...base(travel), startDate: '2019-11-21', endDate: '2019-11-23' }, 'OLD');
+    await store.addEvent({ ...base(travel), status: 'cancelled' }, 'CANCELLED');
+    const snap = await store.load();
+    const selected = new Set([`group:${travel}`]);
+    const query = (range: Parameters<typeof agendaResults>[2], cancelled = false) =>
+      agendaResults(snap, selected, range, '2026-12-11', cancelled).roots.map((event) => event.id);
+    expect(query(null)).toEqual(['OLD', 'CHILD']);
+    const boundary = { start: '2026-11-23', end: '2026-11-23' };
+    expect(query(boundary)).toEqual(['CHILD']);
+    expect(query(boundary, true)).toEqual(expect.arrayContaining(['CHILD', 'CANCELLED']));
+  });
+
+  it('行程表分開篩選生日和忌日，跨日重複行程也可在查詢開始日重疊', async () => {
+    const backend = new LocalBackend(memoryStorage());
+    const store = new CalendarStore(backend);
+    const person = await store.addPerson('測試人物');
+    await new HubStore(backend).savePersonAnniversaryProfile(person, readPersonAnniversaries({ solarBirthday: '11/22', solarMemorial: '11/23' }));
+    const { defaultGroupId } = await store.load();
+    await store.addEvent({ ...base(defaultGroupId), recurrence: { frequency: 'yearly', interval: 1, end: 'count', count: 4 } }, 'TRIP');
+    const snap = await store.load();
+    expect(agendaContentOptions(snap).map((option) => option.label)).toEqual(expect.arrayContaining(['生日', '忌日', '台灣休假與補班']));
+    const range = { start: '2029-11-22', end: '2029-11-23' };
+    const query = (keys: string[]) => agendaResults(snap, new Set(keys), range, '2026-12-11', false).roots;
+    expect(query(['birthday']).map((event) => event.anniversaryKind)).toEqual(['birthday']);
+    expect(query(['memorial']).map((event) => event.anniversaryKind)).toEqual(['memorial']);
+    expect(query([`group:${defaultGroupId}`]).map((event) => event.id)).toEqual(['repeat:TRIP:2029-11-21']);
+  });
+
   it('單日行程可加細項，重複行程的細項只屬於選定的那一次', async () => {
     const store = new CalendarStore(new LocalBackend(memoryStorage()));
     const { defaultGroupId } = await store.load();
