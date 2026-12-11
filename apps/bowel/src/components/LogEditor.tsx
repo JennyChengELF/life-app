@@ -140,11 +140,12 @@ export function LogEditor(props: { api: BowelApi; log: BowelLog; onClose: () => 
 
   const judge = judgeBowel({ ...d, linkedSymptoms });
   const showMore = !d.passed || more;
+  const saving = api.busy || log.rowNumber < 0;
   const noteField = (
     <label className="field">
       備註
       <input type="text" value={note} onChange={(e) => setNote(e.target.value)}
-        onBlur={(event) => { if (!event.relatedTarget?.closest('.sticky-form-actions')) saveNote(); }} maxLength={200} />
+        onBlur={(event) => { if (!event.relatedTarget?.closest('.sticky-form-actions, .bowel-delete-action')) saveNote(); }} maxLength={200} />
     </label>
   );
 
@@ -193,14 +194,15 @@ export function LogEditor(props: { api: BowelApi; log: BowelLog; onClose: () => 
         <ConditionFields snapshot={api.conditions} app="bowel" personId={null} date={d.date} defaultTime={d.time}
           drafts={conditionDrafts} onChange={(drafts) => setConditionEdits({ original: originalConditions, drafts })} />
       </section>}
+      <div className="card-actions bowel-delete-action">
+        <button type="button" className="danger" onClick={remove} disabled={saving}>刪除紀錄</button>
+      </div>
       <div className="sticky-form-actions">
-        <button className="primary" disabled={api.busy || log.rowNumber < 0} onClick={() => void close()}>
-          完成
-        </button>
-        <button className="danger" onClick={remove} disabled={api.busy || log.rowNumber < 0}>
-          刪除
-        </button>
-        {(api.busy || log.rowNumber < 0) && <span className="muted small">儲存中⋯⋯</span>}
+        <button type="button" className="primary" disabled={saving} onClick={() => void close()}>完成</button>
+        {/* （2026-12-11 使用者決定：取消與刪除分開。取消離開表單，保留已自動儲存的紀錄。） */}
+        <button type="button" disabled={saving} onClick={props.onClose} aria-describedby="bowel-cancel-help">取消</button>
+        {saving && <span className="muted small" role="status">儲存中⋯⋯</span>}
+        <p id="bowel-cancel-help" className="field-help bowel-cancel-help">取消只捨棄尚未儲存的修改。已自動儲存的紀錄會保留。</p>
       </div>
     </div>
   );

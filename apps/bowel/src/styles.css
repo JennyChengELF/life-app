@@ -31,6 +31,8 @@
 
 /* 詳細欄位 */
 .editor { background: var(--bg); border-radius: 10px; padding: 12px; margin: 6px 0; }
+.bowel-delete-action { justify-content: flex-end; }
+.bowel-cancel-help { flex-basis: 100%; margin: 0; }
 .ed-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .ed-head .date-time-field { flex: 1 1 100%; }
 .ed-kind { font-weight: 600; }
