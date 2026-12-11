@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { BowelInput, BowelLog, BowelType, SingleField } from '@life/db';
 import { BOWEL_TYPES, bowelNoSpecialObservation, judgeBowel, legacyBowelObservationNames, parseDateTimeText, SINGLE_FIELDS, toDateKey, toInputDateTime, typeLabel } from '@life/db';
 import type { BowelApi } from '../useBowel';
@@ -32,8 +32,10 @@ export function LogEditor(props: { api: BowelApi; log: BowelLog; onClose: () => 
   const legacyOnly = legacy.filter((name) => !conditionDrafts.some((row) => row.symptom === name));
   const linkedSymptoms = conditionDrafts.map((row) => row.symptom);
   const noSpecialObservation = bowelNoSpecialObservation({ ...d, linkedSymptoms });
-  const filledMore = MORE_PASSED.filter((k) => log[k] != null).length + (log.note ? 1 : 0);
+  const filledDetails = d.passed ? MORE_PASSED.filter((k) => d[k] != null).length + Number(!!note.trim()) : 0;
+  const filledMore = filledDetails + Number(!!api.conditions && (noSpecialObservation || linkedSymptoms.length > 0 || legacy.length > 0));
   const [more, setMore] = useState(false);
+  const moreId = useId();
   const latest = useRef(log);
   latest.current = log;
   const pending = useRef<Patch>({});
@@ -139,7 +141,6 @@ export function LogEditor(props: { api: BowelApi; log: BowelLog; onClose: () => 
   };
 
   const judge = judgeBowel({ ...d, linkedSymptoms });
-  const showMore = !d.passed || more;
   const saving = api.busy || log.rowNumber < 0;
   const noteField = (
     <label className="field">
@@ -169,31 +170,25 @@ export function LogEditor(props: { api: BowelApi; log: BowelLog; onClose: () => 
         </div>
       </Field>
 
-      {d.passed && (
-        <>
-          {single('amount')}
-          {single('color')}
-          <button className="link more-btn" onClick={() => setMore(!more)} aria-expanded={more}>
-            {more ? '收起 ▴' : `更多${filledMore ? `（已填 ${filledMore} 項）` : ''} ▾`}
-          </button>
-        </>
-      )}
+      {d.passed ? <>{single('amount')}{single('color')}</> : <>{MORE_NOT_PASSED.map(single)}{noteField}</>}
 
-      {showMore && (
-        <>
-          {(d.passed ? MORE_PASSED : MORE_NOT_PASSED).map(single)}
-          {noteField}
-        </>
-      )}
-
-      {api.conditions && <section className="card"><h2>當次身體狀況</h2>
-        <div className="choice"><button type="button" className={noSpecialObservation ? 'active' : ''}
-          aria-pressed={noSpecialObservation} disabled={!!linkedSymptoms.length || !!legacy.length}
-          onClick={() => commit({ noSpecialObservation: !noSpecialObservation })}>無特殊狀況</button></div>
-        {legacyOnly.length > 0 && <p className="muted small">舊紀錄：{legacyOnly.join('、')}</p>}
-        <ConditionFields snapshot={api.conditions} app="bowel" personId={null} date={d.date} defaultTime={d.time}
-          drafts={conditionDrafts} onChange={(drafts) => setConditionEdits({ original: originalConditions, drafts })} />
-      </section>}
+      {/* （2026-12-11 使用者決定：新增與編輯的當次身體狀況收在表單內的「更多」。） */}
+      {(d.passed || api.conditions) && <>
+        <button type="button" className="link more-btn" onClick={() => setMore(!more)} aria-expanded={more} aria-controls={moreId}>
+          {more ? '收起 ▴' : `更多${filledMore ? `（已填 ${filledMore} 項）` : ''} ▾`}
+        </button>
+        <div id={moreId} hidden={!more}>
+          {d.passed && <>{MORE_PASSED.map(single)}{noteField}</>}
+          {api.conditions && <section className="card"><h2>當次身體狀況</h2>
+            <div className="choice"><button type="button" className={noSpecialObservation ? 'active' : ''}
+              aria-pressed={noSpecialObservation} disabled={!!linkedSymptoms.length || !!legacy.length}
+              onClick={() => commit({ noSpecialObservation: !noSpecialObservation })}>無特殊狀況</button></div>
+            {legacyOnly.length > 0 && <p className="muted small">舊紀錄：{legacyOnly.join('、')}</p>}
+            <ConditionFields snapshot={api.conditions} app="bowel" personId={null} date={d.date} defaultTime={d.time}
+              drafts={conditionDrafts} onChange={(drafts) => setConditionEdits({ original: originalConditions, drafts })} />
+          </section>}
+        </div>
+      </>}
       <div className="card-actions bowel-delete-action">
         <button type="button" className="danger" onClick={remove} disabled={saving}>刪除紀錄</button>
       </div>
