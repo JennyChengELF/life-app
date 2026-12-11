@@ -119,13 +119,13 @@ function AnniversaryFields({ settings, change }: {
   change: (settings: PersonAnniversarySettings) => void;
 }) {
   return <>
-    <p className="field-help">日期可填月/日或西元年/月/日。農曆日期請填農曆月日，年份填該農曆年的西元對應年份。</p>
+    <p className="field-help">日期可只填月/日。農曆生日和祭日可填民國年（例如 民國80/12/29），也可填該農曆年的西元對應年份。</p>
     <div className="anniversary-fields">
       {PERSON_ANNIVERSARY_FIELDS.map(([field, label]) => {
         const leap = field === 'lunarBirthday' ? 'lunarBirthdayLeap' : field === 'lunarMemorial' ? 'lunarMemorialLeap' : null;
         return <div key={field}>
           <label className="field">{label}
-            <input value={settings.dates[field]} placeholder="月/日 或 西元年/月/日"
+            <input value={settings.dates[field]} placeholder={leap ? '月/日 或 民國80/12/29' : '月/日 或 西元年/月/日'}
               onChange={(e) => change({ ...settings, dates: { ...settings.dates, [field]: e.target.value } })} />
           </label>
           {leap && !!settings.dates[field].trim() && <label className="field">農曆月份

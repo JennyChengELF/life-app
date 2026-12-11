@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  editHash, fmtMoney, newId, PERSON_ANNIVERSARY_FIELDS, personDirectoryDraft, personRelatedCalendar, personRelatedMoney, txnCurrency,
+  editHash, fmtMoney, formatLunarAnniversary, newId, PERSON_ANNIVERSARY_FIELDS, personDirectoryDraft, personRelatedCalendar, personRelatedMoney, txnCurrency,
   type PersonDirectoryDraft, type PersonDirectorySnapshot, type PersonRelationEndpoint,
 } from '@life/db';
 import { PersonEditor } from './PersonEditor';
@@ -150,7 +150,8 @@ function PersonInfo({ person }: { person: PersonDirectoryDraft }) {
     {(dates.length > 0 || person.anniversaries.noLongerInContact) && <section>
       <h4>紀念日</h4>
       <dl className="person-info">{dates.map(([field, label]) =>
-        <div key={field}><dt>{label}</dt><dd>{person.anniversaries.dates[field]}</dd></div>)}</dl>
+        <div key={field}><dt>{label}</dt><dd>{field.startsWith('lunar')
+          ? formatLunarAnniversary(person.anniversaries.dates[field]) : person.anniversaries.dates[field]}</dd></div>)}</dl>
       {person.anniversaries.noLongerInContact && <p className="muted">不再聯繫，行事曆已隱藏此人的紀念日。</p>}
     </section>}
   </>;

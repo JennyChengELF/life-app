@@ -32,14 +32,24 @@ export function readPersonAnniversaries(values: RowValues): PersonAnniversarySet
 }
 
 const pad = (value: number) => String(value).padStart(2, '0');
+const ROC_YEAR_OFFSET = 1911;
 function parseDate(value: string, lunar: boolean) {
-  const match = /^(?:(\d{4})[-/])?(\d{1,2})[-/](\d{1,2})$/.exec(value.trim());
+  // （2026-12-11 使用者決定：農曆可填民國年，儲存仍用四位數年份，月日仍是農曆。）
+  const roc = lunar ? /^民國\s*(\d{1,4})\s*年?\s*[-/]\s*(\d{1,2})\s*[-/]\s*(\d{1,2})$/.exec(value.trim().normalize('NFKC')) : null;
+  const match = roc ?? /^(?:(\d{4})[-/])?(\d{1,2})[-/](\d{1,2})$/.exec(value.trim());
   if (!match) return null;
-  const year = match[1] ? Number(match[1]) : null;
+  if (roc && Number(roc[1]) === 0) return null;
+  const year = match[1] ? Number(match[1]) + (roc ? ROC_YEAR_OFFSET : 0) : null;
   const month = Number(match[2]), day = Number(match[3]);
-  if (year !== null && year < 1000 || month < 1 || month > 12 || day < 1) return null;
+  if (year !== null && (year < 1000 || year > 9999) || month < 1 || month > 12 || day < 1) return null;
   if (lunar ? day > 30 : day > new Date(Date.UTC(year ?? 2000, month, 0)).getUTCDate()) return null;
   return { year, month, day };
+}
+
+export function formatLunarAnniversary(value: string) {
+  const date = parseDate(value, true);
+  if (!date?.year || date.year <= ROC_YEAR_OFFSET) return value;
+  return `民國${date.year - ROC_YEAR_OFFSET}/${pad(date.month)}/${pad(date.day)}`;
 }
 
 export function personAnniversaryValues(settings: PersonAnniversarySettings): RowValues {
@@ -50,8 +60,9 @@ export function personAnniversaryValues(settings: PersonAnniversarySettings): Ro
   };
   for (const [field, label] of PERSON_ANNIVERSARY_FIELDS) {
     if (!settings.dates[field].trim()) { values[field] = null; continue; }
-    const date = parseDate(settings.dates[field], field.startsWith('lunar'));
-    if (!date) throw new Error(`${label}請填有效的月/日，或西元年/月/日`);
+    const lunar = field.startsWith('lunar');
+    const date = parseDate(settings.dates[field], lunar);
+    if (!date) throw new Error(`${label}請填有效的月/日，或西元年/月/日${lunar ? '、民國年/月/日（例如 民國80/12/29）' : ''}`);
     values[field] = `${date.year ? `${date.year}/` : ''}${pad(date.month)}/${pad(date.day)}`;
   }
   return values;
