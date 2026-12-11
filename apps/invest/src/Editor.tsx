@@ -2,10 +2,11 @@ import { useId, useState } from 'react';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import {
   blankInvestEvent, canGenerateCash, dividendEligibility, dividendEstimate, impliedInvestPrice, INVEST_KINDS, investCategory,
-  fmtMoney, investIsDividend, investIsPurchase, investIsSale, investPurchaseAmounts, investmentMemo, txnCurrency, type InvestEvent, type InvestKind,
+  fmtMoney, investDate, investIsDividend, investIsPurchase, investIsSale, investPolicyCashEstimate, investPurchaseAmounts,
+  investUnitAmount, investmentMemo, txnCurrency, type InvestEvent, type InvestKind,
   type InvestSnapshot, type MoneySnapshot,
 } from '@life/db';
-import { ExchangeRateLookup } from './ExchangeRateLookup';
+import { ExchangeRateLookup, useSwitchReferenceRate } from './ExchangeRateLookup';
 import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
 import { format, formatInvestmentAmount } from './display';
 
@@ -13,6 +14,8 @@ const unitLabel = (label: string, currency: string) => currency ? `${label}（${
 const decimalText = (text: string) => text === '' ? null : /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) ? Number(text) : Number.NaN;
 type DividendField = 'eligible' | 'perUnit';
 type DividendInput = { text: string; checked: boolean; invalid?: boolean };
+type EstimateField = 'quantity' | 'price' | 'originalAmount' | 'secondQuantity' | 'secondPrice' | 'secondAmount' | 'cashAmount' | 'fx';
+const switchRateDate = (event: InvestEvent) => event.secondDate || investDate(event);
 
 function dividendDifference(entered: number | null, expected: number | null) {
   if (entered == null || expected == null) return null;
@@ -40,14 +43,14 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
   onRemove: (e: InvestEvent) => void; onUnlink: (e: InvestEvent) => void; onCancel: () => void;
 }) {
   const [draft, setDraft] = useState(initial);
-  const [originalText, setOriginalText] = useState<string | null>(null);
-  const [cashText, setCashText] = useState<string | null>(null);
+  const [estimateText, setEstimateText] = useState<Partial<Record<EstimateField, string>>>({});
   const [dividendInputs, setDividendInputs] = useState<Partial<Record<DividendField, DividendInput>>>({});
   const dividendFieldId = useId();
   const [showQuickAsset, setShowQuickAsset] = useState(false);
   const [symbol, setSymbol] = useState('');
   const [pickedCashCurrency, setPickedCashCurrency] = useState(!!initial.id || !!initial.cashAccount);
   const a = snap.assets.find((asset) => asset.id === draft.asset);
+  const targetCurrency = snap.assets.find((asset) => asset.id === draft.secondAsset)?.currency ?? '';
   const typePending = a?.kind === 'pending';
   const patch = (value: Partial<InvestEvent>) => setDraft((previous) => {
     const next = { ...previous, ...value };
@@ -55,11 +58,17 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
     const priorCurrency = snap.assets.find((item) => item.id === previous.asset)?.currency;
     const changedPricing = next.asset !== previous.asset && priorCurrency !== asset?.currency;
     const changedCashCurrency = next.cashCurrency !== previous.cashCurrency;
-    if (changedPricing || (next.cashDate !== previous.cashDate && next.fxSource === 'reference')) {
+    const switchChangedCurrency = next.secondAsset !== previous.secondAsset &&
+      snap.assets.find((item) => item.id === next.secondAsset)?.currency !== snap.assets.find((item) => item.id === previous.secondAsset)?.currency;
+    const resetFx = next.kind === 'switch'
+      ? switchChangedCurrency || (switchRateDate(next) !== switchRateDate(previous) && next.fxSource === 'reference')
+      : changedPricing || (next.cashDate !== previous.cashDate && next.fxSource === 'reference');
+    if (resetFx) {
       next.fx = null;
       next.fxSource = '';
       next.fxDate = '';
     }
+    if (asset?.kind === 'policy' && changedCashCurrency) next.cashAmount = null;
     if (next.kind !== 'buy' || (asset?.kind !== 'stock' && asset?.kind !== 'fund')) return next;
     if (changedCashCurrency) next.cashAmount = null;
     if (next.feeCurrency && next.feeCurrency !== asset.currency && next.feeCurrency !== next.cashCurrency) next.feeCurrency = '';
@@ -76,8 +85,7 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
     return next;
   });
   const changeKind = (kind: InvestKind) => {
-    setOriginalText(null);
-    setCashText(null);
+    setEstimateText({});
     setDividendInputs({});
     setDraft((e) => ({
       ...blankInvestEvent(kind, kind === 'dividend' ? '' : e.tradeDate || e.cashDate), id: e.id,
@@ -104,12 +112,15 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
   const gen = canGenerateCash(draft) && draft.moneyMode !== 'linked';
   const stockBuy = draft.kind === 'buy' && a?.kind === 'stock';
   const fundBuy = draft.kind === 'buy' && a?.kind === 'fund';
+  const policyTrade = a?.kind === 'policy' && !isDividend && !isSwitch;
+  const policyCash = policyTrade && (investIsPurchase(draft) || investIsSale(draft));
   const pricingCurrency = a?.currency ?? '';
   const amounts = a && (stockBuy || fundBuy) ? investPurchaseAmounts(draft, a) : null;
   const stockEstimate = amounts?.stockAmount ?? null;
-  const cashEstimate = amounts?.suggestedCash ?? null;
-  const hasStockOverride = stockEstimate != null && draft.originalAmount != null && Number.isFinite(draft.originalAmount) && stockEstimate !== draft.originalAmount;
-  const hasCashOverride = cashEstimate != null && draft.cashAmount != null && Number.isFinite(draft.cashAmount) && cashEstimate !== draft.cashAmount;
+  const originalEstimate = isSwitch || policyTrade ? investUnitAmount(draft.quantity, draft.price) : stockEstimate;
+  const incomingEstimate = isSwitch ? investUnitAmount(draft.secondQuantity, draft.secondPrice) : null;
+  const { quote: switchQuote, message: switchRateMessage } = useSwitchReferenceRate(isSwitch ? targetCurrency : '', switchRateDate(draft));
+  const cashEstimate = policyCash ? investPolicyCashEstimate(draft, a) : amounts?.suggestedCash ?? null;
   const feeCurrency = draft.feeCurrency || pricingCurrency;
   const entryCurrencies = [...COMMON_CURRENCIES, ...(money?.accounts.map((account) => account.currency) ?? []), pricingCurrency, draft.cashCurrency];
   const eligible = isDividend ? dividendEligibility(draft, snap.assets, snap.events) : null;
@@ -125,6 +136,37 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
   const showCashFields = showCash && fromMoney && !initial.id && !linking;
   const historic = draft.moneyMode === 'linked';
   const linkedTxn = money?.txns.find((txn) => txn.id === draft.moneyId);
+  const quantityLabel = draft.kind === 'stockDividend' ? '實際配發股數' : isSwitch ? '換出單位數'
+    : typePending ? '股數／單位數' : a?.kind === 'stock' ? '股數' : '單位數';
+  const priceLabel = unitLabel(a?.kind === 'stock' ? '每股成交價' : isSwitch ? '換出淨值'
+    : fundBuy ? '基金提供的淨值（選填）' : typePending ? '成交價／淨值' : '成交淨值', pricingCurrency);
+  const cashLabel = unitLabel(isCashDividend || investIsSale(draft) ? '實收金額' : '實際扣款金額', draft.cashCurrency);
+
+  function clearEstimateText(field: EstimateField) {
+    setEstimateText((previous) => ({ ...previous, [field]: undefined }));
+  }
+
+  function estimateInput(field: EstimateField, label: string, estimate: number | null = null, currency = '',
+    hint = '依單位數與淨值試算為') {
+    const entered = draft[field];
+    const differs = estimate != null && entered != null && Number.isFinite(entered) && entered !== estimate;
+    const update = (value: number | null) => patch(field === 'fx'
+      ? { fx: value, fxSource: '', fxDate: '' } : { [field]: value });
+    return <div>
+      <label className="field">{label}
+        <input inputMode="decimal" value={estimateText[field] ?? entered ?? estimate ?? ''}
+          onBlur={() => { if (estimateText[field] === '') clearEstimateText(field); }} onChange={(e) => {
+            const value = e.currentTarget.value;
+            setEstimateText((previous) => ({ ...previous, [field]: value }));
+            update(decimalText(value));
+          }} />
+        {differs && <small className="field-help">{hint} {formatInvestmentAmount(estimate, currency)}。</small>}
+      </label>
+      {differs && !(field === 'cashAmount' && stockBuy) && <button className="link small" type="button" onClick={() => { clearEstimateText(field); update(null); }}>
+        {field === 'fx' ? '使用參考匯率' : '使用試算金額'}
+      </button>}
+    </div>;
+  }
 
   // （2026-12-11 使用者決定：保留正在輸入的小數文字，離開欄位或儲存時才檢核。）
   function checkDividendInput(field: DividendField) {
@@ -176,6 +218,13 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
       }
       return onSave({ ...draft, eligible: enteredEligible, perUnit }, showCash);
     }
+    if (isSwitch || policyTrade) {
+      return onSave({ ...draft, originalAmount: draft.originalAmount ?? originalEstimate,
+        secondAmount: draft.secondAmount ?? incomingEstimate, cashAmount: draft.cashAmount ?? cashEstimate,
+        ...(isSwitch && draft.fx == null && switchQuote && { fx: switchQuote.rate,
+          fxSource: targetCurrency === 'TWD' ? '' : 'reference', fxDate: targetCurrency === 'TWD' ? '' : switchQuote.date }),
+      }, showCash);
+    }
     if (!stockBuy) return onSave(draft, showCash);
     // 舊紀錄原本空白的金額，只有在交易條件有調整時才補上，避免改備註時動到已連動的扣款。
     const tradeChanged = !initial.id || draft.asset !== initial.asset || draft.quantity !== initial.quantity || draft.price !== initial.price || draft.originalAmount !== initial.originalAmount;
@@ -196,7 +245,7 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
       <div><label className="field">投資標的<select required value={draft.asset} onChange={(e) => {
         const asset = snap.assets.find((x) => x.id === e.currentTarget.value);
         const nextCash = draft.cashAccount || pickedCashCurrency ? draft.cashCurrency : asset?.currency || 'TWD';
-        if (nextCash !== draft.cashCurrency) setCashText(null);
+        if (nextCash !== draft.cashCurrency) clearEstimateText('cashAmount');
         patch({ asset: asset?.id ?? '', category: '',
           cashCurrency: nextCash });
       }}><option value="">選擇標的</option>{snap.assets.map((asset) => <option key={asset.id} value={asset.id}>
@@ -218,12 +267,11 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
       {(gen || historic || isCashDividend) && <CurrencySelect label="實收／扣款幣別" value={draft.cashCurrency}
         currencies={entryCurrencies} disabled={!!draft.cashAccount} onChange={(currency) => {
           setPickedCashCurrency(true);
-          setCashText(null);
+        clearEstimateText('cashAmount');
           patch({ cashCurrency: currency });
         }} />}
-      {!isCashDividend && num('quantity', draft.kind === 'stockDividend' ? '實際配發股數' : isSwitch ? '換出單位數' : typePending ? '股數／單位數' : a?.kind === 'stock' ? '股數' : '單位數')}
-      {!isDividend && num('price', unitLabel(a?.kind === 'stock' ? '每股成交價' : isSwitch ? '換出淨值'
-        : fundBuy ? '基金提供的淨值（選填）' : typePending ? '成交價／淨值' : '成交淨值', pricingCurrency))}
+      {!isCashDividend && (isSwitch || policyTrade ? estimateInput('quantity', quantityLabel) : num('quantity', quantityLabel))}
+      {!isDividend && (isSwitch || policyTrade ? estimateInput('price', priceLabel) : num('price', priceLabel))}
       {isDividend && <>
         <div className="field">
           <label htmlFor={`${dividendFieldId}-eligible`}>通知單上的符合資格股數／單位
@@ -243,35 +291,19 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
           {dividendInputError('perUnit')}
         </div>
       </>}
-      {stockBuy ? <div>
-        <label className="field">{unitLabel('原幣成交金額', pricingCurrency)}
-          <input inputMode="decimal" value={originalText ?? draft.originalAmount ?? stockEstimate ?? ''}
-            onBlur={() => { if (originalText === '') setOriginalText(null); }} onChange={(e) => {
-              const text = e.currentTarget.value;
-              setOriginalText(text);
-              patch({ originalAmount: decimalText(text) });
-            }} />
-          {hasStockOverride && <small className="field-help">與填寫金額不同，依股數與成交價試算為 {formatInvestmentAmount(stockEstimate, pricingCurrency)}。</small>}
-        </label>
-        {hasStockOverride && <button className="link small" type="button" onClick={() => { setOriginalText(null); patch({ originalAmount: null }); }}>使用試算金額</button>}
-      </div> : draft.kind !== 'stockDividend' && !fundBuy &&
-        num('originalAmount', isCashDividend ? '原幣股利毛額' : isSwitch ? '原幣換出金額' : '原幣成交金額')}
+      {stockBuy || policyTrade || isSwitch
+        ? estimateInput('originalAmount', unitLabel(isSwitch ? '原幣換出金額' : '原幣成交金額', pricingCurrency), originalEstimate,
+          pricingCurrency, stockBuy ? '與填寫金額不同，依股數與成交價試算為' : undefined)
+        : draft.kind !== 'stockDividend' && !fundBuy && num('originalAmount', isCashDividend ? '原幣股利毛額' : '原幣成交金額')}
       {!isSwitch && (!fundBuy || !!initial.fee) && draft.kind !== 'stockDividend' &&
         num('fee', isCashDividend ? '匯費（選填）' : unitLabel('手續費（選填）', stockBuy ? feeCurrency : ''))}
       {stockBuy && pricingCurrency && <CurrencySelect label="手續費幣別" value={feeCurrency}
         currencies={[pricingCurrency, draft.cashCurrency]} onChange={(currency) => patch({ feeCurrency: currency })} />}
       {(!isSwitch && (isCashDividend || investIsSale(draft))) && num('tax', isCashDividend ? '補扣繳稅額' : '交易稅')}
       {isCashDividend && num('healthFee', '二代健保補充保費')}
-      {!isSwitch && (gen || historic) && (stockBuy ? <label className="field">{unitLabel('實際扣款金額', draft.cashCurrency)}
-        <input inputMode="decimal" value={cashText ?? draft.cashAmount ?? cashEstimate ?? ''}
-          onBlur={() => { if (cashText === '') setCashText(null); }} onChange={(e) => {
-            const text = e.currentTarget.value;
-            setCashText(text);
-            patch({ cashAmount: decimalText(text) });
-          }} />
-        {hasCashOverride && <small className="field-help">依成交金額與費用試算為 {formatInvestmentAmount(cashEstimate, draft.cashCurrency)}。</small>}
-      </label> : num('cashAmount', unitLabel(isCashDividend || investIsSale(draft) ? '實收金額' : '實際扣款金額', draft.cashCurrency)))}
-      {isSwitch && num('fx', '換入幣別對台幣匯率（選填）')}
+      {!isSwitch && (gen || historic) && (stockBuy || policyCash
+        ? estimateInput('cashAmount', cashLabel, cashEstimate, draft.cashCurrency, '依成交金額與費用試算為')
+        : num('cashAmount', cashLabel))}
       {!isSwitch && draft.kind !== 'stockDividend' && <div>
         <label className="field">交易匯率（每單位原幣值多少台幣）
           <input type="number" step="any" min="0" readOnly={pricingCurrency === 'TWD'}
@@ -285,11 +317,22 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
             onApply={(quote) => patch({ fx: quote.rate, fxSource: 'reference', fxDate: quote.date })} />}
       </div>}
       {isSwitch && <>
-        <label className="field">換入基金<select value={draft.secondAsset} onChange={(e) => patch({ secondAsset: e.currentTarget.value })}>
+        <label className="field">換入基金<select value={draft.secondAsset} onChange={(e) => {
+          const secondAsset = e.currentTarget.value;
+          if ((snap.assets.find((item) => item.id === secondAsset)?.currency ?? '') !== targetCurrency) clearEstimateText('fx');
+          patch({ secondAsset });
+        }}>
           <option value="">選擇換入基金</option>{snap.assets.filter((x) => (x.kind === 'fund' || x.kind === 'policy') && x.id !== draft.asset)
             .map((x) => <option key={x.id} value={x.id}>{x.symbol} {x.name}</option>)}</select></label>
-        {date('secondDate', '換入日')}{num('secondQuantity', '換入單位數')}{num('secondPrice', '換入淨值')}
-        {num('secondAmount', '原幣換入金額')}{num('fee', '從換購金額內扣的費用')}{num('externalFee', '銀行另外扣款的換購手續費')}
+        {date('secondDate', '換入日')}{estimateInput('secondQuantity', '換入單位數')}
+        {estimateInput('secondPrice', unitLabel('換入淨值', targetCurrency))}
+        {estimateInput('secondAmount', unitLabel('原幣換入金額', targetCurrency), incomingEstimate, targetCurrency)}
+        <div>
+          {estimateInput('fx', '換入幣別對台幣匯率（選填）', switchQuote?.rate ?? null, '', '交易日的參考匯率為')}
+          <p className="field-help" role="status">{switchQuote && targetCurrency !== 'TWD'
+            ? `參考匯率報價日 ${switchQuote.date}` : switchRateMessage}</p>
+        </div>
+        {num('fee', '從換購金額內扣的費用')}{num('externalFee', '銀行另外扣款的換購手續費')}
       </>}
     </div>
     {a && <p className="hint">計價幣別 {a.currency || '待補'}{implied != null &&
@@ -305,7 +348,7 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
     {showCashFields && <div className="invest-grid">
       <label className="field">記帳帳戶<select required={showCash} value={draft.cashAccount} onChange={(e) => {
         const account = money?.accounts.find((x) => x.name === e.currentTarget.value);
-        if (account && account.currency !== draft.cashCurrency) setCashText(null);
+        if (account && account.currency !== draft.cashCurrency) clearEstimateText('cashAmount');
         patch({ cashAccount: account?.name ?? '', cashCurrency: account?.currency ?? draft.cashCurrency });
       }}><option value="">選擇實際收付款帳戶</option>{money?.accounts.filter((x) => !x.archived || x.name === draft.cashAccount)
         .map((x) => <option key={x.id} value={x.name}>{x.name}（{x.currency}）</option>)}</select></label>

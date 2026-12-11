@@ -93,8 +93,12 @@ export const investDate = (e: InvestEvent) => e.tradeDate || e.cashDate;
 export const investIsPurchase = (e: InvestEvent) => e.kind === 'buy' || e.kind === 'premium';
 export const investIsSale = (e: InvestEvent) => e.kind === 'sell' || e.kind === 'redeem';
 export const investIsDividend = (e: InvestEvent) => e.kind === 'dividend' || e.kind === 'stockDividend';
-export const investOriginal = (e: InvestEvent) =>
-  e.originalAmount ?? (e.quantity != null && e.price != null ? round(e.quantity * e.price) : null);
+export function investUnitAmount(quantity: number | null, price: number | null) {
+  if (quantity == null || price == null) return null;
+  const amount = quantity * price;
+  return Number.isFinite(amount) ? round(amount) : null;
+}
+export const investOriginal = (e: InvestEvent) => e.originalAmount ?? investUnitAmount(e.quantity, e.price);
 const deductions = (e: InvestEvent) => (e.fee ?? 0) + (e.tax ?? 0) + (e.healthFee ?? 0);
 
 export function investFeeInCurrency(e: InvestEvent, a: InvestAsset, currency: string, fx = e.fx) {
@@ -104,6 +108,18 @@ export function investFeeInCurrency(e: InvestEvent, a: InvestAsset, currency: st
   if (fx && source === a.currency && currency === 'TWD') return e.fee * fx;
   if (fx && source === 'TWD' && currency === a.currency) return e.fee / fx;
   return null;
+}
+
+// （2026-12-11 使用者決定：保單扣款或實收可試算，手填的金額優先。）
+export function investPolicyCashEstimate(e: InvestEvent, a: InvestAsset) {
+  if (a.kind !== 'policy' || (!investIsPurchase(e) && !investIsSale(e))) return null;
+  const gross = investOriginal(e);
+  if (gross == null || !Number.isFinite(gross) || !a.currency || !e.cashCurrency) return null;
+  const rate = a.currency === e.cashCurrency ? 1 : e.cashCurrency === 'TWD' ? e.fx : null;
+  const fee = investFeeInCurrency(e, a, e.cashCurrency);
+  if (rate == null || !Number.isFinite(rate) || rate <= 0 || fee == null) return null;
+  const amount = investIsSale(e) ? gross * rate - fee - ((e.tax ?? 0) + (e.healthFee ?? 0)) * rate : gross * rate + fee;
+  return Number.isFinite(amount) && amount >= 0 ? roundMoney(amount, e.cashCurrency) : null;
 }
 
 // （2026-12-04 使用者決定：股票買進金額可覆寫試算值，後續換算採用已填金額。）
@@ -220,9 +236,12 @@ export function investPortfolio(assets: InvestAsset[], events: InvestEvent[], th
     if (incoming) {
       const prior = switched.get(e.id);
       const externalFee = e.externalFee ?? 0;
-      const twdFee = e.cashCurrency === 'TWD' ? externalFee : e.fx ? externalFee * e.fx : externalFee ? null : 0;
+      // 換入匯率只對換入幣別有效，不能拿來換算第三種幣別的費用。
+      const sameFeeCurrency = p.asset.currency === e.cashCurrency;
+      const twdFee = e.cashCurrency === 'TWD' ? externalFee
+        : sameFeeCurrency && e.fx ? externalFee * e.fx : externalFee ? null : 0;
       const twdCost = add(prior?.basis.twdCost ?? null, twdFee);
-      const nativeFee = p.asset.currency === e.cashCurrency ? externalFee : e.fx && twdFee != null ? twdFee / e.fx : externalFee ? null : 0;
+      const nativeFee = sameFeeCurrency ? externalFee : e.fx && twdFee != null ? twdFee / e.fx : externalFee ? null : 0;
       const cost = p.asset.currency === 'TWD' ? twdCost
         : prior?.currency === p.asset.currency ? add(prior.basis.cost, nativeFee)
         : twdCost != null && e.fx && p.asset.currency ? round(twdCost / e.fx) : null;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   accountBalance, blankAsset, blankInvestEvent, dividendEligibility, dividendEstimate, impliedInvestPrice,
   importInvestRows, InvestMoney, investmentCashInput, investPortfolio, investPurchaseAmounts, LocalBackend, memoryStorage, monthStats, previewInvestImport,
-  startOfDay, type InvestAsset, type InvestEvent,
+  investPolicyCashEstimate, investUnitAmount, startOfDay, type InvestAsset, type InvestEvent,
 } from '../src';
 
 const date = '2020-07-01';
@@ -51,6 +51,34 @@ describe('投資 APP', () => {
     const buy = event({ asset: fund.id, quantity: 12, cashAmount: 4000, fx: 32, tradeDate: '', cashDate: date });
     expect(impliedInvestPrice(buy, usdFund)).toBeCloseTo(10.4167, 4);
     expect(investPortfolio([usdFund], [buy], end).positions.get(fund.id)).toMatchObject({ quantity: 12, cost: 125, twdCost: 4000 });
+  });
+
+  it('分開試算換出及換入金額，保留原幣精度和未確認的一側', () => {
+    expect(investUnitAmount(0.025, 12.5)).toBe(0.3125);
+    expect(investUnitAmount(0.2, 0.1)).toBe(0.02);
+    expect(investUnitAmount(null, 0.1)).toBeNull();
+  });
+
+  it('保單試算採用手填原幣金額及已知費用，且不蓋掉手填實扣', () => {
+    const policy: InvestAsset = { ...fund, kind: 'policy', currency: 'USD' };
+    const premium = event({ asset: policy.id, kind: 'premium', quantity: 2, price: 50, originalAmount: 99,
+      fee: 1, fx: 32, cashDate: date, cashAccount: '測試銀行', cashAmount: 3201 });
+    expect(investPolicyCashEstimate(premium, policy)).toBe(3200);
+    expect(investmentCashInput(premium, policy).amount).toBe(3201);
+    expect(investPolicyCashEstimate({ ...premium, kind: 'redeem', tax: 2 }, policy)).toBe(3072);
+    expect(investPolicyCashEstimate({ ...premium, fx: null }, policy)).toBeNull();
+    expect(investPolicyCashEstimate({ ...premium, kind: 'insuranceCost' }, policy)).toBeNull();
+  });
+
+  it('換入匯率不能把其他外幣的外扣費用換算成台幣', () => {
+    const usdTarget = { ...target, currency: 'USD' };
+    const buy = event({ id: 'buy', asset: fund.id, quantity: 10, price: 100 });
+    const sw = event({ kind: 'switch', asset: fund.id, tradeDate: '2020-07-09', quantity: 5,
+      secondAsset: usdTarget.id, secondDate: '2020-07-11', secondQuantity: 3, fx: 32, fxSource: 'reference', externalFee: 2 });
+    const position = (cashCurrency: string) => investPortfolio([fund, usdTarget], [buy, { ...sw, cashCurrency }], end).positions.get(target.id);
+    expect(position('EUR')?.twdCost).toBeNull();
+    expect(position('USD')?.twdCost).toBe(564);
+    expect(position('TWD')?.twdCost).toBe(502);
   });
 
   it('股票未填原幣金額時用股數與成交價試算，同幣別扣款含手續費', () => {

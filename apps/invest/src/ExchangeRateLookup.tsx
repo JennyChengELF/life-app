@@ -1,6 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchReferenceRate, type ReferenceRate } from '@life/db';
 
+export function useSwitchReferenceRate(currency: string, date: string) {
+  const key = currency && date ? `${currency}:${date}` : '';
+  const [result, setResult] = useState<{ key: string; quote: ReferenceRate | null; message: string }>();
+
+  useEffect(() => {
+    if (!key || currency === 'TWD') return;
+    const request = new AbortController();
+    void fetchReferenceRate(currency, date, request.signal).then((quote) => {
+      if (!request.signal.aborted) setResult({ key, quote, message: quote ? '' : '交易日及之前查不到參考匯率，可手動填寫。' });
+    }).catch(() => {
+      if (!request.signal.aborted) setResult({ key, quote: null, message: '查詢交易日匯率失敗，可手動填寫。' });
+    });
+    return () => request.abort();
+  }, [key, currency, date]);
+
+  if (!key) return { quote: null, message: '' };
+  if (currency === 'TWD') return { quote: { rate: 1, date }, message: '' };
+  if (result?.key === key) return result;
+  return { quote: null, message: '查詢交易日匯率中…' };
+}
+
 export function ExchangeRateLookup({ currency, date, onApply }: {
   currency: string; date: string; onApply: (quote: ReferenceRate) => void;
 }) {
