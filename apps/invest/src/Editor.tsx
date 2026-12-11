@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import {
   blankInvestEvent, canGenerateCash, dividendEligibility, dividendEstimate, impliedInvestPrice, INVEST_KINDS, investCategory,
@@ -11,14 +11,24 @@ import { format, formatInvestmentAmount } from './display';
 
 const unitLabel = (label: string, currency: string) => currency ? `${label}（${currency}）` : label;
 const decimalText = (text: string) => text === '' ? null : /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) ? Number(text) : Number.NaN;
+type DividendField = 'eligible' | 'perUnit';
+type DividendInput = { text: string; checked: boolean; invalid?: boolean };
+
+function dividendDifference(entered: number | null, expected: number | null) {
+  if (entered == null || expected == null) return null;
+  const diff = entered - expected;
+  return Math.abs(diff) < 1e-8 ? 0 : diff;
+}
+
+function dividendCheckText(diff: number | null) {
+  if (diff == null) return '股數待核對';
+  return diff === 0 ? '與應分配股數相符'
+    : `股數待核對：通知單比 APP ${diff > 0 ? '多' : '少'} ${format(Math.abs(diff))}，請檢查漏記交易或日期。`;
+}
 
 export function dividendHint(e: InvestEvent, snap: InvestSnapshot) {
   if (!investIsDividend(e) || e.eligible == null) return '';
-  const expected = dividendEligibility(e, snap.assets, snap.events);
-  if (expected == null) return '股數待核對';
-  const diff = e.eligible - expected;
-  return Math.abs(diff) < 1e-8 ? '與應分配股數相符'
-    : `股數待核對：通知單比 APP ${diff > 0 ? '多' : '少'} ${format(Math.abs(diff))}，請檢查漏記交易或日期。`;
+  return dividendCheckText(dividendDifference(e.eligible, dividendEligibility(e, snap.assets, snap.events)));
 }
 
 export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, linking, onQuickAsset, onSave, onRemove, onUnlink, onCancel }: {
@@ -32,6 +42,8 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
   const [draft, setDraft] = useState(initial);
   const [originalText, setOriginalText] = useState<string | null>(null);
   const [cashText, setCashText] = useState<string | null>(null);
+  const [dividendInputs, setDividendInputs] = useState<Partial<Record<DividendField, DividendInput>>>({});
+  const dividendFieldId = useId();
   const [showQuickAsset, setShowQuickAsset] = useState(false);
   const [symbol, setSymbol] = useState('');
   const [pickedCashCurrency, setPickedCashCurrency] = useState(!!initial.id || !!initial.cashAccount);
@@ -66,6 +78,7 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
   const changeKind = (kind: InvestKind) => {
     setOriginalText(null);
     setCashText(null);
+    setDividendInputs({});
     setDraft((e) => ({
       ...blankInvestEvent(kind, kind === 'dividend' ? '' : e.tradeDate || e.cashDate), id: e.id,
       asset: e.asset, cashDate: e.cashDate || (kind === 'dividend' ? e.tradeDate : ''), cashCurrency: e.cashCurrency,
@@ -99,10 +112,11 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
   const hasCashOverride = cashEstimate != null && draft.cashAmount != null && Number.isFinite(draft.cashAmount) && cashEstimate !== draft.cashAmount;
   const feeCurrency = draft.feeCurrency || pricingCurrency;
   const entryCurrencies = [...COMMON_CURRENCIES, ...(money?.accounts.map((account) => account.currency) ?? []), pricingCurrency, draft.cashCurrency];
-  const forecast = a && isCashDividend ? dividendEstimate(draft, dividendEligibility(draft, snap.assets, snap.events), a) : null;
-  const implied = a && (investIsPurchase(draft) || investIsSale(draft)) ? impliedInvestPrice(draft, a) : null;
   const eligible = isDividend ? dividendEligibility(draft, snap.assets, snap.events) : null;
-  const eligibleHint = dividendHint(draft, snap);
+  const forecast = a && isCashDividend ? dividendEstimate(draft, eligible, a) : null;
+  const implied = a && (investIsPurchase(draft) || investIsSale(draft)) ? impliedInvestPrice(draft, a) : null;
+  const checkedEligible = dividendInputs.eligible?.checked === false ? null : draft.eligible;
+  const eligibleDiff = dividendDifference(checkedEligible, eligible);
   const root = a ? investCategory(draft, a) : '';
   const candidates = money?.categories.filter((cat) => !cat.archived && cat.path.startsWith(`${root} / `) &&
     cat.kind === (investIsSale(draft) || isCashDividend ? '收入' : '支出')) ?? [];
@@ -111,6 +125,38 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
   const showCashFields = showCash && fromMoney && !initial.id && !linking;
   const historic = draft.moneyMode === 'linked';
   const linkedTxn = money?.txns.find((txn) => txn.id === draft.moneyId);
+
+  // （2026-12-11 使用者決定：保留正在輸入的小數文字，離開欄位或儲存時才檢核。）
+  function checkDividendInput(field: DividendField) {
+    const input = dividendInputs[field];
+    if (!input) return draft[field];
+    const text = input.text.trim();
+    const value = /^(?:\d+(?:\.\d*)?|\.\d+)e[+-]?\d+$/i.test(text) ? Number(text) : decimalText(text);
+    const invalid = value != null && !Number.isFinite(value);
+    setDividendInputs((previous) => ({ ...previous, [field]: { ...input, checked: true, invalid } }));
+    return invalid ? Number.NaN : value;
+  }
+
+  function dividendNumberInput(field: DividendField) {
+    const input = dividendInputs[field];
+    const id = `${dividendFieldId}-${field}`;
+    return <input id={id} type="text" inputMode="decimal" value={input?.text ?? draft[field] ?? ''}
+      aria-invalid={input?.invalid || undefined}
+      aria-describedby={input?.invalid ? `${id}-error` : field === 'eligible' ? `${id}-check` : undefined}
+      onChange={(e) => {
+        const text = e.currentTarget.value;
+        setDividendInputs((previous) => ({ ...previous, [field]: { text, checked: false } }));
+      }}
+      onBlur={() => {
+        const value = checkDividendInput(field);
+        patch({ [field]: Number.isNaN(value) ? null : value });
+      }} />;
+  }
+
+  function dividendInputError(field: DividendField) {
+    return dividendInputs[field]?.invalid && <small id={`${dividendFieldId}-${field}-error`} className="field-help warn" role="alert">請輸入有效的非負數字。</small>;
+  }
+
   async function addQuickAsset() {
     if (busy || !symbol.trim()) return;
     const id = await onQuickAsset(symbol);
@@ -121,6 +167,15 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
   }
   return <form className="card" onSubmit={(ev) => {
     ev.preventDefault();
+    if (isDividend) {
+      const enteredEligible = checkDividendInput('eligible');
+      const perUnit = checkDividendInput('perUnit');
+      if (Number.isNaN(enteredEligible) || Number.isNaN(perUnit)) {
+        patch({ eligible: Number.isNaN(enteredEligible) ? null : enteredEligible, perUnit: Number.isNaN(perUnit) ? null : perUnit });
+        return;
+      }
+      return onSave({ ...draft, eligible: enteredEligible, perUnit }, showCash);
+    }
     if (!stockBuy) return onSave(draft, showCash);
     // 舊紀錄原本空白的金額，只有在交易條件有調整時才補上，避免改備註時動到已連動的扣款。
     const tradeChanged = !initial.id || draft.asset !== initial.asset || draft.quantity !== initial.quantity || draft.price !== initial.price || draft.originalAmount !== initial.originalAmount;
@@ -169,8 +224,25 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
       {!isCashDividend && num('quantity', draft.kind === 'stockDividend' ? '實際配發股數' : isSwitch ? '換出單位數' : typePending ? '股數／單位數' : a?.kind === 'stock' ? '股數' : '單位數')}
       {!isDividend && num('price', unitLabel(a?.kind === 'stock' ? '每股成交價' : isSwitch ? '換出淨值'
         : fundBuy ? '基金提供的淨值（選填）' : typePending ? '成交價／淨值' : '成交淨值', pricingCurrency))}
-      {isDividend && num('eligible', '通知單上的符合資格股數／單位')}
-      {isDividend && num('perUnit', isCashDividend ? '每股／單位配息' : '每股配發股數（選填）')}
+      {isDividend && <>
+        <div className="field">
+          <label htmlFor={`${dividendFieldId}-eligible`}>通知單上的符合資格股數／單位
+            {eligibleDiff != null && <span className={`dividend-check ${eligibleDiff === 0 ? 'match' : 'mismatch'}`} aria-hidden="true">
+              {eligibleDiff === 0 ? '✓' : '✕'}
+            </span>}
+          </label>
+          {dividendNumberInput('eligible')}
+          {dividendInputError('eligible')}
+          <small id={`${dividendFieldId}-eligible-check`} className="field-help" role="status">
+            依紀錄算出的符合資格股數 {format(eligible)}{checkedEligible != null && ` · ${dividendCheckText(eligibleDiff)}`}
+          </small>
+        </div>
+        <div className="field">
+          <label htmlFor={`${dividendFieldId}-perUnit`}>{isCashDividend ? '每股／單位配息' : '每股配發股數（選填）'}</label>
+          {dividendNumberInput('perUnit')}
+          {dividendInputError('perUnit')}
+        </div>
+      </>}
       {stockBuy ? <div>
         <label className="field">{unitLabel('原幣成交金額', pricingCurrency)}
           <input inputMode="decimal" value={originalText ?? draft.originalAmount ?? stockEstimate ?? ''}
@@ -224,11 +296,8 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
       ` · ${investIsSale(draft) ? '推算每單位實收' : '推算淨值'} ${format(implied)} ${a.currency}`}</p>}
     {amounts?.estimatedTwd != null && <p className="hint">預估台幣金額 {fmtMoney(amounts.estimatedTwd)}</p>}
     {typePending && <p className="hint">類型待補。要產生記帳時，請先到「更多 → 標的與保單」補上類型。</p>}
-    {isDividend && <p className={eligibleHint.startsWith('股數待核對') ? 'msg warn' : 'hint'}>
-      依紀錄算出的符合資格股數 {format(eligible)}{eligibleHint && ` · ${eligibleHint}`}
-      {draft.kind === 'stockDividend' && draft.perUnit != null && (draft.eligible ?? eligible) != null &&
-        ` · 應配約 ${format(draft.perUnit * (draft.eligible ?? eligible)!)} 股`}
-    </p>}
+    {draft.kind === 'stockDividend' && draft.perUnit != null && (draft.eligible ?? eligible) != null &&
+      <p className="hint">應配約 {format(draft.perUnit * (draft.eligible ?? eligible)!)} 股</p>}
     {isCashDividend && draft.cashAmount == null && forecast != null && <p className="hint">推算實收 {formatInvestmentAmount(forecast, draft.cashCurrency)}，可填通知單或銀行確認的實收金額。
       <button type="button" className="btn" onClick={() => patch({ cashAmount: forecast })}>使用推算金額</button>
     </p>}
