@@ -55,7 +55,7 @@ h1 { font-size: 1.2rem; margin: 0; }
 h2 { font-size: 1rem; margin: 0 0 0.75rem; }
 p { margin: 0.5rem 0; }
 
-/* （2026-11-28 使用者決定：綜合頁以外的 APP 外層統一為 1040px，右下角「＋」跟著內容邊緣。） */
+/* （2026-11-28 使用者決定：共用外層寬度為 1040px，右下角「＋」跟著內容邊緣。2026-12-11 綜合電腦版也沿用。） */
 .app {
   --app-max-width: 1040px;
   --app-gutter: 16px;

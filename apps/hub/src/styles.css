@@ -5,7 +5,10 @@
 .anniversary-contact input { width: auto; }
 @media (min-width: 560px) { .anniversary-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-.hub { max-width: 640px; }
+/* （2026-12-11 使用者決定：電腦版沿用共用寬度，手機版維持原本的寬度。） */
+@media (width < 760px) {
+  .hub { max-width: 640px; }
+}
 .hub-more-row { width: 100%; display: grid; grid-template-columns: 34px 1fr 24px; align-items: center; gap: 8px; text-align: left; background: var(--card); border-color: var(--line); padding: 13px 12px; margin-bottom: 8px; }
 .hub-more-row > .icon:first-child { color: var(--accent); }
 .hub-more-row > .icon:last-child { color: var(--muted); }
