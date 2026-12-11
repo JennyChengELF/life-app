@@ -28,8 +28,9 @@
  * 26：健康檢驗項目新增分類（2026-12-04）
  * 27：如廁無特殊觀察獨立保存，舊 symptoms 欄只供相容讀取（2026-12-05）
  * 28：綜合人物群組、自訂資訊及人物關係（2026-12-10）
+ * 29：投資合併記帳暫存待同步的時間、店家與明細預算（2026-12-11）
  */
-export const SCHEMA_VERSION = 28;
+export const SCHEMA_VERSION = 29;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -157,6 +158,7 @@ export const TABLES = {
       { name: 'feeCurrency', type: 'text', label: '另列手續費幣別（空白沿用標的計價幣別）' },
       { name: 'fxSource', type: 'text', label: '交易匯率來源（空白為手填）' },
       { name: 'fxDate', type: 'date', label: '參考匯率報價日期' },
+      { name: 'cashBatchDetails', type: 'text', label: '合併記帳待同步資料（APP 管理）' },
     ],
   },
   investPaste: {

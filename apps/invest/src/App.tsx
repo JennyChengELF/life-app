@@ -294,10 +294,11 @@ export function App() {
           <button type="button" className="link more-back" onClick={() => setAddMode(null)}><Icon name="left" size={18} /> 更換項目</button>}
         {addMode === 'cash' && <CashBatch key={batchVersion} snap={snap} money={money} busy={busy}
           onLoadMoney={() => void run(async () => { await loadMoney(); })}
+          onCancel={() => setAddMode(null)}
           onEdit={(id) => { const row = active.find((e) => e.id === id); if (row) open(row); }}
-          onConfirm={(ids, date, account, categories) => void run(async () => {
+          onConfirm={(ids, date, account, categories, details) => void run(async () => {
             try {
-              await bridge.generateCashBatch(ids, date, account, categories);
+              await bridge.generateCashBatch(ids, date, account, categories, details);
               setBatchVersion((version) => version + 1);
               setNotice(`已將 ${ids.length} 筆投資產生為一筆記帳。`);
             } finally { await load(); }

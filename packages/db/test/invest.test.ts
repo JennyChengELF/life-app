@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   accountBalance, blankAsset, blankInvestEvent, dividendEligibility, dividendEstimate, impliedInvestPrice,
   importInvestRows, InvestMoney, investmentCashInput, investPortfolio, investPurchaseAmounts, LocalBackend, memoryStorage, monthStats, previewInvestImport,
-  investPolicyCashEstimate, investUnitAmount, startOfDay, type InvestAsset, type InvestEvent,
+  investPolicyCashEstimate, investUnitAmount, prepareInvestmentCashBatch, startOfDay, toHHmm, type InvestAsset, type InvestEvent,
 } from '../src';
 
 const date = '2020-07-01';
@@ -160,7 +160,7 @@ describe('投資 APP', () => {
     const ledger = await bridge.money.load();
     expect(ledger.txns).toHaveLength(1);
     expect(ledger.txns[0]).toMatchObject({
-      id: moneyId, date, account: '測試銀行', amount: 173, note: '0050, 00878, 00713 扣款',
+      id: moneyId, date, dateOnly: true, store: null, account: '測試銀行', amount: 173, note: '0050, 00878, 00713 扣款',
     });
     expect(ledger.txns[0].lines.map(({ amount, note, category }) => [amount, note, category])).toEqual([
       [60, '0050：2 股 × 每股 30', '投資 / 股票'],
@@ -181,12 +181,19 @@ describe('投資 APP', () => {
     expect((await bridge.money.load()).txns).toHaveLength(1);
   });
 
-  it('合併記帳拒絕不同扣款日，跨試算表失敗時只重試原來勾選的投資', async () => {
+  it('合併記帳拒絕不同扣款日，跨試算表失敗時保留時間、店家和逐筆預算重試', async () => {
     const { backend, bridge, store } = await setup();
     await store.saveEvent(event({ id: 'a', cashDate: date, quantity: 2, price: 30, fee: 1 }));
     await store.saveEvent(event({ id: 'b', cashDate: date, quantity: 3, price: 10, fee: 1 }));
     await store.saveEvent(event({ id: 'c', cashDate: '2020-07-02', quantity: 1, price: 25 }));
     await expect(bridge.generateCashBatch(['a', 'c'], date, '測試銀行')).rejects.toThrow('扣款／入帳日不同');
+    await backend.append('moneyBudgets', [{ id: 'principal', name: '本金預算' }, { id: 'fee', name: '手續費預算' }]);
+    const { events, assets } = await store.load();
+    const rows = events.filter((row) => row.id !== 'c');
+    const { lineKeys } = prepareInvestmentCashBatch(rows, assets, date, '測試銀行', 'TWD');
+    expect(new Set(lineKeys).size).toBe(4);
+    await expect(bridge.generateCashBatch(['a', 'b'], date, '測試銀行', {}, { time: '24:00' })).rejects.toThrow('24 小時制');
+    const details = { time: '00:00', store: '測試新店家', budgetIds: { [lineKeys[0]]: 'principal', [lineKeys[3]]: 'fee' } };
     const write = backend.writeBatch.bind(backend);
     let fail = true;
     backend.writeBatch = async (writes) => {
@@ -196,20 +203,29 @@ describe('投資 APP', () => {
       }
       await write(writes);
     };
-    await expect(bridge.generateCashBatch(['a', 'b'], date, '測試銀行')).rejects.toThrow('網路暫時中斷');
+    await expect(bridge.generateCashBatch(['a', 'b'], date, '測試銀行', {}, details)).rejects.toThrow('網路暫時中斷');
     const before = (await store.load()).events;
     expect(before.map(({ pending }) => pending)).toEqual([true, true, false]);
-    await bridge.retryCashBatch(before[0].moneyId);
+    expect(JSON.parse(before[0].cashBatchDetails)).toEqual(details);
+    expect(before[1].cashBatchDetails).toBe('');
+    await backend.update('moneyBudgets', [{ rowNumber: 3, expectId: 'fee', values: { name: '新版手續費預算' } }]);
+    await new InvestMoney(backend).retryCashBatch(before[0].moneyId);
     await bridge.retryCashBatch(before[0].moneyId);
     const ledger = await bridge.money.load();
     expect(ledger.txns).toHaveLength(1);
     expect(ledger.txns[0].amount).toBe(92);
+    expect(ledger.txns[0]).toMatchObject({ date, dateOnly: false, store: '測試新店家' });
+    expect(toHHmm(ledger.txns[0].time)).toBe('00:00');
+    expect(ledger.txns[0].lines.map((line) => line.budget)).toEqual(['本金預算', null, null, '新版手續費預算']);
+    expect(ledger.orgs.filter((org) => org.name === '測試新店家')).toHaveLength(1);
     expect((await store.load()).events.map(({ pending }) => pending)).toEqual([false, false, false]);
+    expect((await store.load()).events.every((row) => row.cashBatchDetails === '')).toBe(true);
   });
 
   it('在預覽設定個別分類，並依日期把另一組投資連到既有記帳', async () => {
-    const { bridge, store } = await setup();
+    const { backend, bridge, store } = await setup();
     const custom = '投資 / 股票 / 定期定額';
+    await backend.append('moneyBudgets', [{ id: 'original-budget', name: '原預算' }]);
     await bridge.money.ensureInvestmentCategories([{ path: custom, kind: '支出', invested: true }]);
     for (const [id, price] of [['a', 40], ['b', 60], ['c', 70], ['d', 30], ['unused', 20]] as const) {
       await store.saveEvent(event({ id, cashDate: date, quantity: 1, price }));
@@ -220,17 +236,19 @@ describe('投資 APP', () => {
     expect((await store.load()).events.find((row) => row.id === 'a')?.category).toBe(custom);
 
     const existing = await bridge.money.saveTxn({
-      time: startOfDay(date), dateOnly: true, direction: '出', account: '測試銀行', amount: 100, paidBy: null,
-      currency: null, toAccount: null, toAmount: null, store: null, branch: null, statementText: null, note: '銀行扣款',
-      tagIds: [], lines: [{ kind: '支出', amount: 100, category: custom, note: '原始明細' }],
+      time: startOfDay(date) + 14 * 3600000 + 25 * 60000, dateOnly: false, direction: '出', account: '測試銀行', amount: 100, paidBy: null,
+      currency: null, toAccount: null, toAmount: null, store: '既有店家', branch: null, statementText: null, note: '銀行扣款',
+      tagIds: [], lines: [{ kind: '支出', amount: 100, category: custom, note: '原始明細', budget: '原預算' }],
     });
     await expect(bridge.linkCashBatch(['c', 'd'], existing, '2020-07-02')).rejects.toThrow('選擇當天');
     await bridge.linkCashBatch(['c', 'd'], existing, date);
     const ledger = await bridge.money.load();
     expect(ledger.txns).toHaveLength(2);
-    expect(ledger.txns.find((txn) => txn.id === existing)).toMatchObject({
-      amount: 100, note: '銀行扣款', investmentId: 'c',
-      lines: [{ amount: 100, category: custom, note: '原始明細' }],
+    const linked = ledger.txns.find((txn) => txn.id === existing)!;
+    expect(toHHmm(linked.time)).toBe('14:25');
+    expect(linked).toMatchObject({
+      amount: 100, note: '銀行扣款', investmentId: 'c', dateOnly: false, store: '既有店家',
+      lines: [{ amount: 100, category: custom, note: '原始明細', budget: '原預算' }],
     });
     expect((await store.load()).events.filter((row) => row.moneyId === existing).map((row) => row.id)).toEqual(['c', 'd']);
     expect((await store.load()).events.find((row) => row.id === 'unused')?.moneyId).toBe('');

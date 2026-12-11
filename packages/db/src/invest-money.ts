@@ -3,9 +3,9 @@ import {
   dividendEligibility, dividendEstimate, INVEST_KINDS, investFeeInCurrency, investIsPurchase, investIsSale,
   investOriginal, InvestStore, type InvestAsset, type InvestEvent,
 } from './invest';
-import { MoneyStore, roundMoney, type CategoryKind, type LineInput, type Txn, type TxnInput } from './money';
+import { MoneyStore, roundMoney, type Budget, type CategoryKind, type LineInput, type Txn, type TxnInput } from './money';
 import { newId } from './ids';
-import { parseDateText, startOfDay, toDateKey } from './time';
+import { parseDateText, parseDateTimeText, startOfDay, toDateKey } from './time';
 
 export function investCategory(e: InvestEvent, a: InvestAsset) {
   if (a.kind === 'pending') return '';
@@ -93,11 +93,35 @@ export function canLinkInvestmentCash(rows: InvestEvent[], txn: Txn) {
     rows.every((row) => canGenerateCash(row) && txn.direction === (investIsSale(row) || row.kind === 'dividend' ? '入' : '出'));
 }
 
+export interface InvestmentCashBatchDetails {
+  time?: string;
+  store?: string | null;
+  budgetIds?: Record<string, string>;
+}
+
+function readCashBatchDetails(raw: string): InvestmentCashBatchDetails {
+  if (!raw) return {};
+  try {
+    const details: InvestmentCashBatchDetails = JSON.parse(raw);
+    if (!details || typeof details !== 'object' || Array.isArray(details) ||
+      (details.time != null && typeof details.time !== 'string') ||
+      (details.store != null && typeof details.store !== 'string') ||
+      (details.budgetIds != null && (typeof details.budgetIds !== 'object' || Array.isArray(details.budgetIds) ||
+        Object.values(details.budgetIds).some((id) => typeof id !== 'string')))) throw new Error();
+    return details;
+  } catch {
+    throw new Error('找不到有效的待同步記帳欄位');
+  }
+}
+
 export function prepareInvestmentCashBatch(
   rows: InvestEvent[], assets: InvestAsset[], cashDate: string, cashAccount: string, cashCurrency: string,
+  details: InvestmentCashBatchDetails = {}, budgets: Pick<Budget, 'id' | 'name'>[] = [],
 ) {
   if (!rows.length) throw new Error('請先勾選要產生記帳的投資');
   if (!cashDate || parseDateText(cashDate) !== cashDate || !cashAccount || !cashCurrency) throw new Error('請選擇扣款／入帳日和記帳帳戶');
+  const time = details.time ? parseDateTimeText(`${cashDate} ${details.time}`) : startOfDay(cashDate);
+  if (time == null || (details.time && !/^\d{2}:\d{2}$/.test(details.time))) throw new Error('請填有效的 24 小時制時間');
   // （2026-11-28 使用者決定：只將勾選的同一筆扣款合併，各檔本金和手續費各列一筆。）
   if (rows.length > 1 && rows.some((row) => row.kind !== 'buy')) throw new Error('一筆合併扣款只能勾選買進紀錄');
   const symbols = new Set<string>();
@@ -130,10 +154,17 @@ export function prepareInvestmentCashBatch(
   });
   const first = parts[0].input;
   const amount = roundMoney(parts.reduce((total, { input }) => total + (input.amount ?? 0), 0), cashCurrency);
-  const input: TxnInput = { ...first, amount, lines: parts.flatMap((part) => part.input.lines),
+  const lines = parts.flatMap(({ event, input }) => input.lines.map((line, index) => {
+    const key = JSON.stringify([event.id, index === 0 ? '本金' : line.category]);
+    const budgetId = details.budgetIds?.[key];
+    const budget = budgetId ? budgets.find((item) => item.id === budgetId) : undefined;
+    if (budgetId && !budget) throw new Error('選取的預算已變更，請重新選擇');
+    return { key, eventId: index === 0 ? event.id : null, input: { ...line, budget: budget?.name ?? null } };
+  }));
+  const input: TxnInput = { ...first, amount, time, dateOnly: !details.time, store: details.store?.trim() || null,
+    lines: lines.map((line) => line.input),
     note: rows[0].kind === 'buy' ? `${[...symbols].join(', ')} 扣款` : first.note };
-  return { input, events: parts.map((part) => part.event),
-    lineEvents: parts.flatMap(({ event, input }) => input.lines.map((_, index) => index === 0 ? event.id : null)) };
+  return { input, events: parts.map((part) => part.event), lineEvents: lines.map((line) => line.eventId), lineKeys: lines.map((line) => line.key) };
 }
 
 export class InvestMoney {
@@ -159,7 +190,8 @@ export class InvestMoney {
       ? locks.request(`life-invest-${draft.id}`, () => this.generateLocked(draft)) : this.generateLocked(draft));
   }
 
-  async generateCashBatch(ids: string[], cashDate: string, cashAccount: string, categories: Record<string, string> = {}) {
+  async generateCashBatch(ids: string[], cashDate: string, cashAccount: string, categories: Record<string, string> = {},
+    details: InvestmentCashBatchDetails = {}) {
     return withMoneyLock('batch-generation', async () => {
       const { assets, events } = await this.investments.load();
       const byId = new Map(events.map((event) => [event.id, event]));
@@ -184,9 +216,14 @@ export class InvestMoney {
         }
         return { ...row, category };
       });
-      const batch = prepareInvestmentCashBatch(categorized, assets, cashDate, account.name, account.currency);
+      const batch = prepareInvestmentCashBatch(categorized, assets, cashDate, account.name, account.currency,
+        details, ledger.budgets.filter((budget) => !budget.archived));
       const moneyId = `${batchMoneyPrefix}${newId()}~${batch.events[0].id}`;
-      const pending = batch.events.map((row) => ({ ...row, moneyId, moneyMode: 'generated' as const, pending: true }));
+      // （2026-12-11 使用者決定：新記帳可帶時間、店家及逐筆預算，同步中斷時沿用確認過的欄位。）
+      const cashBatchDetails = JSON.stringify({ time: details.time, store: batch.input.store,
+        budgetIds: Object.fromEntries(batch.lineKeys.flatMap((key) => details.budgetIds?.[key] ? [[key, details.budgetIds[key]]] : [])) });
+      const pending = batch.events.map((row, index) => ({ ...row, moneyId, moneyMode: 'generated' as const, pending: true,
+        cashBatchDetails: index === 0 ? cashBatchDetails : '' }));
       await this.investments.saveCashLinks(pending, assets);
       await this.finishCashBatch(pending, assets, batch.input);
       return moneyId;
@@ -204,13 +241,14 @@ export class InvestMoney {
       const existing = ledger.txns.find((txn) => txn.id === moneyId);
       if (existing) {
         if (!existing.investmentGenerated || existing.investmentId !== first.id) throw new Error('這筆記帳已連到其他投資紀錄');
-        await this.investments.saveCashLinks(rows.map((row) => ({ ...row, pending: false })), assets);
+        await this.investments.saveCashLinks(rows.map((row) => ({ ...row, pending: false, cashBatchDetails: '' })), assets);
         return;
       }
       const account = ledger.accounts.find((a) => a.name === first.cashAccount && a.currency === first.cashCurrency);
       if (!account) throw new Error('找不到原本的記帳帳戶，或帳戶幣別已變更');
       const ordered = [first, ...rows.filter((row) => row.id !== first.id)];
-      const batch = prepareInvestmentCashBatch(ordered, assets, first.cashDate, account.name, account.currency);
+      const batch = prepareInvestmentCashBatch(ordered, assets, first.cashDate, account.name, account.currency,
+        readCashBatchDetails(first.cashBatchDetails), ledger.budgets);
       await this.finishCashBatch(ordered, assets, batch.input);
     });
   }
@@ -221,7 +259,7 @@ export class InvestMoney {
     }] : []);
     await this.money.ensureInvestmentCategories(categories);
     await this.money.saveTxn(input, undefined, rows[0].moneyId);
-    await this.investments.saveCashLinks(rows.map((row) => ({ ...row, pending: false })), assets);
+    await this.investments.saveCashLinks(rows.map((row) => ({ ...row, pending: false, cashBatchDetails: '' })), assets);
   }
 
   async cancelCashBatch(moneyId: string) {

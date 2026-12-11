@@ -60,6 +60,7 @@ export interface InvestEvent {
   moneyMode: '' | 'generated' | 'linked';
   pending: boolean;
   removePending: boolean;
+  cashBatchDetails: string;
   note: string;
 }
 
@@ -75,7 +76,7 @@ export function blankInvestEvent(kind: InvestKind = 'buy', date = todayKey()): I
     cashAmount: null, cashCurrency: 'TWD', fx: null, fxSource: '', fxDate: '', fee: null, feeCurrency: '',
     tax: null, healthFee: null, externalFee: null,
     eligible: null, perUnit: null, cashAccount: '', category: '', moneyId: '', moneyMode: '', pending: false,
-    removePending: false, note: '',
+    removePending: false, cashBatchDetails: '', note: '',
   };
 }
 
@@ -390,9 +391,10 @@ export class InvestStore {
       validateInvest(event, assets);
       const row = rows.get(event.id);
       if (!row) throw new Error('找不到投資紀錄，請重新整理');
-      const { cashDate, cashAccount, cashCurrency, cashAmount, category, moneyId, moneyMode, pending } = event;
+      const { cashDate, cashAccount, cashCurrency, cashAmount, category, moneyId, moneyMode, pending, cashBatchDetails } = event;
       return { rowNumber: row.rowNumber, expectId: event.id,
-        values: { cashDate, cashAccount, cashCurrency, cashAmount, category, moneyId, moneyMode, pending, updatedAt: now } };
+        values: { cashDate, cashAccount, cashCurrency, cashAmount, category, moneyId, moneyMode, pending,
+          cashBatchDetails: cashBatchDetails || null, updatedAt: now } };
     });
     await this.backend.writeBatch([{ table: 'investEvents', update }]);
   }

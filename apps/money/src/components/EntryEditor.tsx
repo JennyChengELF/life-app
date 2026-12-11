@@ -41,7 +41,7 @@ import { AccountSelect, amountText, parseAmount, PersonSelect } from './common';
 import { CategoryPicker } from './CategoryPicker';
 import { StorePicker } from './StorePicker';
 import { Icon } from '@life/ui/icon';
-import { BudgetSelect } from './BudgetSelect';
+import { BudgetSelect } from '@life/ui/budget-select';
 import { TimeField } from '@life/ui/time-field';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import { TagPicker } from '@life/ui/tag-picker';

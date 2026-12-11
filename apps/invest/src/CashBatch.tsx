@@ -1,13 +1,18 @@
 import { useState } from 'react';
-import { canGenerateCash, canLinkInvestmentCash, INVEST_KINDS, investCategory, investDate, prepareInvestmentCashBatch, txnCurrency,
-  type InvestSnapshot, type MoneySnapshot } from '@life/db';
+import { canGenerateCash, canLinkInvestmentCash, INVEST_KINDS, investCategory, investDate, prepareInvestmentCashBatch,
+  recentStores, toHHmm, txnCurrency, type InvestmentCashBatchDetails, type InvestSnapshot, type MoneySnapshot } from '@life/db';
+import { BudgetSelect } from '@life/ui/budget-select';
+import { OrganizationPicker } from '@life/ui/organization-picker';
+import { TimeField } from '@life/ui/time-field';
 import { formatInvestmentAmount } from './display';
 
-export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, onEdit }: {
+export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, onEdit, onCancel }: {
   snap: InvestSnapshot; money: MoneySnapshot | null; busy: boolean;
-  onLoadMoney: () => void; onConfirm: (ids: string[], date: string, account: string, categories: Record<string, string>) => void;
+  onLoadMoney: () => void;
+  onConfirm: (ids: string[], date: string, account: string, categories: Record<string, string>, details: InvestmentCashBatchDetails) => void;
   onLink: (ids: string[], date: string, moneyId: string) => void;
   onEdit: (id: string) => void;
+  onCancel: () => void;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [dateOverride, setDateOverride] = useState<string>();
@@ -15,6 +20,12 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
   const [mode, setMode] = useState<'new' | 'existing'>('new');
   const [moneyId, setMoneyId] = useState('');
   const [categories, setCategories] = useState<Record<string, string>>({});
+  const [time, setTime] = useState('');
+  const [store, setStore] = useState<string | null>(null);
+  const [budgetIds, setBudgetIds] = useState<Record<string, string>>({});
+  const budgets = money?.budgets.filter((budget) => !budget.archived) ?? [];
+  const details: InvestmentCashBatchDetails = { time, store,
+    budgetIds: Object.fromEntries(Object.entries(budgetIds).filter(([, id]) => budgets.some((budget) => budget.id === id))) };
   const candidates = snap.events.filter((row) => !row.moneyId && !row.pending && !row.removePending && canGenerateCash(row));
   const rows = candidates.filter((row) => selected.includes(row.id));
   const first = rows[0];
@@ -30,7 +41,7 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
   if (rows.length && mode === 'new') {
     try {
       preview = prepareInvestmentCashBatch(rows.map((row) => ({ ...row, category: categories[row.id] ?? row.category })),
-        snap.assets, date, accountName, account?.currency ?? '');
+        snap.assets, date, accountName, account?.currency ?? '', details, budgets);
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
     }
@@ -64,9 +75,10 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
         <button type="button" className={mode === 'existing' ? 'btn primary' : 'btn'} aria-pressed={mode === 'existing'} disabled={busy}
           onClick={() => setMode('existing')}>連到既有記帳</button>
       </div>
-      <div className="invest-grid">
+      <div className="invest-grid invest-cash-fields">
         <label className="field">{mode === 'existing' ? '記帳日期' : '扣款／入帳日'}<input type="date" value={date} disabled={busy}
           onChange={(e) => { setDateOverride(e.currentTarget.value); setMoneyId(''); }} /></label>
+        {mode === 'new' && <TimeField allowEmpty value={time} onChange={setTime} disabled={busy} label="時間（選填，24 小時制）" />}
         {mode === 'new' ? <label className="field">記帳帳戶<select value={account?.name ?? ''} disabled={busy || !money}
           onChange={(e) => setAccountOverride(e.currentTarget.value)}>
           <option value="">選擇帳戶</option>
@@ -76,24 +88,30 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
             <option value="">{!date ? '請先選日期' : busy ? '讀取中…' : !money ? '無法讀取記帳資料'
               : matching.length ? '選擇已入帳的紀錄' : '這一天沒有可連結的記帳交易'}</option>
             {matching.map((txn) => <option key={txn.id} value={txn.id}>
-              {[txn.account, formatInvestmentAmount(txn.amount, txnCurrency(txn, accounts)), txn.note || txn.lines[0]?.category].filter(Boolean).join(' · ')}
+              {[txn.dateOnly ? '' : toHHmm(txn.time), txn.account, formatInvestmentAmount(txn.amount, txnCurrency(txn, accounts)),
+                txn.store, txn.note || txn.lines[0]?.category].filter(Boolean).join(' · ')}
             </option>)}
           </select>
         </label>}
       </div>
+      {mode === 'new' && money && <OrganizationPicker label="店家 / 對象（選填）" value={store} organizations={money.orgs}
+        recent={recentStores(money.txns)} busy={busy} onSelect={(org) => setStore(org?.name ?? null)}
+        onCreate={(name) => { setStore(name); return true; }} />}
       {problem && <p role="status" className="msg warn">{problem}</p>}
       {preview && <section aria-label="記帳預覽">
         <h3>記帳預覽</h3>
-        <p><strong>{preview.input.direction === '入' ? '收入' : '支出'} {formatInvestmentAmount(preview.input.amount, account?.currency)}</strong> · {date} · {accountName}</p>
+        <p><strong>{preview.input.direction === '入' ? '收入' : '支出'} {formatInvestmentAmount(preview.input.amount, account?.currency)}</strong>
+          {' · '}{[date, time, accountName, store].filter(Boolean).join(' · ')}</p>
         <p>{preview.input.note}</p>
         <ul className="invest-cash-lines">{preview.input.lines.map((line, i) => {
           const id = preview.lineEvents[i];
+          const key = preview.lineKeys[i];
           const row = id ? rows.find((item) => item.id === id) : undefined;
           const asset = row ? snap.assets.find((item) => item.id === row.asset) : undefined;
           const root = row && asset ? investCategory(row, asset) : '';
           const choices = root ? money?.categories.filter((item) => !item.archived && item.kind === line.kind &&
             item.path.startsWith(`${root} / `) && item.path.split(' / ').length === 3) ?? [] : [];
-          return <li key={i}>
+          return <li key={key}>
             <span>{line.note}{id && root ? <select aria-label={`${line.note} 的記帳分類`} value={line.category ?? root} disabled={busy}
               onChange={(e) => {
                 const category = e.currentTarget.value;
@@ -103,16 +121,21 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
               {line.category && line.category !== root && !choices.some((item) => item.path === line.category) &&
                 <option value={line.category}>{line.category.replaceAll(' / ', '／')}</option>}
               {choices.map((item) => <option value={item.path} key={item.id}>{item.path.replaceAll(' / ', '／')}</option>)}
-            </select> : <small>{line.category?.replaceAll(' / ', '／')}</small>}</span>
+            </select> : <small>{line.category?.replaceAll(' / ', '／')}</small>}
+            {money && (line.kind === '支出' || line.kind === '收入') && <BudgetSelect snap={money} kind={line.kind}
+              value={line.budget ?? null} disabled={busy} label={`${line.note} 的預算`}
+              onChange={(name) => setBudgetIds((previous) => ({ ...previous, [key]: money.budgets.find((budget) => budget.name === name)?.id ?? '' }))} />}
+            </span>
             <strong>{formatInvestmentAmount(line.amount, account?.currency)}</strong>
           </li>;
         })}</ul>
       </section>}
-      <div className="invest-actions">
+      <div className="sticky-form-actions">
         {mode === 'new' ? <button className="btn primary" type="button" disabled={busy || !preview}
-          onClick={() => onConfirm(rows.map((row) => row.id), date, accountName, categories)}>確認產生一筆記帳</button>
+          onClick={() => onConfirm(rows.map((row) => row.id), date, accountName, categories, details)}>確認產生一筆記帳</button>
           : <button className="btn primary" type="button" disabled={busy || !existing}
             onClick={() => { if (existing) onLink(rows.map((row) => row.id), date, existing.id); }}>確認連結</button>}
+        <button className="btn" type="button" onClick={onCancel} disabled={busy}>取消</button>
         {!money && <button className="btn" type="button" onClick={onLoadMoney} disabled={busy}>重試讀取帳戶</button>}
       </div>
     </>}

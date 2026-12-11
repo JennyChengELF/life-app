@@ -156,9 +156,6 @@ button.day-head { width: 100%; background: none; border: 0; border-bottom: 1px s
 .daily-bars li { display: grid; grid-template-columns: 3em 1fr minmax(8em, auto); gap: 8px; align-items: center; padding: 4px 2px; font-size: .85rem; }
 .daily-bars .num { text-align: right; }
 @media (max-width: 560px) { .month-row { grid-template-columns: 2.6em 1fr 4.5em 4.5em 4.5em; gap: 4px; font-size: .76rem; } }
-.budget-select { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--muted); }
-.budget-select select { flex: 1; padding: 6px 8px; }
-.budget-select.missing select { border-color: var(--warn); color: var(--warn); }
 
 /* 預算表 */
 .budget-table { margin-top: 10px; }

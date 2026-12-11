@@ -7,7 +7,9 @@ const partsOf = (value: string) => {
 };
 
 /** 共用 24 小時制時間欄位，不使用可能顯示上午／下午的系統選擇器。 */
-export function TimeField({ value, onChange, label = '時間', showNow = true, allowEmpty = false }: { value: string; onChange: (value: string) => void; label?: string; showNow?: boolean; allowEmpty?: boolean }) {
+export function TimeField({ value, onChange, label = '時間', showNow = true, allowEmpty = false, disabled = false }: {
+  value: string; onChange: (value: string) => void; label?: string; showNow?: boolean; allowEmpty?: boolean; disabled?: boolean;
+}) {
   const [hour, setHour] = useState(() => partsOf(value)[0]);
   const [minute, setMinute] = useState(() => partsOf(value)[1]);
   const minuteInput = useRef<HTMLInputElement>(null);
@@ -40,7 +42,7 @@ export function TimeField({ value, onChange, label = '時間', showNow = true, a
   };
 
   return (
-    <fieldset className="time-field" onBlur={(event) => {
+    <fieldset className="time-field" disabled={disabled} onBlur={(event) => {
       if (!event.currentTarget.contains(event.relatedTarget)) {
         const [h, m] = partsOf(value);
         setHour(h);

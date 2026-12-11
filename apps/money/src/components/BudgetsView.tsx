@@ -4,7 +4,7 @@ import { budgetDraft, budgetMonth, budgetStartAmounts, emptyForm, fmtMoney, loan
 import type { Editing } from '../App';
 import type { MoneyApi } from '../useMoney';
 import { amountText, MonthNav, parseAmount } from './common';
-import { BudgetSelect } from './BudgetSelect';
+import { BudgetSelect } from '@life/ui/budget-select';
 
 const n0 = (n: number) => fmtMoney(n, 'TWD', false);
 const neg = (n: number) => (n < 0 ? 'amt-out' : '');
