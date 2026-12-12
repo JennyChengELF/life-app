@@ -55,7 +55,7 @@ h1 { font-size: 1.2rem; margin: 0; }
 h2 { font-size: 1rem; margin: 0 0 0.75rem; }
 p { margin: 0.5rem 0; }
 
-/* （2026-11-28 使用者決定：共用外層寬度為 1040px，右下角「＋」跟著內容邊緣。2026-12-11 綜合電腦版也沿用。） */
+/* （2026-12-12 使用者決定：各 APP 的頁面共用 1040px 外框上限及左右 16px 留白，設定、表單與詳情沿用內容區寬度。） */
 .app {
   --app-max-width: 1040px;
   --app-gutter: 16px;
@@ -178,8 +178,7 @@ button.link { border: 0; background: none; color: var(--accent); padding: 4px 6p
 .msg.ok { background: var(--ok-soft); color: var(--ok); font-weight: 600; }
 .msg.warn { background: var(--warn-soft); color: var(--warn); }
 
-/* ── 設定 ── */
-.settings { max-width: 640px; }
+/* ── 表單欄位 ── */
 .field { display: block; margin-bottom: 10px; font-size: 0.9rem; color: var(--muted); }
 .field input { margin-top: 4px; color: var(--text); }
 :where(.app:not(.hub)) .field > :is(select, textarea) { display: block; margin-top: 4px; }
@@ -208,8 +207,6 @@ button.link { border: 0; background: none; color: var(--accent); padding: 4px 6p
 .check { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .check input { width: 18px; height: 18px; }
 
-/* ── 需要補齊 ── */
-.issues { max-width: 640px; }
 .problems { color: var(--warn); margin: 6px 0; padding-left: 20px; font-size: 0.9rem; }
 
 /* （2026-12-03 使用者決定：底部提示共用位置、顏色和外框樣式。） */

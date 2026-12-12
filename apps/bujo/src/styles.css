@@ -30,6 +30,5 @@
 .bujo-notice, .bujo-error { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
 .bujo-error { color: var(--bad); }
 @media (max-width: 380px) {
-  .bujo-app { padding-left: 10px; padding-right: 10px; }
   .bujo-columns { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
