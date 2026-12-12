@@ -124,7 +124,7 @@ export function AccountForm({
           停用（記帳時不出現，舊紀錄保留）
         </label>
       )}
-      <div className="editor-actions">
+      <div className="sticky-form-actions">
         <button className="primary" onClick={save} disabled={api.busy}>
           儲存
         </button>

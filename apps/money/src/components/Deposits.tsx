@@ -147,7 +147,7 @@ function OpenForm({ api, snap, acc, onDone }: { api: MoneyApi; snap: MoneySnapsh
         <input value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
       <p className="hint">會記一筆「{from ?? '活存'} → {acc.name}」的轉帳（不算收支）。</p>
-      <div className="editor-actions">
+      <div className="sticky-form-actions">
         <button className="primary" onClick={save} disabled={api.busy}>
           開定存
         </button>
@@ -233,7 +233,7 @@ function MaturityForm({ api, snap, acc, dep, kind, onDone }: { api: MoneyApi; sn
           )}
         </>
       )}
-      <div className="editor-actions">
+      <div className="sticky-form-actions">
         <button className="primary" onClick={save} disabled={api.busy}>
           確認
         </button>

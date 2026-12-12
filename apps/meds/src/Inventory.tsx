@@ -104,7 +104,7 @@ function ItemStock({ api, item, snap, onEdit }: { api: MedApi; item: MedItem; sn
           action.batchId ? `補到 ${batches.find(({ id }) => id === action.batchId)?.receivedDate} 的批次` : '增加數量'}</h3>
         {action.kind === 'batch' ? <BatchFields value={batch} onChange={setBatch} unit={item.unit} />
           : <QuantityField label={`增加數量（${item.unit}）`} value={increase} onChange={setIncrease} required />}
-        <div className="med-actions"><button type="submit" className="primary">儲存</button><button type="button" onClick={() => setAction(null)}>取消</button></div>
+        <div className="sticky-form-actions"><button type="submit" className="primary">儲存</button><button type="button" onClick={() => setAction(null)}>取消</button></div>
       </fieldset>
     </form>}
     {batches.map((entry) => <article className="med-entry" key={entry.id}>

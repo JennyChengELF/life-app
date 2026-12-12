@@ -239,7 +239,7 @@ function DraftPanel({ api, snap, bm, onDone }: { api: MoneyApi; snap: MoneySnaps
         {Number(bm.incomeMonth.slice(5))} 月收入（沒放進預算的）{n0(bm.incomeBase)}，分配後待分配 <b className={neg(left)}>{n0(left)}</b>
       </p>
       <p className="hint">點理想金額就改用理想；填 0 = 這個月不分配。</p>
-      <div className="editor-actions">
+      <div className="sticky-form-actions">
         <button className="primary" onClick={confirmIt} disabled={api.busy}>
           確認本月預算
         </button>
@@ -274,7 +274,7 @@ function TopupPanel({ api, snap, month, onDone }: { api: MoneyApi; snap: MoneySn
       </div>
       <input placeholder="備註（選填）" value={note} onChange={(e) => setNote(e.target.value)} style={{ marginTop: 6 }} />
       <p className="hint">從待分配放進這個預算。</p>
-      <div className="editor-actions">
+      <div className="sticky-form-actions">
         <button className="primary" onClick={save} disabled={api.busy}>
           追加
         </button>
@@ -316,7 +316,7 @@ function BonusPanel({ api, snap, month, onDone }: { api: MoneyApi; snap: MoneySn
           <p className="hint">
             合計補 {n0(total)}。點「差 ⋯」就填滿那一個。
           </p>
-          <div className="editor-actions">
+          <div className="sticky-form-actions">
             <button onClick={() => setVals(Object.fromEntries(gaps.map((g) => [g.budget, String(g.gap)])))}>全部補滿</button>
             <button className="primary" onClick={save} disabled={api.busy}>
               確認（記在 {Number(month.slice(5))} 月）
@@ -403,7 +403,7 @@ function BaselinePanel({ api, snap, bm, onDone }: { api: MoneyApi; snap: MoneySn
         <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="例：11 月重新盤點剩餘預算" />
       </label>
       <p className="hint">每個使用中的預算都會留下期初紀錄，包括 0 元。之後補登這個日期以前的舊紀錄，只會重算舊月份，不會改動這次整理後的金額。</p>
-      <div className="editor-actions">
+      <div className="sticky-form-actions">
         <button className="primary" onClick={save} disabled={api.busy}>
           確認
         </button>
