@@ -678,6 +678,36 @@ function RecurrenceFields({ form, setForm, locked }: { form: CalendarEventInput;
   return <div className="recurrence-fields"><label className="field">重複<select value={rule?.frequency ?? ''} disabled={locked} onChange={(event) => choose(event.target.value)}><option value="">不重複</option><option value="daily">每天</option><option value="workday">每個台灣工作日</option><option value="weekly">每週指定星期</option><option value="monthlyDate">每月指定日期</option><option value="monthlyWeekday">每月第幾個星期</option><option value="monthlyLastDay">每月最後一天</option><option value="yearly">每年</option><option value="custom">自訂間隔</option></select>{locked && <small className="field-help">主行程／細項不能同時使用重複規則。</small>}</label>{rule && <>{rule.frequency === 'weekly' && <fieldset className="weekday-choice"><legend>每週哪幾天</legend>{WEEK_OPTIONS.map((label, day) => { const active = rule.weekDays?.includes(day) ?? false; return <button type="button" className={active ? 'active' : ''} key={day} onClick={() => { const days = active ? rule.weekDays!.filter((item) => item !== day) : [...(rule.weekDays ?? []), day].sort(); if (days.length) setRule({ weekDays: days }); }}>{label}</button>; })}</fieldset>}{rule.frequency === 'monthlyDate' && <label className="field">每月日期<input type="number" min="1" max="31" value={rule.monthDay ?? 1} onChange={(event) => setRule({ monthDay: Number(event.target.value) })} /><small className="field-help">沒有這一天的月份會跳過。</small></label>}{rule.frequency === 'monthlyWeekday' && <div className="form-grid"><label className="field">第幾個<select value={rule.weekOrdinal ?? 1} onChange={(event) => setRule({ weekOrdinal: Number(event.target.value) as CalendarRecurrence['weekOrdinal'] })}><option value="1">第一個</option><option value="2">第二個</option><option value="3">第三個</option><option value="4">第四個</option><option value="5">第五個</option><option value="-1">最後一個</option></select></label><label className="field">星期<select value={rule.weekDay ?? 1} onChange={(event) => setRule({ weekDay: Number(event.target.value) })}>{WEEK_OPTIONS.map((label, day) => <option key={day} value={day}>星期{label}</option>)}</select></label></div>}{rule.frequency === 'custom' && <div className="form-grid"><label className="field">每隔<input type="number" min="1" max="999" value={rule.interval} onChange={(event) => setRule({ interval: Number(event.target.value) })} /></label><label className="field">單位<select value={rule.customUnit ?? 'day'} onChange={(event) => setRule({ customUnit: event.target.value as CalendarRecurrence['customUnit'] })}><option value="day">天</option><option value="week">週</option><option value="month">個月</option><option value="year">年</option></select></label></div>}<label className="field">結束方式<select value={rule.end} onChange={(event) => { const end = event.target.value as CalendarRecurrence['end']; setRule(end === 'date' ? { end, until: form.startDate, count: undefined } : end === 'count' ? { end, count: 10, until: undefined } : { end, until: undefined, count: undefined }); }}><option value="never">不設定結束日期</option><option value="date">到指定日期</option><option value="count">指定次數</option></select></label>{rule.end === 'date' && <label className="field">重複到<input type="date" min={form.startDate} value={rule.until ?? form.startDate} onChange={(event) => setRule({ until: event.target.value })} /></label>}{rule.end === 'count' && <label className="field">總共幾次<input type="number" min="1" max="10000" value={rule.count ?? 10} onChange={(event) => setRule({ count: Number(event.target.value) })} /></label>}<p className="recurrence-summary">{calendarRecurrenceText(rule)}・{calendarRecurrenceEndText(rule)}</p></>}</div>;
 }
 
+function EventDateField({ label, date, onChange }: { label: string; date: string; onChange?: (date: string) => void }) {
+  const [pointerFocused, setPointerFocused] = useState(false);
+  const Field = onChange ? 'label' : 'div';
+  return <Field className="field">
+    {label}
+    <span className="event-date-control">
+      {/* （2026-12-13 使用者決定：開始與結束日期以相同字級顯示年月日和星期。） */}
+      <span className="event-date-display" aria-hidden={onChange ? true : undefined}>
+        {date ? slashDateLabel(date) : '選擇日期'}
+        {onChange && <Icon name="calendar" size={18} />}
+      </span>
+      {onChange && <input type="date" value={date} required data-pointer-focused={pointerFocused || undefined}
+        onChange={(event) => onChange(event.target.value)}
+        onPointerDown={() => setPointerFocused(true)}
+        onKeyDown={() => setPointerFocused(false)}
+        onBlur={() => setPointerFocused(false)}
+        onClick={(event) => {
+          if (!event.isTrusted) return;
+          try {
+            if (event.currentTarget.showPicker) event.currentTarget.showPicker();
+            else setPointerFocused(false);
+          } catch {
+            // The native input stays available when the browser blocks opening the picker from script.
+            setPointerFocused(false);
+          }
+        }} />}
+    </span>
+  </Field>;
+}
+
 function EventForm({ snap, event, initialDate, parentId, busy, hideStartDate = false, onCancel, onSave, onAddPerson, onAddTag, onAddOrganization }: {
   snap: CalendarSnapshot;
   event: CalendarEvent | null;
@@ -751,27 +781,14 @@ function EventForm({ snap, event, initialDate, parentId, busy, hideStartDate = f
     {/* （2026-11-25 使用者決定：開始與結束各自成組，窄畫面將同組日期與時間上下排列。） */}
     <div className="event-date-time">
       <div className={`event-date-row ${form.timeType !== 'allDay' ? 'with-time' : ''}`}>
-        {hideStartDate ? (
-          <div className="field">
-            開始日期
-            <div className="selected-start-date">{slashDateLabel(form.startDate)}</div>
-          </div>
-        ) : (
-          <label className="field">
-            開始日期
-            <input type="date" value={form.startDate} onChange={(e) => setStartDate(e.target.value)} required />
-          </label>
-        )}
+        <EventDateField label="開始日期" date={form.startDate} onChange={hideStartDate ? undefined : setStartDate} />
         {form.timeType !== 'allDay' && (
           <TimeField label="開始時間" value={form.startTime ?? ''} onChange={(value) => { set('startTime', value); set('startUtcOffset', null); }} />
         )}
       </div>
       {form.timeType !== 'point' && (
         <div className={`event-date-row ${form.timeType === 'range' ? 'with-time' : ''}`}>
-          <label className="field">
-            結束日期
-            <input type="date" value={form.endDate} onChange={(e) => set('endDate', e.target.value)} required />
-          </label>
+          <EventDateField label="結束日期" date={form.endDate} onChange={(date) => set('endDate', date)} />
           {form.timeType === 'range' && (
             <TimeField label="結束時間" value={form.endTime ?? ''} onChange={(value) => { set('endTime', value); set('endUtcOffset', null); }} />
           )}

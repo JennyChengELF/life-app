@@ -114,7 +114,10 @@
 .event-date-row.with-time { grid-template-columns: minmax(0, 1fr) minmax(175px, 1fr); }
 .event-date-row > .field, .event-date-row > .time-field { margin: 0; min-width: 0; }
 .event-date-row .time-field legend { font-size: .88rem; }
-.selected-start-date { margin-top: 4px; padding: 8px 11px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; font-size: 1rem; }
+.event-date-control { display: grid; position: relative; margin-top: 4px; font-size: 1rem; }
+.event-date-display { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 8px 11px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.event-date-control > input[type='date'] { position: absolute; inset: 0; height: 100%; margin: 0; font: inherit; opacity: 0; cursor: pointer; }
+.event-date-control > input[type='date']:focus-visible:not([data-pointer-focused]) { opacity: 1; }
 .more-toggle { border: 0; background: none; color: var(--accent); padding-left: 0; margin-bottom: 8px; }
 .more-fields { border-top: 1px solid var(--line); padding-top: 12px; }
 .reminder-fields { border-top: 1px solid var(--line); padding-top: 8px; }
