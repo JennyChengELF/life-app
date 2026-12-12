@@ -40,6 +40,7 @@ import {
   splitEven,
   txnMissingCategory,
   txnMyNet,
+  txnRepaymentLines,
   txnTitle,
   txnToForm,
   twdRate,
@@ -224,9 +225,14 @@ describe('表單 ↔ 交易', () => {
     const repay = roundTrip(form({ mode: '還款', sub: '他還我', account: '台幣現金', person: '小明', amount: 500 }));
     expect(repay.t).toMatchObject({ direction: '入', lines: [{ kind: '他還我' }] });
     expect(txnTitle(repay.txn)).toBe('小明 還我');
+    expect(txnRepaymentLines(repay.txn)).toMatchObject([{ kind: '他還我', person: '小明', amount: 500 }]);
+    const pay = roundTrip(form({ mode: '還款', sub: '我還他', account: '美元活存', person: '小明', amount: 7.25 }));
+    expect(txnRepaymentLines(pay.txn)).toMatchObject([{ kind: '我還他', person: '小明', amount: 7.25 }]);
+    expect(txnMyNet(pay.txn)).toEqual({ expense: 0, income: 0 });
     const forgive = roundTrip(form({ mode: '不用還了', sub: '他還我', person: '小明', amount: 300, cats: [{ category: '人情 / 送禮', amount: null }] }));
     expect(forgive.t.lines.map((l) => l.kind)).toEqual(['支出', '他還我']);
     expect(forgive.back).toMatchObject({ mode: '不用還了', person: '小明', amount: 300 });
+    expect(txnRepaymentLines(forgive.txn)).toEqual([]);
   });
 });
 

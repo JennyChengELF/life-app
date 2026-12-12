@@ -1651,6 +1651,12 @@ export function txnDebtLines(t: Pick<Txn, 'lines'>) {
   return t.lines.filter((line) => line.person && (line.kind === '他欠我' || line.kind === '我欠他'));
 }
 
+/** 實際收付的還款明細。免還的沖帳也用還款明細，但沒有收付方向。 */
+export function txnRepaymentLines(t: Pick<Txn, 'direction' | 'lines'>) {
+  const kind = t.direction === '入' ? '他還我' : t.direction === '出' ? '我還他' : null;
+  return kind ? t.lines.filter((line) => line.kind === kind && line.person) : [];
+}
+
 // ───────────── 資料存取 ─────────────
 
 const SEEDED_KEY = 'money.seeded';

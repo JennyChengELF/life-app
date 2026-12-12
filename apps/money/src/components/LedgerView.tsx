@@ -1,5 +1,5 @@
 import type { MoneySnapshot, SharedTag, Txn } from '@life/db';
-import { emptyForm, fmtMoney, isRecordOnlyTxn, monthStats, startOfDay, todayKey, toHHmm, topCategory, txnCurrency, txnDebtLines, txnMissingCategory, txnMyNet, txnTitle } from '@life/db';
+import { emptyForm, fmtMoney, isRecordOnlyTxn, monthStats, startOfDay, todayKey, toHHmm, topCategory, txnCurrency, txnDebtLines, txnMissingCategory, txnMyNet, txnRepaymentLines, txnTitle } from '@life/db';
 import { MonthCalendar } from '@life/ui/month-calendar';
 import { tagLabel } from '@life/ui/tag-picker';
 import { Icon, type IconName } from '@life/ui/icon';
@@ -115,26 +115,32 @@ function TxDebtNote({ t, accounts }: { t: Txn; accounts: MoneySnapshot['accounts
   return <div className="tx-sub">{notes.join('・')}</div>;
 }
 
+const repaymentLabel = ({ kind, person }: Txn['lines'][number]) => kind === '他還我' ? `${person} 還我` : `我還 ${person}`;
+
 export function TxList({ list, snap, onEdit, calendarRows = false }: {
   list: Txn[]; snap: MoneySnapshot; onEdit: (e: Editing) => void; calendarRows?: boolean;
 }) {
   return (
     <ul className={calendarRows ? 'app-row-list day-record-list' : 'tx-list'}>
-      {list.map((t) => (
-        <li key={t.id} className={calendarRows ? 'tx-row app-row' : 'tx-row'} onClick={() => onEdit({ form: emptyForm(), txn: t })}>
+      {list.map((t) => {
+        const repayments = calendarRows ? txnRepaymentLines(t) : [];
+        const [repayment] = t.lines.length === 1 ? repayments : [];
+        return <li key={t.id} className={calendarRows ? 'tx-row app-row' : 'tx-row'} onClick={() => onEdit({ form: emptyForm(), txn: t })}>
           <TxIcon t={t} snap={snap} />
           <div className={calendarRows ? 'tx-main app-row-main' : 'tx-main'}>
             <div className="tx-title">
-              {txnTitle(t)} <TxBadges t={t} showPeople={!calendarRows} />
+              {repayment ? repaymentLabel(repayment) : txnTitle(t)} <TxBadges t={t} showPeople={!calendarRows} />
             </div>
             <div className="tx-sub">{[t.dateOnly ? '' : toHHmm(t.time), subText(t, snap.sharedTags, false)].filter(Boolean).join('・')}</div>
             {/* 2026-12-04 使用者決定：在日曆明細下方顯示已建立的 APP 串接。 */}
             {calendarRows && t.investmentId?.trim() && <div className="tx-sub">已和投資連接</div>}
             {calendarRows && <TxDebtNote t={t} accounts={snap.accounts} />}
+            {!repayment && repayments.length > 0 && <div className="tx-sub">{repayments.map((line) =>
+              `${repaymentLabel(line)} ${fmtMoney(line.amount, txnCurrency(t, snap.accounts))}`).join('・')}</div>}
           </div>
           <TxAmount t={t} snap={snap} />
-        </li>
-      ))}
+        </li>;
+      })}
     </ul>
   );
 }
