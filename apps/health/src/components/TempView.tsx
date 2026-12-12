@@ -5,8 +5,9 @@ import type { HealthApi } from '../useHealth';
 import type { Nav, VitalForm } from '../App';
 import { fmtDateTime, parseNum } from '../format';
 import { TrendChart } from './TrendChart';
-import { Badge, Choice, NumField, RangeSeg, sinceOf, useTimeInput, VitalFormShell } from './vital';
+import { Badge, Choice, NumField, useTimeInput, VitalFormShell } from './vital';
 import { RecordHistory } from './RecordHistory';
+import { StatsPeriodHeading, useStatsPeriod } from './StatsPeriod';
 
 const decimals = (k: TempKind) => (k === '基礎' ? 2 : 1);
 
@@ -42,16 +43,14 @@ export function TempView({ api, snap, nav, form }: { api: HealthApi; snap: Healt
 }
 
 function TempTrend({ list, kind, onEdit }: { list: Temperature[]; kind: TempKind; onEdit: (record: Temperature) => void }) {
-  const [range, setRange] = useState(kind === '基礎' ? 90 : 30);
-  const records = list.filter((x) => x.time >= sinceOf(range));
+  const period = useStatsPeriod(kind === '基礎' ? 90 : 30);
+  const records = list.filter((x) => period.contains(x.time));
   const pts = records.map((x) => ({ time: x.time, value: x.celsius }));
   return (
     <section className="card">
-      <div className="chart-head">
-        <h2>趨勢</h2>
-        <RangeSeg value={range} onChange={setRange} />
-      </div>
+      <StatsPeriodHeading period={period} />
       <TrendChart
+        dateRange={period.range}
         points={pts}
         unit="°C"
         format={(v) => v.toFixed(decimals(kind))}

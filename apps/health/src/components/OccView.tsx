@@ -5,7 +5,7 @@ import { TimeField } from '@life/ui/time-field';
 import type { HealthApi } from '../useHealth';
 import { parseNum } from '../format';
 import { TrendChart } from './TrendChart';
-import { sinceOf } from './vital';
+import { StatsPeriodHeading, useStatsPeriod } from './StatsPeriod';
 import { RecordPersonField } from './RecordPeople';
 import { RecordHistory } from './RecordHistory';
 
@@ -97,16 +97,16 @@ function OccForm({ api, snap, focusItem, initialTime, initialPerson, editing, on
 function OccTrend({ snap, onEdit }: { snap: HealthSnapshot; onEdit?: (record: OccMeasurement) => void }) {
   const names = snap.items.filter((item) => snap.occ.some((record) => record.item === item.name));
   const [item, setItem] = useState(names[0]?.name ?? '');
-  const [range, setRange] = useState(365);
+  const period = useStatsPeriod(365);
   if (!names.length) return null;
   const selected = names.some((entry) => entry.name === item) ? item : names[0].name;
   const unit = names.find((entry) => entry.name === selected)?.unit ?? '';
-  const records = snap.occ.filter((record) => record.item === selected && record.time >= sinceOf(range));
+  const records = snap.occ.filter((record) => record.item === selected && period.contains(record.time));
   const points = records.map((record) => ({ time: record.time, value: record.value }));
   return <section className="card">
-    <div className="chart-head"><h2>趨勢</h2><div className="seg">{([90, 365, 0] as const).map((days) => <button key={days} className={range === days ? 'active' : ''} onClick={() => setRange(days)}>{days === 0 ? '全部' : days === 365 ? '1 年' : '90 天'}</button>)}</div></div>
+    <StatsPeriodHeading period={period} lengths={[90, 365, 0]} />
     <div className="chips">{names.map((entry) => <button key={entry.id} className={entry.name === selected ? 'active' : ''} onClick={() => setItem(entry.name)}>{entry.name}</button>)}</div>
-    <TrendChart points={points} unit={unit} format={fmtVal} />
+    <TrendChart points={points} unit={unit} format={fmtVal} dateRange={period.range} />
     {onEdit && <RecordHistory records={records} describe={(record) => `${fmtVal(record.value)} ${unit}`} onEdit={onEdit} />}
   </section>;
 }

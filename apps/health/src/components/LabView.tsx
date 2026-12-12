@@ -8,6 +8,7 @@ import { TrendChart } from './TrendChart';
 import { Badge, Choice } from './vital';
 import { RecordPersonField } from './RecordPeople';
 import { OrganizationPicker } from '@life/ui/organization-picker';
+import { StatsPeriodHeading, useStatsPeriod } from './StatsPeriod';
 
 const itemOf = (snap: HealthSnapshot, name: string) => snap.labItems.find((i) => i.name === name) ?? null;
 const resultsOf = (snap: HealthSnapshot, reportId: string) => snap.labResults.filter((r) => r.reportId === reportId);
@@ -391,17 +392,19 @@ function ItemTrend({ snap, nav }: { snap: HealthSnapshot; nav: Nav }) {
   const [name, setName] = useState(() => [...withData].sort((a, b) => count(b.name) - count(a.name))[0]?.name ?? '');
   const [query, setQuery] = useState('');
   const [attentionOnly, setAttentionOnly] = useState(false);
+  const period = useStatsPeriod(0);
   if (!withData.length) return <p className="muted center-text">還沒有檢驗結果</p>;
   const choices = withData.filter((entry) => !query.trim() || entry.name.includes(query.trim()));
   const selectedName = withData.some((entry) => entry.name === name) ? name : choices[0]?.name ?? withData[0].name;
   const item = itemOf(snap, selectedName);
   const list = snap.labResults.filter((r) => r.item === selectedName).sort((a, b) => dateOf(a).localeCompare(dateOf(b)));
-  const shown = attentionOnly ? list.filter((result) => {
+  const records = list.filter((result) => period.contains(startOfDay(dateOf(result))));
+  const shown = attentionOnly ? records.filter((result) => {
     const level = judgeLab(result, item)?.level;
     return level === 'warn' || level === 'bad';
-  }) : list;
+  }) : records;
   const latest = list[list.length - 1];
-  const pts = list.filter((r) => r.value != null).map((r) => ({ time: startOfDay(dateOf(r)) + 12 * 3600e3, value: r.value! }));
+  const pts = records.filter((r) => r.value != null && dateOf(r)).map((r) => ({ time: startOfDay(dateOf(r)) + 12 * 3600e3, value: r.value! }));
   const refs = [
     ...(item?.refLow != null ? [{ value: item.refLow, label: `下限 ${item.refLow}` }] : []),
     ...(item?.refHigh != null ? [{ value: item.refHigh, label: `上限 ${item.refHigh}` }] : []),
@@ -417,15 +420,16 @@ function ItemTrend({ snap, nav }: { snap: HealthSnapshot; nav: Nav }) {
         ))}
       </div>
       {latest && <section className="card"><h2>{selectedName}最近結果</h2><div className="big-num">{showResult(latest, item)} <Badge judge={judgeLab(latest, item)} /></div><p className="muted small">{showDate(dateOf(latest))}・參考範圍 {item?.type === '文字' ? '依文字判斷' : rangeText(rangeOf(latest, item).low, rangeOf(latest, item).high) || '未設定'}</p></section>}
-      {item?.type === '數字' && (
-        <section className="card">
-          <h2>{selectedName}</h2>
-          <TrendChart points={pts} unit={item.unit} format={(v) => String(Number(v.toFixed(2)))} refs={refs} />
+      <section className="card">
+        <StatsPeriodHeading period={period} title={item?.type === '數字' ? selectedName : '統計期間'} />
+        {item?.type === '數字' && <>
+          <TrendChart points={pts} unit={item.unit} format={(v) => String(Number(v.toFixed(2)))} refs={refs} dateRange={period.range} />
           <p className="muted small">虛線是項目清單的預設範圍；每次報告印的範圍可能不同，以下表為準。</p>
-        </section>
-      )}
+        </>}
+      </section>
       <section className="card">
         <div className="chart-head"><h2>歷次結果</h2><div className="seg"><button className={!attentionOnly ? 'active' : ''} onClick={() => setAttentionOnly(false)}>全部</button><button className={attentionOnly ? 'active' : ''} onClick={() => setAttentionOnly(true)}>只看需注意</button></div></div>
+        {!shown.length && <p className="muted small">這段期間沒有符合的結果</p>}
         <div className="table-wrap">
           <table className="data-table">
             <thead>

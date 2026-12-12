@@ -24,27 +24,6 @@ export function AttentionReasons({ reasons }: { reasons: AttentionReason[] }) {
   );
 }
 
-export const RANGES = [
-  { key: 30, label: '30 天' },
-  { key: 90, label: '90 天' },
-  { key: 365, label: '1 年' },
-  { key: 0, label: '全部' },
-] as const;
-
-export function RangeSeg({ value, onChange }: { value: number; onChange: (v: number) => void }) {
-  return (
-    <div className="seg">
-      {RANGES.map((r) => (
-        <button key={r.key} className={value === r.key ? 'active' : ''} onClick={() => onChange(r.key)}>
-          {r.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-export const sinceOf = (days: number) => (days ? Date.now() - days * 86400000 : -Infinity);
-
 /** 一排選項（測量時機、種類、部位） */
 export function Choice<T extends string>({ options, value, onChange }: { options: readonly T[]; value: T | null; onChange: (v: T) => void }) {
   return (

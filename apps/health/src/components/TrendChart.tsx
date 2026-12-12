@@ -49,6 +49,7 @@ export function TrendChart(props: {
   series?: Series[];
   unit: string;
   format: (v: number) => string;
+  dateRange?: { start: number; end: number };
   refs?: { value: number; label: string }[];
   dayBands?: {
     legend: string;
@@ -68,15 +69,16 @@ export function TrendChart(props: {
   const times = [...new Set(all.map((p) => p.time))].sort((a, b) => a - b);
   const firstPoint = times[0];
   const lastPoint = times[times.length - 1];
-  const firstDay = startOfDay(toDateKey(firstPoint));
-  const nextDay = startOfDay(addDays(props.dayBands?.through ?? toDateKey(lastPoint), 1));
+  const firstDay = props.dateRange?.start ?? startOfDay(toDateKey(firstPoint));
+  const rangeEnd = props.dateRange ? props.dateRange.end + 1 : undefined;
+  const nextDay = Math.min(startOfDay(addDays(props.dayBands?.through ?? toDateKey(lastPoint), 1)), rangeEnd ?? Infinity);
   const bands = (props.dayBands?.ranges ?? []).map(({ startDate, endDate, label }) => ({
     from: Math.max(firstDay, startOfDay(startDate)),
     to: Math.min(nextDay, startOfDay(addDays(endDate, 1))),
     label,
   })).filter(({ from, to }) => from < to);
-  const t0 = bands.length ? firstDay : firstPoint;
-  const t1 = bands.length ? Math.max(nextDay, lastPoint) : lastPoint;
+  const t0 = props.dateRange?.start ?? (bands.length ? firstDay : firstPoint);
+  const t1 = rangeEnd ?? (bands.length ? Math.max(nextDay, lastPoint) : lastPoint);
   const vals = all.map((p) => p.value);
   const lo = Math.min(...vals);
   const hi = Math.max(...vals);
@@ -153,7 +155,7 @@ export function TrendChart(props: {
           </text>
           {t1 !== t0 && (
             <text className="axis" x={W - PAD.r} y={H - 6} textAnchor="end">
-              {shortDate(bands.length ? t1 - 1 : t1)}
+              {shortDate(rangeEnd || bands.length ? t1 - 1 : t1)}
             </text>
           )}
           {series.map((s, i) => {

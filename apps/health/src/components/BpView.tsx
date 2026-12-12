@@ -5,7 +5,8 @@ import type { HealthApi } from '../useHealth';
 import type { Nav, VitalForm } from '../App';
 import { fmtDateTime, parseNum } from '../format';
 import { TrendChart } from './TrendChart';
-import { AttentionReasons, Badge, NumField, RangeSeg, sinceOf, useTimeInput, VitalFormShell } from './vital';
+import { AttentionReasons, Badge, NumField, useTimeInput, VitalFormShell } from './vital';
+import { StatsPeriodHeading, useStatsPeriod } from './StatsPeriod';
 
 export function BpView({ api, snap, nav, form }: { api: HealthApi; snap: HealthSnapshot; nav: Nav; form: VitalForm | null }) {
   const [selected, setSelected] = useState<BloodPressure | null>(null);
@@ -73,15 +74,12 @@ function AverageCard({ snap }: { snap: HealthSnapshot }) {
 }
 
 function BpTrend({ snap }: { snap: HealthSnapshot }) {
-  const [range, setRange] = useState(90);
+  const period = useStatsPeriod(90);
   const [showPulse, setShowPulse] = useState(false);
-  const list = snap.bp.filter((x) => x.time >= sinceOf(range));
+  const list = snap.bp.filter((x) => period.contains(x.time));
   return (
     <section className="card">
-      <div className="chart-head">
-        <h2>趨勢</h2>
-        <RangeSeg value={range} onChange={setRange} />
-      </div>
+      <StatsPeriodHeading period={period} />
       <div className="chips">
         <button className={!showPulse ? 'active' : ''} onClick={() => setShowPulse(false)}>
           血壓
@@ -92,12 +90,14 @@ function BpTrend({ snap }: { snap: HealthSnapshot }) {
       </div>
       {showPulse ? (
         <TrendChart
+          dateRange={period.range}
           points={list.filter((x) => x.pulse != null).map((x) => ({ time: x.time, value: x.pulse! }))}
           unit="次/分"
           format={(v) => String(Math.round(v))}
         />
       ) : (
         <TrendChart
+          dateRange={period.range}
           series={[
             { label: '收縮壓', points: list.map((x) => ({ time: x.time, value: x.systolic })) },
             { label: '舒張壓', points: list.map((x) => ({ time: x.time, value: x.diastolic })) },

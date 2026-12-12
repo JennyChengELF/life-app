@@ -5,7 +5,8 @@ import type { HealthApi } from '../useHealth';
 import type { Nav, VitalForm } from '../App';
 import { fmtDateTime, parseNum } from '../format';
 import { TrendChart } from './TrendChart';
-import { AttentionReasons, Badge, Choice, NumField, RangeSeg, sinceOf, useTimeInput, VitalFormShell } from './vital';
+import { AttentionReasons, Badge, Choice, NumField, useTimeInput, VitalFormShell } from './vital';
+import { StatsPeriodHeading, useStatsPeriod } from './StatsPeriod';
 
 export function GlucoseView({ api, snap, nav, form }: { api: HealthApi; snap: HealthSnapshot; nav: Nav; form: VitalForm | null }) {
   const used = GLUCOSE_TIMINGS.filter((t) => snap.glucose.some((x) => x.timing === t));
@@ -46,18 +47,15 @@ export function GlucoseView({ api, snap, nav, form }: { api: HealthApi; snap: He
 }
 
 function GlucoseTrend({ list, mixed }: { list: BloodGlucose[]; mixed: boolean }) {
-  const [range, setRange] = useState(90);
-  const pts = list.filter((x) => x.time >= sinceOf(range)).map((x) => ({ time: x.time, value: x.mgdl }));
+  const period = useStatsPeriod(90);
+  const pts = list.filter((x) => period.contains(x.time)).map((x) => ({ time: x.time, value: x.mgdl }));
   return (
     <section className="card">
-      <div className="chart-head">
-        <h2>趨勢</h2>
-        <RangeSeg value={range} onChange={setRange} />
-      </div>
+      <StatsPeriodHeading period={period} />
       {mixed ? (
         <p className="muted small">不同測量時機的標準不一樣，點上面的時機分開看趨勢。</p>
       ) : (
-        <TrendChart points={pts} unit="mg/dL" format={(v) => String(Math.round(v))} />
+        <TrendChart points={pts} unit="mg/dL" format={(v) => String(Math.round(v))} dateRange={period.range} />
       )}
     </section>
   );

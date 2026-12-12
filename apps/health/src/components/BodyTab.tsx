@@ -5,13 +5,7 @@ import type { HealthApi } from '../useHealth';
 import { fieldLabel, fmt, fmtDateTime } from '../format';
 import { TrendChart } from './TrendChart';
 import { RecordHistory } from './RecordHistory';
-
-const RANGES = [
-  { key: 30, label: '30 天' },
-  { key: 90, label: '90 天' },
-  { key: 365, label: '1 年' },
-  { key: 0, label: '全部' },
-] as const;
+import { StatsPeriodHeading, useStatsPeriod } from './StatsPeriod';
 
 /** 身體分頁：最新數值、趨勢、紀錄 */
 export function BodyTab({ api, snap, showPersonalPeriods, onEdit }: {
@@ -53,7 +47,7 @@ function TrendCard({ snap, fields, onEdit, loadPeriodCycles }: {
   snap: HealthSnapshot; fields: BodyFieldKey[]; onEdit: (record: BodyMeasurement) => void; loadPeriodCycles?: HealthApi['loadPeriodCycles'];
 }) {
   const [key, setKey] = useState<BodyFieldKey>(fields[0] ?? 'kg');
-  const [range, setRange] = useState<number>(90);
+  const period = useStatsPeriod(90);
   const [mode, setMode] = useState<'record' | BodyTrendPeriod>('record');
   const [periods, setPeriods] = useState<PeriodCycle[]>([]);
   const [periodsUnavailable, setPeriodsUnavailable] = useState(false);
@@ -73,22 +67,27 @@ function TrendCard({ snap, fields, onEdit, loadPeriodCycles }: {
     });
     return () => { active = false; };
   }, [showPeriods, loadPeriodCycles, snap.loadedAt]);
-  const since = range ? Date.now() - range * 86400000 : -Infinity;
+  const records = snap.body.filter((record) => period.contains(record.time));
   const source = snap.body
     .map((m) => ({ time: m.time, date: m.date, timing: m.timing, value: bodyValue(m, k, snap) }))
     .filter((p): p is typeof p & { value: number } => p.value != null);
-  const averages = mode === 'record' ? [] : bodyTrendAverages(source, mode);
+  const visibleSource = source.filter((point) => period.contains(point.time));
+  const averages = mode === 'record' ? [] : bodyTrendAverages(visibleSource, mode);
   const series = BODY_TIMINGS.map((timing) => ({
     label: timing,
     points: mode === 'record'
-      ? source.filter((p) => p.timing === timing && p.time >= since).map((p) => ({ time: p.time, value: p.value }))
-      : averages.filter((p) => p.timing === timing && p.time >= since).map((p) => ({
-        time: p.time,
-        value: p.value,
-        label: mode === 'week'
-          ? `${shortDate(p.startDate)}～${shortDate(p.endDate)}（${p.days} 天）`
-          : `${p.startDate.slice(0, 7).replace('-', '/')}（${p.days} 天）`,
-      })),
+      ? visibleSource.filter((p) => p.timing === timing).map((p) => ({ time: p.time, value: p.value }))
+      : averages.filter((p) => p.timing === timing).map((p) => {
+        const start = period.range && p.startDate < period.range.startDate ? period.range.startDate : p.startDate;
+        const end = period.range && p.endDate > period.range.endDate ? period.range.endDate : p.endDate;
+        return {
+          time: Math.max(p.time, period.range?.start ?? -Infinity),
+          value: p.value,
+          label: mode === 'week'
+            ? `${shortDate(start)}～${shortDate(end)}（${p.days} 天）`
+            : `${p.startDate.slice(0, 7).replace('-', '/')}（${p.days} 天）`,
+        };
+      }),
   }));
   const f = bodyField(k);
   const latestDate = source.reduce((latest, { date }) => date > latest ? date : latest, '');
@@ -103,16 +102,7 @@ function TrendCard({ snap, fields, onEdit, loadPeriodCycles }: {
   } : undefined;
   return (
     <section className={k === 'kg' ? 'card weight-trend' : 'card'}>
-      <div className="chart-head">
-        <h2>趨勢</h2>
-        <div className="seg">
-          {RANGES.map((r) => (
-            <button key={r.key} className={range === r.key ? 'active' : ''} onClick={() => setRange(r.key)}>
-              {r.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <StatsPeriodHeading period={period} />
       <div className="seg trend-mode">
         <button className={mode === 'record' ? 'active' : ''} onClick={() => setMode('record')}>每筆</button>
         <button className={mode === 'week' ? 'active' : ''} onClick={() => setMode('week')}>每週平均</button>
@@ -125,10 +115,10 @@ function TrendCard({ snap, fields, onEdit, loadPeriodCycles }: {
           </button>
         ))}
       </div>
-      <TrendChart series={series} unit={f.unit} format={(v) => fmt(k, v)} dayBands={periodBands} />
+      <TrendChart series={series} unit={f.unit} format={(v) => fmt(k, v)} dateRange={period.range} dayBands={periodBands} />
       {showPeriods && periodsUnavailable && <p className="muted small">暫時無法讀取生理期紀錄。</p>}
       {mode !== 'record' && <p className="muted small">同一天同一時段有多筆時先取當天平均；沒有量的日期不列入平均天數。</p>}
-      <RecordHistory records={snap.body.filter((record) => record.time >= since)} describe={(record) => `${record.timing}・${fmt('kg', record.kg)} kg`} onEdit={onEdit} />
+      <RecordHistory records={records} describe={(record) => `${record.timing}・${fmt('kg', record.kg)} kg`} onEdit={onEdit} />
     </section>
   );
 }
