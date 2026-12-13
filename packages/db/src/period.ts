@@ -397,8 +397,12 @@ export class PeriodStore {
       seenDates.set(date!, day);
       days.push(day);
     }
-    if (repairMissingIds && cycleFixes.length) await this.b.update('periodCycles', cycleFixes);
-    if (repairMissingIds && dayFixes.length) await this.b.update('periodDays', dayFixes);
+    const repairs = repairMissingIds ? [
+      { table: 'periodCycles' as const, update: cycleFixes },
+      { table: 'periodDays' as const, update: dayFixes },
+    ].filter(({ update }) => update.length) : [];
+    if (repairs.length && this.b.writeBatch) await this.b.writeBatch(repairs);
+    else for (const { table, update } of repairs) await this.b.update(table, update);
     return { loadedAt: now, cycles, days: days.filter((d) => !duplicateDates.has(d.date)).sort((a, b) => a.date.localeCompare(b.date)), settings, issues };
   }
 

@@ -52,7 +52,7 @@ export function usePeriod() {
 
   const load = useCallback(async () => {
     if (!initPromise.current) {
-      initPromise.current = backend.init().catch((e) => {
+      initPromise.current = (backend instanceof SheetsBackend ? backend.init(['period', 'health']) : backend.init()).catch((e) => {
         initPromise.current = null;
         throw e;
       });

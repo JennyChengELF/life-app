@@ -831,11 +831,15 @@ export class HealthStore {
     const pt = triage('healthBloodPressure', bpRows, checkBpRow, now);
     const gt = triage('healthBloodGlucose', gluRows, checkGlucoseRow, now);
     const tt = triage('healthTemperature', tempRows, checkTempRow, now);
-    if (bt.fixes.length) await this.b.update('healthBodyMeasurements', bt.fixes);
-    if (ot.fixes.length) await this.b.update('healthOccasionalMeasurements', ot.fixes);
-    if (pt.fixes.length) await this.b.update('healthBloodPressure', pt.fixes);
-    if (gt.fixes.length) await this.b.update('healthBloodGlucose', gt.fixes);
-    if (tt.fixes.length) await this.b.update('healthTemperature', tt.fixes);
+    const measurementFixes = [
+      { table: 'healthBodyMeasurements' as const, update: bt.fixes },
+      { table: 'healthOccasionalMeasurements' as const, update: ot.fixes },
+      { table: 'healthBloodPressure' as const, update: pt.fixes },
+      { table: 'healthBloodGlucose' as const, update: gt.fixes },
+      { table: 'healthTemperature' as const, update: tt.fixes },
+    ].filter(({ update }) => update.length);
+    if (measurementFixes.length && this.b.writeBatch) await this.b.writeBatch(measurementFixes);
+    else for (const { table, update } of measurementFixes) await this.b.update(table, update);
     const byTime = (a: { time: number }, b: { time: number }) => a.time - b.time;
     const bp: BloodPressure[] = pt.valid
       .map((r) => ({ ...baseOf(r), systolic: Number(r.values.systolic), diastolic: Number(r.values.diastolic), pulse: num(r.values.pulse) }))

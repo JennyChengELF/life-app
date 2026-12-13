@@ -52,7 +52,7 @@ export function useCalendar() {
   const load = useCallback(async () => {
     const taiwanCalendarUpdated = await loadTaiwanCalendar();
     if (!initPromise.current) {
-      initPromise.current = backend.init().catch((e) => {
+      initPromise.current = (backend instanceof SheetsBackend ? backend.init(['calendar', 'hub']) : backend.init()).catch((e) => {
         initPromise.current = null;
         throw e;
       });

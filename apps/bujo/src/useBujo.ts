@@ -18,6 +18,7 @@ export function useBujo() {
   const started = useRef(false);
   const initialized = useRef(false);
   const working = useRef(false);
+  const loadedAt = useRef(0);
 
   const load = async () => {
     if (!initialized.current) {
@@ -34,6 +35,7 @@ export function useBujo() {
       initialized.current = true;
     }
     setSnap(await store.load());
+    loadedAt.current = Date.now();
     setStatus('ready');
   };
 
@@ -89,7 +91,8 @@ export function useBujo() {
 
   useEffect(() => {
     if (status !== 'ready') return;
-    const refreshLinkedEvents = () => { void run(load); };
+    // 短時間切換視窗沿用目前快取；跨 APP 返回會重新載入頁面，手動重新整理也不受影響。
+    const refreshLinkedEvents = () => { if (Date.now() - loadedAt.current >= 30_000) void run(load); };
     window.addEventListener('focus', refreshLinkedEvents);
     return () => window.removeEventListener('focus', refreshLinkedEvents);
   }, [status]);

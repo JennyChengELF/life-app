@@ -31,10 +31,12 @@ export function useHub() {
   const [busy, setBusy] = useState(false);
   const initPromise = useRef<Promise<void> | null>(null);
   const taiwanCalendarPromise = useRef<Promise<void> | null>(null);
+  const loadedAt = useRef(0);
 
   const load = useCallback(async () => {
     if (!initPromise.current) {
-      initPromise.current = backend.init().catch((e) => {
+      initPromise.current = (backend instanceof SheetsBackend
+        ? backend.init(['water', 'health', 'bowel', 'hub', 'money', 'calendar']) : backend.init()).catch((e) => {
         initPromise.current = null;
         throw e;
       });
@@ -57,6 +59,7 @@ export function useHub() {
     setWaterSnap(w);
     setHealthSnap(h);
     setBowelSnap(b);
+    loadedAt.current = Date.now();
     setStatus('ready');
     setError(null);
   }, [backend, water, health, bowel, money, calendar, hubStore]);
@@ -113,8 +116,10 @@ export function useHub() {
 
   // 從各 APP 改完回來（瀏覽器返回、切回分頁）時重新讀取
   useEffect(() => {
-    const onShow = (e: PageTransitionEvent) => e.persisted && status === 'ready' && refresh();
-    const onVisible = () => document.visibilityState === 'visible' && status === 'ready' && refresh();
+    // （2026-12-13 使用者決定：切回分頁時沿用快取，過期才重讀，避免短時間重複消耗配額。）
+    const stale = () => Date.now() - loadedAt.current >= 30_000;
+    const onShow = (e: PageTransitionEvent) => e.persisted && status === 'ready' && stale() && refresh();
+    const onVisible = () => document.visibilityState === 'visible' && status === 'ready' && stale() && refresh();
     window.addEventListener('pageshow', onShow);
     document.addEventListener('visibilitychange', onVisible);
     return () => {

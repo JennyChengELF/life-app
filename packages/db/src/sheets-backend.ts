@@ -1,6 +1,6 @@
 /** Google 試算表後端：透過 Sheets API / Drive API 讀寫使用者自己的試算表。 */
 import type { Backend, RowUpdate, RowValues, TableRow, TableWrite } from './backend';
-import { ConflictError, matchesRawRow } from './backend';
+import { ConflictError, GoogleNetworkError, GoogleQuotaError, GoogleRequestError, matchesRawRow } from './backend';
 import { decodeCell, encodeCell, type CellValue } from './codec';
 import type { GoogleAuth } from './google-auth';
 import { AuthError } from './google-auth';
@@ -25,6 +25,12 @@ const MARKED_KEY = 'life.marked';
 /** 429 重試前等待的毫秒數（每分鐘額度，最多等約 1 分鐘） */
 const RETRY_DELAYS = [2000, 5000, 10000, 20000, 30000];
 const READ_PARAMS = 'valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER';
+/** Google 建議避免太大的單次內容；集中控管，不能由各 APP 自行逐列呼叫。 */
+const MAX_BATCH_RANGES = 20;
+const MAX_WRITE_ITEMS = 500;
+const MAX_WRITE_BODY_CHARS = 1_500_000;
+const MAX_APPEND_ROWS = 200;
+const WRITE_BATCH_DELAY_MS = 250;
 
 /** A1 表示法中的工作表名稱（加單引號） */
 const q = (title: string) => `'${title.replace(/'/g, "''")}'`;
@@ -44,14 +50,25 @@ export function colLetter(index: number): string {
   return s;
 }
 
-class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
+class ApiError extends GoogleRequestError {}
+
+const chunks = <T>(items: T[], size: number) => Array.from(
+  { length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size),
+);
+const sizedChunks = <T>(items: T[], maxItems: number, maxChars: number) => {
+  const groups: T[][] = [];
+  let current: T[] = [];
+  let size = 0;
+  for (const item of items) {
+    const itemSize = JSON.stringify(item).length;
+    if (current.length && (current.length >= maxItems || size + itemSize > maxChars)) {
+      groups.push(current); current = []; size = 0;
+    }
+    current.push(item); size += itemSize;
   }
-}
+  if (current.length) groups.push(current);
+  return groups;
+};
 
 export class SheetsBackend implements Backend {
   readonly kind = 'sheets' as const;
@@ -72,7 +89,7 @@ export class SheetsBackend implements Backend {
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(init.headers ?? {}) },
         });
       } catch {
-        throw new Error('連不上 Google，請檢查網路');
+        throw new GoogleNetworkError();
       }
       if (res.status !== 429 || attempt >= RETRY_DELAYS.length) break;
       await new Promise((r) => setTimeout(r, RETRY_DELAYS[attempt] + Math.random() * 1000));
@@ -81,6 +98,7 @@ export class SheetsBackend implements Backend {
       this.auth.invalidate();
       throw new AuthError('Google 連線已過期，請重新連線');
     }
+    if (res.status === 429) throw new GoogleQuotaError();
     if (!res.ok) {
       let msg = `${res.status}`;
       try {
@@ -92,7 +110,10 @@ export class SheetsBackend implements Backend {
       const file = (Object.keys(this.ids) as FileKey[]).find((key) => url.startsWith(`${SHEETS}/${this.ids[key]}`)
         && /^(?:$|[/:?])/.test(url.slice(`${SHEETS}/${this.ids[key]}`.length)));
       const location = file ? this.errorLocation(file, url, init, msg) : '';
-      throw new ApiError(res.status, `Google 回應錯誤${location}：${msg}`);
+      const tooLarge = res.status === 413 || res.status === 414 || /(?:too large|request.*size|url.*long|exceeds.*limit)/i.test(msg);
+      throw new ApiError(res.status, tooLarge
+        ? `Google Sheets 請求過大${location}，請縮小單批資料後再試`
+        : `Google Sheets 請求失敗${location}（${res.status}）：${msg}`, tooLarge);
     }
     return res.status === 204 ? (undefined as T) : res.json();
   }
@@ -502,55 +523,115 @@ export class SheetsBackend implements Backend {
         return c && h in r ? encodeCell(c.type, r[h]) : '';
       }),
     );
-    const res = await this.api(
-      `${SHEETS}/${id}/values/${encodeURIComponent(`${q(table)}!A1`)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
-      { method: 'POST', body: JSON.stringify({ values }) },
-    );
-    const m = String(res.updates?.updatedRange ?? '').match(/![A-Z]+(\d+)/);
-    const start = m ? Number(m[1]) : NaN;
-    return rows.map((_, i) => start + i);
+    const rowNumbers: number[] = [];
+    const groups = sizedChunks(values, MAX_APPEND_ROWS, MAX_WRITE_BODY_CHARS);
+    for (const [groupIndex, group] of groups.entries()) {
+      const res = await this.api(
+        `${SHEETS}/${id}/values/${encodeURIComponent(`${q(table)}!A1`)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+        { method: 'POST', body: JSON.stringify({ values: group }) },
+      );
+      const match = String(res.updates?.updatedRange ?? '').match(/![A-Z]+(\d+)/);
+      const start = match ? Number(match[1]) : NaN;
+      rowNumbers.push(...group.map((_, index) => start + index));
+      if (groupIndex < groups.length - 1) await this.pause();
+    }
+    return rowNumbers;
   }
 
-  private async checkExpectedRows(table: TableName, updates: RowUpdate[]) {
-    const checks = updates.filter((update) => update.expectRaw);
-    if (!checks.length) return;
-    const id = this.sid(TABLES[table].file);
-    const [rows, formulas] = await Promise.all([
-      this.read(table),
-      this.api(`${SHEETS}/${id}/values/${encodeURIComponent(q(table))}?valueRenderOption=FORMULA`),
-    ]);
-    const byNumber = new Map(rows.map((row) => [row.rowNumber, row.raw]));
-    const grid: unknown[][] = formulas.values ?? [];
-    const columns = new Map((grid[0] ?? []).map((cell, i) => [String(cell).trim(), i]));
-    for (const { rowNumber, expectRaw, values } of checks) {
-      const row = grid[rowNumber - 1];
-      if (!matchesRawRow(byNumber.get(rowNumber), expectRaw!)) throw new ConflictError();
-      // 有些公式顯示空字串，這種欄位仍視為使用者已填寫。
-      for (const name of Object.keys(values)) {
-        if (String(row?.[columns.get(name) ?? -1] ?? '').startsWith('=')) delete values[name];
-      }
+  private async batchGet(id: string, ranges: string[], params = READ_PARAMS) {
+    const results: any[] = [];
+    for (const [index, group] of chunks(ranges, MAX_BATCH_RANGES).entries()) {
+      const query = group.map((range) => `ranges=${encodeURIComponent(range)}`).join('&');
+      const res = await this.api(`${SHEETS}/${id}/values:batchGet?${query}&${params}`);
+      results.push(...(res.valueRanges ?? []));
+      if (index < Math.ceil(ranges.length / MAX_BATCH_RANGES) - 1) await this.pause();
+    }
+    return results;
+  }
+
+  /**
+   * （2026-12-13 使用者決定：禁止把大量單格組成 batchGet。）
+   * 每張工作表最多使用一個連續區間核對；大量隨記／用藥補欄也不會拉長網址。
+   */
+  private async checkExpectedUpdates(writes: TableWrite[]) {
+    const groups = writes.flatMap(({ table, update = [] }) => update.length ? [{ table, updates: update }] : []);
+    if (!groups.length) return;
+    const file = TABLES[groups[0].table].file;
+    const id = this.sid(file);
+    const rawGroups = groups.flatMap(({ table, updates }) => {
+      const checks = updates.filter((update) => update.expectRaw);
+      if (!checks.length) return [];
+      const rows = checks.map(({ rowNumber }) => rowNumber);
+      const header = this.header(table);
+      return [{ table, checks, start: Math.min(...rows), end: Math.max(...rows), header,
+        range: `${q(table)}!A${Math.min(...rows)}:${colLetter(header.length - 1)}${Math.max(...rows)}` }];
+    });
+    if (rawGroups.length) {
+      const ranges = rawGroups.map(({ range }) => range);
+      const [rendered, formulas] = await Promise.all([
+        this.batchGet(id, ranges),
+        this.batchGet(id, ranges, 'valueRenderOption=FORMULA&dateTimeRenderOption=SERIAL_NUMBER'),
+      ]);
+      rawGroups.forEach(({ checks, start, header }, groupIndex) => {
+        const values: unknown[][] = rendered[groupIndex]?.values ?? [];
+        const formulaValues: unknown[][] = formulas[groupIndex]?.values ?? [];
+        for (const update of checks) {
+          const row = values[update.rowNumber - start] ?? [];
+          const formulaRow = formulaValues[update.rowNumber - start] ?? [];
+          const actual = Object.fromEntries(Object.keys(update.expectRaw!).map((name) => [name, row[header.indexOf(name)]]));
+          if (!matchesRawRow(actual, update.expectRaw!)) throw new ConflictError();
+          // 有些公式顯示空字串，這種欄位仍視為使用者已填寫。
+          for (const name of Object.keys(update.values)) {
+            if (String(formulaRow[header.indexOf(name)] ?? '').startsWith('=')) delete update.values[name];
+          }
+        }
+      });
+    }
+    const idGroups = groups.flatMap(({ table, updates }) => {
+      const checks = updates.filter((update) => update.expectId !== undefined && !update.expectRaw);
+      const idIndex = this.header(table).indexOf('id');
+      if (!checks.length || idIndex < 0) return [];
+      const rows = checks.map(({ rowNumber }) => rowNumber);
+      const start = Math.min(...rows), end = Math.max(...rows), column = colLetter(idIndex);
+      return [{ checks, start, range: `${q(table)}!${column}${start}:${column}${end}` }];
+    });
+    if (idGroups.length) {
+      const values = await this.batchGet(id, idGroups.map(({ range }) => range), 'valueRenderOption=UNFORMATTED_VALUE');
+      idGroups.forEach(({ checks, start }, groupIndex) => checks.forEach((update) => {
+        const actual = String(values[groupIndex]?.values?.[update.rowNumber - start]?.[0] ?? '');
+        if (actual !== update.expectId) throw new ConflictError();
+      }));
+    }
+  }
+
+  private pause() {
+    return new Promise((resolve) => setTimeout(resolve, WRITE_BATCH_DELAY_MS));
+  }
+
+  private async sendValueUpdates(id: string, data: object[]) {
+    const groups = sizedChunks(data, MAX_WRITE_ITEMS, MAX_WRITE_BODY_CHARS);
+    for (const [index, group] of groups.entries()) {
+      await this.api(`${SHEETS}/${id}/values:batchUpdate`, {
+        method: 'POST', body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data: group }),
+      });
+      if (index < groups.length - 1) await this.pause();
+    }
+  }
+
+  private async sendBatchRequests(id: string, requests: object[]) {
+    const groups = sizedChunks(requests, MAX_WRITE_ITEMS, MAX_WRITE_BODY_CHARS);
+    for (const [index, group] of groups.entries()) {
+      await this.api(`${SHEETS}/${id}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: group }) });
+      if (index < groups.length - 1) await this.pause();
     }
   }
 
   async update(table: TableName, updates: RowUpdate[]) {
     if (!updates.length) return;
-    await this.checkExpectedRows(table, updates);
+    await this.checkExpectedUpdates([{ table, update: updates }]);
     const id = this.sid(TABLES[table].file);
     const header = this.header(table);
     const cols = TABLES[table].columns as ColumnDef[];
-    const idIdx = header.indexOf('id');
-
-    // 寫入前確認 id 沒變（使用者可能在試算表插入 / 刪除了列）
-    const checks = updates.filter((u) => u.expectId !== undefined && !u.expectRaw);
-    if (checks.length && idIdx >= 0) {
-      const ranges = checks.map((u) => `ranges=${encodeURIComponent(`${q(table)}!${colLetter(idIdx)}${u.rowNumber}`)}`).join('&');
-      const res = await this.api(`${SHEETS}/${id}/values:batchGet?${ranges}`);
-      checks.forEach((u, i) => {
-        const actual = String(res.valueRanges?.[i]?.values?.[0]?.[0] ?? '');
-        if (actual !== u.expectId) throw new ConflictError();
-      });
-    }
-
     const data = updates.flatMap((u) =>
       Object.entries(u.values).map(([name, v]) => {
         const idx = header.indexOf(name);
@@ -560,10 +641,7 @@ export class SheetsBackend implements Backend {
       }),
     );
     if (!data.length) return;
-    await this.api(`${SHEETS}/${id}/values:batchUpdate`, {
-      method: 'POST',
-      body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data }),
-    });
+    await this.sendValueUpdates(id, data);
   }
 
   /** 只建立公開股票代號的估值公式；報價進試算表後由 APP 再讀取。 */
@@ -623,18 +701,9 @@ export class SheetsBackend implements Backend {
     if (!writes.length) return;
     const file = TABLES[writes[0].table].file;
     if (writes.some(({ table }) => TABLES[table].file !== file)) throw new Error('批次寫入需要使用同一份試算表');
-    await Promise.all(writes.map(({ table, update = [] }) => this.checkExpectedRows(table, update)));
+    await this.checkExpectedUpdates(writes);
     const id = this.sid(file);
-    const checks = writes.flatMap(({ table, update = [] }) => update
-      .filter((row) => row.expectId !== undefined && !row.expectRaw)
-      .map((row) => ({ row, range: `${q(table)}!${colLetter(this.header(table).indexOf('id'))}${row.rowNumber}` })));
-    const [meta, checked] = await Promise.all([
-      this.api(`${SHEETS}/${id}?fields=sheets.properties(title,sheetId)`),
-      checks.length ? this.api(`${SHEETS}/${id}/values:batchGet?${checks.map(({ range }) => `ranges=${encodeURIComponent(range)}`).join('&')}`) : null,
-    ]);
-    checks.forEach(({ row }, i) => {
-      if (String(checked?.valueRanges?.[i]?.values?.[0]?.[0] ?? '') !== row.expectId) throw new ConflictError();
-    });
+    const meta = await this.api(`${SHEETS}/${id}?fields=sheets.properties(title,sheetId)`);
     const ids = new Map<string, number>((meta.sheets ?? []).map((s: any) => [s.properties.title, s.properties.sheetId]));
     const cell = (type: ColDefType, value: CellValue) => {
       if (value == null) return {};
@@ -657,8 +726,8 @@ export class SheetsBackend implements Backend {
         if (!type || !header.includes(name)) throw new Error(`欄位不存在：${table}.${name}`);
         return cell(type, value);
       };
-      if (append.length) {
-        const rows = append.map((row) => {
+      for (const appendGroup of sizedChunks(append, MAX_APPEND_ROWS, MAX_WRITE_BODY_CHARS / 2)) {
+        const rows = appendGroup.map((row) => {
           for (const name of Object.keys(row)) if (!columns.has(name) || !header.includes(name)) throw new Error(`欄位不存在：${table}.${name}`);
           return { values: header.map((name) => Object.hasOwn(row, name) ? field(name, row[name]) : {}) };
         });
@@ -674,7 +743,7 @@ export class SheetsBackend implements Backend {
         }
       }
     }
-    if (requests.length) await this.api(`${SHEETS}/${id}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests }) });
+    if (requests.length) await this.sendBatchRequests(id, requests);
   }
 }
 

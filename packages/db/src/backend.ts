@@ -57,3 +57,24 @@ export class ConflictError extends Error {
     this.name = 'ConflictError';
   }
 }
+
+export class GoogleNetworkError extends Error {
+  constructor() {
+    super('連不上 Google，請檢查網路連線後再試一次');
+    this.name = 'GoogleNetworkError';
+  }
+}
+
+export class GoogleQuotaError extends Error {
+  constructor() {
+    super('Google Sheets API 配額已超過（429），請稍後再試');
+    this.name = 'GoogleQuotaError';
+  }
+}
+
+export class GoogleRequestError extends Error {
+  constructor(public status: number, message: string, public tooLarge = false) {
+    super(message);
+    this.name = 'GoogleRequestError';
+  }
+}

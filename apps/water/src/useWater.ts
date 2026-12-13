@@ -51,7 +51,7 @@ export function useWater() {
 
   const load = useCallback(async () => {
     if (!initPromise.current) {
-      initPromise.current = backend.init().catch((e) => {
+      initPromise.current = (backend instanceof SheetsBackend ? backend.init(['water', 'health']) : backend.init()).catch((e) => {
         initPromise.current = null; // 失敗的話下次再試
         throw e;
       });

@@ -30,6 +30,7 @@ export function useHealth() {
   const [toast, setToast] = useState<Toast | null>(null);
   /** 初始化（確認試算表）只做一次；同時呼叫的會共用同一個 */
   const initPromise = useRef<Promise<void> | null>(null);
+  const periodInitPromise = useRef<Promise<void> | null>(null);
   const toastTimer = useRef<number>();
 
   const showToast = useCallback((t: Omit<Toast, 'id'>, ms = 6000) => {
@@ -52,7 +53,7 @@ export function useHealth() {
 
   const load = useCallback(async () => {
     if (!initPromise.current) {
-      initPromise.current = backend.init().catch((e) => {
+      initPromise.current = (backend instanceof SheetsBackend ? backend.init(['health', 'hub']) : backend.init()).catch((e) => {
         initPromise.current = null; // 失敗的話下次再試
         throw e;
       });
@@ -138,7 +139,12 @@ export function useHealth() {
     [store, load, handleError],
   );
 
-  const loadPeriodCycles = useCallback(async () => (await periodStore.load(Date.now(), { repairMissingIds: false })).cycles, [periodStore]);
+  const loadPeriodCycles = useCallback(async () => {
+    periodInitPromise.current ??= (backend instanceof SheetsBackend ? backend.init(['period']) : backend.init())
+      .catch((e) => { periodInitPromise.current = null; throw e; });
+    await periodInitPromise.current;
+    return (await periodStore.load(Date.now(), { repairMissingIds: false })).cycles;
+  }, [backend, periodStore]);
   const runConditions = async (action: (store: ConditionStore) => Promise<void>) => (
     await run(async () => { await action(conditionStore); return true; })
   ) === true;
@@ -146,6 +152,7 @@ export function useHealth() {
   const signOut = useCallback(() => {
     auth?.signOut();
     initPromise.current = null;
+    periodInitPromise.current = null;
     setSnap(null);
     setConditions(null);
     setStatus('need-connect');

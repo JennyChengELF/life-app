@@ -7,7 +7,7 @@
  */
 import type { Backend, RowUpdate, RowValues, TableRow } from './backend';
 import { newId } from './ids';
-import type { TableName } from './schema';
+import { TABLES, type TableName } from './schema';
 import { startOfDay, todayKey, toDateKey } from './time';
 import { addSharedTag, loadSharedTags, readTagIds, writeTagIds, type SharedTag } from './shared-tags';
 import { addSharedPerson } from './shared-people';
@@ -1928,7 +1928,14 @@ export class MoneyStore {
       for (const { row } of xs) issue('moneyPayments', row, [`找不到交易「${tx}」`]);
     }
 
-    for (const [t, us] of fixes) await this.b.update(t, us);
+    if (this.b.writeBatch) {
+      const files = new Map<string, { table: TableName; update: RowUpdate[] }[]>();
+      for (const [table, update] of fixes) {
+        const file = TABLES[table].file;
+        files.set(file, [...(files.get(file) ?? []), { table, update }]);
+      }
+      for (const writes of files.values()) await this.b.writeBatch(writes);
+    } else for (const [table, update] of fixes) await this.b.update(table, update);
     if (quickLines.length) {
       await this.b.append('moneyLines', quickLines);
       await this.b.update('moneyTransactions', quickClear);

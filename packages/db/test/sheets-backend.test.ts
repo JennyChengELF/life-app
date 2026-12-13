@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { blankAsset, InvestStore, memoryStorage, RETIRED_INVEST_PASTE_SHEETS, SCHEMA_VERSION, SheetsBackend, TABLES, tablesOfFile, type GoogleAuth } from '../src';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 function oldCalendarSheet(failWrite = false) {
   const storage = memoryStorage();
@@ -122,13 +122,14 @@ it('試算表原本填公式但顯示空字串時，不覆寫該儲存格', asyn
       writes.push(...JSON.parse(String(init.body)).data);
       return Response.json({});
     }
-    if (url.searchParams.get('valueRenderOption') === 'FORMULA') return Response.json({ values: [
-      header('investEvents'), values('investEvents', { ...original, originalAmount: '=IF(FALSE, 66, "")' }),
-    ] });
     return Response.json({ valueRanges: url.searchParams.getAll('ranges').map((range) => {
       const table = range.split("'")[1] as typeof tables[number];
-      return { values: [header(table), ...(range.includes('!') ? [] : table === 'investAssets'
-        ? [values(table, { ...blankAsset, id: 'stock', symbol: 'X', createdAt: 44013, updatedAt: 44013 })] : [values(table, original)])] };
+      const row = table === 'investAssets'
+        ? values(table, { ...blankAsset, id: 'stock', symbol: 'X', createdAt: 44013, updatedAt: 44013 })
+        : values(table, url.searchParams.get('valueRenderOption') === 'FORMULA'
+          ? { ...original, originalAmount: '=IF(FALSE, 66, "")' } : original);
+      if (range.endsWith('!1:1')) return { values: [header(table)] };
+      return { values: range.includes('!') ? [row] : [header(table), row] };
     }) });
   }));
   const backend = new SheetsBackend({ getToken: () => 'test-token' } as GoogleAuth);
@@ -137,4 +138,73 @@ it('試算表原本填公式但顯示空字串時，不覆寫該儲存格', asyn
   expect(events[0]).toMatchObject({ id: expect.any(String), originalAmount: null, fx: 1 });
   expect(writes.some(({ range }) => range === "'investEvents'!L2")).toBe(false);
   expect(writes.length).toBeGreaterThan(0);
+});
+
+function readyNotesSheet() {
+  const storage = memoryStorage();
+  storage.setItem('life.sheetId.notes', 'test-notes');
+  storage.setItem('life.folderId', 'test-folder');
+  storage.setItem('life.marked.test-notes', '1');
+  storage.setItem('life.filed.test-notes', '1');
+  vi.stubGlobal('localStorage', storage);
+  const tables = tablesOfFile('notes');
+  const headers = new Map(tables.map((table) => [table, TABLES[table].columns.map(({ name }) => name)]));
+  const checkedRanges: string[] = [];
+  const writes: any[] = [];
+  let failure: number | 'network' | null = null;
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init: RequestInit) => {
+    const url = new URL(input);
+    if (url.hostname !== 'sheets.googleapis.com') return Response.json({ id: 'test-folder', trashed: false });
+    const operation = url.pathname.split('/test-notes').at(-1)!;
+    if (operation === '') return Response.json({ sheets: [...tables, '說明'].map((title, sheetId) => ({
+      properties: { title, sheetId, gridProperties: { columnCount: 26 } },
+    })) });
+    if (operation === '/values:batchGet') {
+      const ranges = url.searchParams.getAll('ranges');
+      if (ranges.every((range) => range.endsWith('!1:1'))) return Response.json({ valueRanges: ranges.map((range) => {
+        const table = range.split("'")[1] as typeof tables[number];
+        return { values: [headers.get(table)] };
+      }) });
+      checkedRanges.push(...ranges);
+      return Response.json({ valueRanges: ranges.map((range) => {
+        const match = /([A-Z]+)(\d+):[A-Z]+(\d+)$/.exec(range)!;
+        return { values: Array.from({ length: Number(match[3]) - Number(match[2]) + 1 }, (_, index) => [`id-${Number(match[2]) + index}`]) };
+      }) });
+    }
+    if (failure === 'network') throw new TypeError('offline');
+    if (failure) return Response.json({ error: { message: failure === 413 ? 'Request payload too large' : 'Quota exceeded' } }, { status: failure });
+    if (operation === '/values:batchUpdate') writes.push(JSON.parse(String(init.body)));
+    return Response.json({});
+  }));
+  return { backend: new SheetsBackend({ getToken: () => 'test-token' } as GoogleAuth), checkedRanges, writes,
+    fail: (value: typeof failure) => { failure = value; } };
+}
+
+it('大量更新只用連續 id 區間核對，並依共用上限分批寫入', async () => {
+  const { backend, checkedRanges, writes } = readyNotesSheet();
+  await backend.init(['notes']);
+  await backend.update('lifeNotes', Array.from({ length: 1200 }, (_, index) => ({
+    rowNumber: index + 2, expectId: `id-${index + 2}`, values: { updatedAt: 1_800_000_000_000 + index },
+  })));
+  expect(checkedRanges).toHaveLength(1);
+  expect(checkedRanges[0]).toMatch(/'lifeNotes'![A-Z]+2:[A-Z]+1201$/);
+  expect(writes).toHaveLength(3);
+  expect(writes.flatMap(({ data }) => data)).toHaveLength(1200);
+});
+
+it('Google Sheets 錯誤會區分網路、配額與請求過大', async () => {
+  const state = readyNotesSheet();
+  await state.backend.init(['notes']);
+  state.fail('network');
+  await expect(state.backend.append('lifeNotes', [{ date: '2026-12-13', content: '離線' }])).rejects.toThrow('檢查網路連線');
+
+  state.fail(413);
+  await expect(state.backend.append('lifeNotes', [{ date: '2026-12-13', content: '太大' }])).rejects.toThrow('請求過大');
+
+  vi.useFakeTimers();
+  state.fail(429);
+  const quota = state.backend.append('lifeNotes', [{ date: '2026-12-13', content: '配額' }]);
+  const quotaResult = expect(quota).rejects.toThrow('配額已超過');
+  await vi.runAllTimersAsync();
+  await quotaResult;
 });

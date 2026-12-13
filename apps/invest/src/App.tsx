@@ -67,6 +67,7 @@ export function App() {
   const cashInitialized = useRef<Promise<void> | null>(null);
   const organizationInitialized = useRef<Promise<void> | null>(null);
   const loadedRoute = useRef(false);
+  const quotesLoaded = useRef(false);
   const store = bridge.investments;
 
   async function loadMoney() {
@@ -137,7 +138,8 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (tab !== 'stats' || !snap) return;
+    if (tab !== 'stats' || !snap || quotesLoaded.current) return;
+    quotesLoaded.current = true;
     void run(async () => {
       const result = await refreshQuotes(store, snap.assets);
       await load();
