@@ -1,9 +1,9 @@
-import { useState, type CSSProperties } from 'react';
-import { fmtMoney, INVEST_KINDS, investDate, type InvestAsset, type InvestEvent, type InvestPosition, type InvestSnapshot } from '@life/db';
+import { useState, type CSSProperties, type ReactNode } from 'react';
+import { fmtMoney, INVEST_KINDS, investDate, todayKey, type InvestAsset, type InvestEvent, type InvestPosition, type InvestSnapshot } from '@life/db';
 import { Icon, type IconName } from '@life/ui/icon';
 import { DateSwitcher } from '@life/ui/date-switcher';
 import { dividendHint } from './Editor';
-import { format } from './display';
+import { format, formatInvestmentAmount } from './display';
 
 export const assetKinds = [
   { kind: 'stock', label: '股票', icon: 'trend', color: '#246dcc' },
@@ -15,6 +15,7 @@ export const assetKinds = [
 const unit = (asset?: InvestAsset) => asset?.kind === 'stock' ? '股' : '單位';
 const tradeDate = (event: InvestEvent) => event.kind === 'dividend' ? event.cashDate || event.tradeDate : investDate(event);
 const tradeGroups = ['買進', '賣出', '轉換', '股利／配息', '保費與費用', '保單回饋'] as const;
+const symbolOrder = new Intl.Collator('zh-TW');
 
 function changes(events: InvestEvent[], assets: InvestAsset[]) {
   return events.flatMap((event) => {
@@ -123,7 +124,8 @@ export function AssetDirectory({ assets, positions, onOpen, onNew }: {
   return <section className="card">
     <h2>標的與保單</h2>
     {assetKinds.map(({ kind, label }) => {
-      const group = assets.filter((asset) => asset.kind === kind);
+      // （2026-12-13 使用者決定：按類型分組後依代號排序。）
+      const group = assets.filter((asset) => asset.kind === kind).sort((a, b) => symbolOrder.compare(a.symbol, b.symbol));
       return group.length > 0 && <section className="invest-trade-group" key={kind}>
         <h3>{kind === 'policy' ? '保險' : label}</h3>
         <ul className="app-row-list">{group.map((asset) => <li key={asset.id}>
@@ -139,15 +141,57 @@ export function AssetDirectory({ assets, positions, onOpen, onNew }: {
   </section>;
 }
 
+function PaidDividends({ asset, events }: { asset: InvestAsset; events: InvestEvent[] }) {
+  const through = todayKey();
+  const cash = new Map<string, number>();
+  let shares = 0;
+  for (const event of events) {
+    const date = tradeDate(event);
+    if (!date || date > through) continue;
+    if (event.kind === 'dividend' && event.cashAmount != null) {
+      const currency = event.cashCurrency.trim().toUpperCase();
+      cash.set(currency, (cash.get(currency) ?? 0) + event.cashAmount);
+    } else if (event.kind === 'stockDividend') {
+      shares += event.quantity ?? 0;
+    }
+  }
+  const amounts = [...cash].sort(([a], [b]) => a.localeCompare(b)).map(([currency, amount]) => formatInvestmentAmount(amount, currency));
+  return <div className="invest-dividend-summary">
+    <p>已配息金額 <strong>{amounts.length ? amounts.join(' · ') : '—'}</strong></p>
+    <p>已配發{unit(asset) === '股' ? '股數' : '單位數'} <strong>{format(shares)} {unit(asset)}</strong></p>
+  </div>;
+}
+
+const monthLabel = (month: string) => `${Number(month.slice(0, 4))} 年 ${Number(month.slice(5))} 月`;
+
+function AssetTradeMonth({ month, children }: { month: string; children: ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
+  return <details className="invest-trade-month" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+    <summary>{monthLabel(month)}</summary>
+    {expanded && children}
+  </details>;
+}
+
 export function AssetDetail({ asset, position, day, snap, shortages, onOpen, onBack, onEdit }: {
   asset: InvestAsset; position?: InvestPosition; day: string; snap: InvestSnapshot; shortages: Set<string>;
   onOpen: (event: InvestEvent) => void; onBack: () => void; onEdit: () => void;
 }) {
   const [month, setMonth] = useState(day.slice(0, 7));
-  const dates = changes(snap.events.filter((event) => !event.removePending &&
-    (event.asset === asset.id || event.secondAsset === asset.id)), snap.assets)
-    .filter((row) => row.asset?.id === asset.id && row.date.startsWith(month));
-  const grouped = [...new Set(dates.map(({ date }) => date))].sort((a, b) => b.localeCompare(a));
+  const listAllMonths = asset.kind === 'stock' || asset.kind === 'fund';
+  const events = snap.events.filter((event) => !event.removePending && (event.asset === asset.id || event.secondAsset === asset.id));
+  const rows = changes(events, snap.assets).filter((row) => row.asset?.id === asset.id).sort((a, b) => b.date.localeCompare(a.date));
+  const months = new Map<string, Map<string, typeof rows>>();
+  for (const row of rows) {
+    const key = row.date.slice(0, 7);
+    const dates = months.get(key) ?? new Map<string, typeof rows>();
+    const items = dates.get(row.date) ?? [];
+    items.push(row);
+    dates.set(row.date, items);
+    months.set(key, dates);
+  }
+  const renderDates = (dates: Map<string, typeof rows>) => [...dates].map(([date, items]) => <section className="invest-trade-group" key={date}>
+    <h3>{date}</h3><TradeRows rows={items} snap={snap} shortages={shortages} onOpen={onOpen} />
+  </section>);
   const changeMonth = (offset: number) => {
     const [year, current] = month.split('-').map(Number);
     const next = new Date(year, current - 1 + offset, 1);
@@ -160,20 +204,28 @@ export function AssetDetail({ asset, position, day, snap, shortages, onOpen, onB
       <h2>{asset.symbol} {asset.name}</h2>
       <p className="hint">{[assetKinds.find(({ kind }) => kind === asset.kind)?.label, asset.currency, asset.account].filter(Boolean).join(' · ')}</p>
       <p>目前持有 <strong>{format(position?.quantity ?? 0)} {unit(asset)}</strong>{value != null && ` · 市值 ${fmtMoney(value)}`}</p>
+      <PaidDividends asset={asset} events={events.filter((event) => event.asset === asset.id)} />
       {position && position.quantity > 0 && value == null && <p className="hint">待估值</p>}
+      {asset.kind === 'fund' && <div className="invest-valuation-summary">
+        <p><span>最新淨值 <strong>{format(asset.quote)}{asset.quote != null && asset.currency && ` ${asset.currency}`}</strong></span><small>報價日期 {asset.quoteDate || '—'}</small></p>
+        <p><span>估值用台幣匯率 <strong>{format(asset.quoteFx)}</strong></span><small>估值匯率日期 {asset.quoteFxDate || '—'}</small></p>
+      </div>}
       <button type="button" onClick={onEdit}><Icon name="pencil" /> 修改標的</button>
     </section>
-    <section className="card">
+    {listAllMonths ? <section className="card">
+      <h2>交易紀錄</h2>
+      {/* （2026-12-13 使用者決定：股票、基金列出有紀錄的所有月份，預設收合。） */}
+      {months.size ? [...months].map(([key, dates]) => <AssetTradeMonth key={key} month={key}>{renderDates(dates)}</AssetTradeMonth>)
+        : <p className="hint">沒有交易紀錄</p>}
+    </section> : <section className="card">
       <DateSwitcher
-        title={<h2>{Number(month.slice(0, 4))} 年 {Number(month.slice(5))} 月</h2>}
+        title={<h2>{monthLabel(month)}</h2>}
         previousLabel="上個月"
         nextLabel="下個月"
         onPrevious={() => changeMonth(-1)}
         onNext={() => changeMonth(1)}
       />
-      {grouped.length ? grouped.map((date) => <section className="invest-trade-group" key={date}>
-        <h3>{date}</h3><TradeRows rows={dates.filter((row) => row.date === date)} snap={snap} shortages={shortages} onOpen={onOpen} />
-      </section>) : <p className="hint">這個月沒有交易紀錄</p>}
-    </section>
+      {months.has(month) ? renderDates(months.get(month)!) : <p className="hint">這個月沒有交易紀錄</p>}
+    </section>}
   </>;
 }

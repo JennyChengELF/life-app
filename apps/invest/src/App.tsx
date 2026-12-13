@@ -547,7 +547,7 @@ function AssetForm({ initial, close, save, busy, organizations, currencies, addO
 }) {
   const [a, set] = useState(initial);
   const field = (key: 'symbol' | 'name' | 'account' | 'market' | 'quoteUrl' | 'quoteDate' | 'quoteFxDate', title: string, type = 'text') =>
-    <label className="field">{title}<input type={type} value={a[key]} onChange={(e) => set({ ...a, [key]: e.currentTarget.value })} /></label>;
+    <label className={key === 'quoteUrl' && a.kind === 'fund' ? 'field invest-quote-url' : 'field'}>{title}<input type={type} value={a[key]} onChange={(e) => set({ ...a, [key]: e.currentTarget.value })} /></label>;
   return <form className="card" onSubmit={(ev) => { ev.preventDefault(); save(a); }}>
     <h2>{initial.id ? '編輯標的與估值' : '新增標的'}</h2>
     <div className="invest-grid">

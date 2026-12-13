@@ -5,6 +5,15 @@
 .invest-app .more-back { margin: 6px 0 10px; }
 .invest-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
 .invest-grid .field { min-width: 0; }
+/* 基金來源網址獨占一行，後面的淨值和匯率各與自己的日期並排。 */
+.invest-quote-url { grid-column: 1 / -1; }
+.invest-dividend-summary p, .invest-valuation-summary p { margin-block: 4px; }
+.invest-valuation-summary { margin-block: 10px; }
+.invest-valuation-summary p { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 8px; }
+.invest-valuation-summary small { color: var(--muted); white-space: nowrap; }
+.invest-trade-month { border-top: 1px solid var(--line); }
+.invest-trade-month > summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
+.invest-trade-month > section:last-child { margin-bottom: 8px; }
 .dividend-check { margin-inline-start: .4em; font-weight: 700; }
 .dividend-check.match { color: var(--ok); }
 .dividend-check.mismatch { color: var(--danger); }
