@@ -2,6 +2,9 @@
 
 .invest-add-menu > h2, .invest-day-list > h2 { margin: 16px 0 10px; }
 .invest-day-list { padding-bottom: 80px; }
+.invest-calendar-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 0 0 12px; padding: 0; color: var(--muted); font-size: .85rem; }
+.invest-calendar-legend li { display: inline-flex; gap: 6px; align-items: center; }
+.invest-calendar-legend i { width: 8px; height: 8px; border-radius: 50%; }
 .invest-app .more-back { margin: 6px 0 10px; }
 .invest-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
 .invest-grid .field { min-width: 0; }

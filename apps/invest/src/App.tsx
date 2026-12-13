@@ -8,14 +8,13 @@ import { AppSwitcher } from '@life/ui/app-switcher';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { Icon } from '@life/ui/icon';
 import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
-import { MonthCalendar } from '@life/ui/month-calendar';
 import { OrganizationPicker } from '@life/ui/organization-picker';
 import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import { CashBatch } from './CashBatch';
 import { dividendHint, Editor } from './Editor';
 import { format, formatInvestmentAmount } from './display';
-import { AssetDetail, AssetDirectory, assetKinds, DayInvestmentList, InvestmentAllocation, marketValueTwd } from './InvestmentViews';
+import { AssetDetail, AssetDirectory, assetKinds, DayInvestmentList, InvestmentAllocation, InvestmentCalendar, marketValueTwd } from './InvestmentViews';
 import { refreshQuotes } from './quotes';
 
 type Tab = 'add' | 'calendar' | 'stats' | 'more';
@@ -352,9 +351,7 @@ export function App() {
         </>}
       </>}
       {tab === 'calendar' && <>
-        <MonthCalendar selected={day} setDate={setDay} dayInfo={(d) => active.some((e) => (
-          (e.kind === 'dividend' ? e.cashDate || e.tradeDate : investDate(e)) === d || (e.kind === 'switch' && e.secondDate === d)
-        )) ? { marks: [{ color: 'var(--accent)', label: '有投資紀錄' }] } : null} />
+        <InvestmentCalendar day={day} setDate={setDay} events={active} />
         {positions && <DayInvestmentList day={day} snap={snap} shortages={positions.shortages} onOpen={open} />}
         <button type="button" className="calendar-add-button" aria-label={`新增 ${day} 投資紀錄`} onClick={() => {
           setEvent(null); setAddMode(null); setTab('add');

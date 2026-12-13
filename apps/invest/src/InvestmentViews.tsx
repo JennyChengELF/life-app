@@ -2,6 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import { fmtMoney, INVEST_KINDS, investDate, todayKey, type InvestAsset, type InvestEvent, type InvestPosition, type InvestSnapshot } from '@life/db';
 import { Icon, type IconName } from '@life/ui/icon';
 import { DateSwitcher } from '@life/ui/date-switcher';
+import { MonthCalendar } from '@life/ui/month-calendar';
 import { dividendHint } from './Editor';
 import { format, formatInvestmentAmount } from './display';
 
@@ -14,16 +15,30 @@ export const assetKinds = [
 
 const unit = (asset?: InvestAsset) => asset?.kind === 'stock' ? '股' : '單位';
 const tradeDate = (event: InvestEvent) => event.kind === 'dividend' ? event.cashDate || event.tradeDate : investDate(event);
-const tradeGroups = ['買進', '賣出', '轉換', '股利／配息', '保費與費用', '保單回饋'] as const;
+// （2026-12-13 使用者決定：投資月曆依交易種類分色，同類紀錄當天共用一個點。）
+const tradeGroups = {
+  buy: { label: '買進', color: '#367fe9' },
+  sell: { label: '賣出／贖回', color: '#e56b3f' },
+  switch: { label: '基金轉換', color: '#a672e7' },
+  dividend: { label: '股利／配息', color: '#23a37a' },
+  policyFee: { label: '保費與費用', color: '#bc8512' },
+  bonus: { label: '保單回饋', color: '#d65096' },
+} as const;
+type TradeGroup = typeof tradeGroups[keyof typeof tradeGroups];
+const tradeGroupList = Object.values(tradeGroups);
+const groupByKind = {
+  buy: tradeGroups.buy, sell: tradeGroups.sell, redeem: tradeGroups.sell, switch: tradeGroups.switch,
+  dividend: tradeGroups.dividend, stockDividend: tradeGroups.dividend, premium: tradeGroups.policyFee,
+  insuranceCost: tradeGroups.policyFee, policyFee: tradeGroups.policyFee, bonus: tradeGroups.bonus,
+} satisfies Record<InvestEvent['kind'], TradeGroup>;
+const tradeGroup = (event: InvestEvent) => groupByKind[event.kind] ?? tradeGroups.policyFee;
 const symbolOrder = new Intl.Collator('zh-TW');
 
 function changes(events: InvestEvent[], assets: InvestAsset[]) {
   return events.flatMap((event) => {
     const date = tradeDate(event);
     const asset = assets.find((item) => item.id === event.asset);
-    const group = event.kind === 'buy' ? '買進' : event.kind === 'sell' || event.kind === 'redeem' ? '賣出' :
-      event.kind === 'switch' ? '轉換' : event.kind === 'bonus' ? '保單回饋' :
-        ['dividend', 'stockDividend'].includes(event.kind) ? '股利／配息' : '保費與費用';
+    const group = tradeGroup(event);
     const negative = ['sell', 'redeem', 'switch', 'insuranceCost', 'policyFee'].includes(event.kind);
     const quantity = event.kind === 'dividend' || event.quantity == null ? null : event.quantity * (negative ? -1 : 1);
     const rows = [{ key: event.id, event, asset, date, group, quantity,
@@ -32,6 +47,32 @@ function changes(events: InvestEvent[], assets: InvestAsset[]) {
     return [...rows, { key: `${event.id}:in`, event, asset: assets.find((item) => item.id === event.secondAsset),
       date: event.secondDate, group, label: '基金轉入', quantity: event.secondQuantity, incoming: true }];
   }).filter((row) => row.date);
+}
+
+export function InvestmentCalendar({ day, setDate, events }: { day: string; setDate: (date: string) => void; events: InvestEvent[] }) {
+  const groupsByDate = new Map<string, Set<TradeGroup>>();
+  const record = (date: string, group: TradeGroup) => {
+    if (!date) return;
+    const groups = groupsByDate.get(date) ?? new Set<TradeGroup>();
+    groups.add(group);
+    groupsByDate.set(date, groups);
+  };
+  for (const event of events) {
+    const group = tradeGroup(event);
+    record(tradeDate(event), group);
+    if (event.kind === 'switch') record(event.secondDate, group);
+  }
+  return <>
+    <MonthCalendar selected={day} setDate={setDate} wrapMarks dayInfo={(date) => {
+      const groups = groupsByDate.get(date);
+      if (!groups) return null;
+      const marks = tradeGroupList.filter((group) => groups.has(group));
+      return { marks, label: marks.map(({ label }) => label).join('、') };
+    }} />
+    <ul className="invest-calendar-legend" aria-label="投資日曆圖例">
+      {tradeGroupList.map(({ label, color }) => <li key={label}><i style={{ backgroundColor: color }} aria-hidden="true" />{label}</li>)}
+    </ul>
+  </>;
 }
 
 function TradeRows({ rows, snap, onOpen, shortages }: {
@@ -69,10 +110,10 @@ export function DayInvestmentList({ day, snap, onOpen, shortages }: {
       if (!group.length) return null;
       return <section className="card" key={kind}>
         <h3>{kind === 'policy' ? '保險' : label}</h3>
-        {tradeGroups.map((trade) => {
+        {tradeGroupList.map((trade) => {
           const items = group.filter((row) => row.group === trade);
-          return items.length > 0 && <section key={trade} className="invest-trade-group">
-            <h4>{trade}</h4><TradeRows rows={items} snap={snap} shortages={shortages} onOpen={onOpen} />
+          return items.length > 0 && <section key={trade.label} className="invest-trade-group">
+            <h4>{trade.label}</h4><TradeRows rows={items} snap={snap} shortages={shortages} onOpen={onOpen} />
           </section>;
         })}
       </section>;
