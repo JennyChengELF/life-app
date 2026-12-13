@@ -30,6 +30,8 @@ export * from './meds';
 export * from './bujo';
 export * from './invest';
 export * from './invest-money';
+export * from './life-notes';
+export { loadSharedPeople } from './shared-people';
 export * from './conditions';
 export * from './money';
 export * from './exchange-rates';

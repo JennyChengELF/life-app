@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { blankAsset, InvestStore, memoryStorage, RETIRED_INVEST_PASTE_SHEETS, SheetsBackend, TABLES, tablesOfFile, type GoogleAuth } from '../src';
+import { blankAsset, InvestStore, memoryStorage, RETIRED_INVEST_PASTE_SHEETS, SCHEMA_VERSION, SheetsBackend, TABLES, tablesOfFile, type GoogleAuth } from '../src';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -80,11 +80,24 @@ it('投資初始化只移除舊貼上區，重試可沿用原交易表', async (
   await backend.init(['invest']);
   expect(removed).toEqual(retired);
   const info = writes.find(({ operation }) => operation === '/values:batchUpdate');
-  expect(info?.body.data[0].values).toContainEqual(['schemaVersion', '30']);
+  expect(info?.body.data[0].values).toContainEqual(['schemaVersion', String(SCHEMA_VERSION)]);
   expect(JSON.stringify(info?.body)).not.toContain('investPaste');
   const count = writes.length;
   await backend.init(['invest']);
   expect(writes).toHaveLength(count);
+});
+
+it('人物詳情找不到生活隨記試算表時，不會建立試算表', async () => {
+  vi.stubGlobal('localStorage', memoryStorage());
+  const requests = vi.fn(async (_input: string, init: RequestInit) => {
+    expect(init.method ?? 'GET').toBe('GET');
+    return Response.json({ files: [] });
+  });
+  vi.stubGlobal('fetch', requests);
+  const backend = new SheetsBackend({ getToken: () => 'test-token' } as GoogleAuth);
+  expect(requests).not.toHaveBeenCalled();
+  await expect(backend.openExisting('notes')).resolves.toBe(false);
+  expect(requests).toHaveBeenCalledTimes(2);
 });
 
 it('試算表原本填公式但顯示空字串時，不覆寫該儲存格', async () => {

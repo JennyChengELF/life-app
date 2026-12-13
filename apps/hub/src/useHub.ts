@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Backend, BowelSnapshot, CalendarSnapshot, HealthSnapshot, HubSnapshot, HubTimelineKind, MoneySnapshot, PersonDirectoryChoice, PersonDirectoryChoiceKind, PersonDirectoryDraft, TaiwanCalendarResource, WaterSnapshot } from '@life/db';
-import { AuthError, BowelStore, CalendarStore, GoogleAuth, HealthStore, HubStore, installTaiwanCalendarResource, LocalBackend, MoneyStore, PersonDirectoryStore, SheetsBackend, WaterStore } from '@life/db';
+import { AuthError, BowelStore, CalendarStore, GoogleAuth, HealthStore, HubStore, installTaiwanCalendarResource, LifeNoteStore, LocalBackend, MoneyStore, PersonDirectoryStore, SheetsBackend, WaterStore } from '@life/db';
 
 const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? '';
 /** 網址加 ?local 可強制用本機測試模式 */
@@ -129,6 +129,11 @@ export function useHub() {
   }, [hubStore]);
 
   const loadPeople = useCallback(() => directory.load(), [directory]);
+  // （2026-12-13 使用者決定：只有人物詳情切到相關隨記，才按需讀取該人的隨記。）
+  const loadPersonNotes = useCallback(async (personId: string) => {
+    if (backend instanceof SheetsBackend && !await backend.openExisting('notes')) return [];
+    return (await new LifeNoteStore(backend).load({ peopleIds: [personId] })).notes;
+  }, [backend]);
   const savePerson = useCallback(async (draft: PersonDirectoryDraft, original: PersonDirectoryDraft | null) => {
     await directory.save(draft, original);
     if (original && draft.nickname.trim() !== original.nickname) {
@@ -137,5 +142,5 @@ export function useHub() {
   }, [directory, money]);
   const updatePersonChoice = useCallback((kind: PersonDirectoryChoiceKind, original: PersonDirectoryChoice, draft: PersonDirectoryChoice) =>
     directory.updateChoice(kind, original, draft), [directory]);
-  return { mode: backend.kind, status, waterSnap, healthSnap, bowelSnap, moneySnap, hubSnap, calendarSnap, calendarError, error, busy, connect, refresh, saveTimelineKinds, loadPeople, savePerson, updatePersonChoice, fileUrl: () => backend.fileUrl('hub') };
+  return { mode: backend.kind, status, waterSnap, healthSnap, bowelSnap, moneySnap, hubSnap, calendarSnap, calendarError, error, busy, connect, refresh, saveTimelineKinds, loadPeople, loadPersonNotes, savePerson, updatePersonChoice, fileUrl: () => backend.fileUrl('hub') };
 }

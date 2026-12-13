@@ -31,7 +31,8 @@
  * 29：投資合併記帳暫存待同步的時間、店家與明細預算（2026-12-11）
  * 30：投資改用 investEvents 補登，移除舊貼上區（2026-12-13）
  */
-export const SCHEMA_VERSION = 30;
+// 31：生活隨記獨立試算表（2026-12-13）
+export const SCHEMA_VERSION = 31;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -44,7 +45,7 @@ export interface ColumnDef {
   legacyRead?: boolean;
 }
 
-export type FileKey = 'water' | 'health' | 'bowel' | 'hub' | 'money' | 'calendar' | 'period' | 'meds' | 'bujo' | 'invest';
+export type FileKey = 'water' | 'health' | 'bowel' | 'hub' | 'money' | 'calendar' | 'period' | 'meds' | 'bujo' | 'invest' | 'notes';
 
 export interface FileDef {
   /** 試算表檔名（不加版本號） */
@@ -69,6 +70,7 @@ export const FILES: Record<FileKey, FileDef> = {
   meds: { title: '生活APP-用藥記錄', description: '藥品、保健品、批次、補貨、服用紀錄和常用組合' },
   bujo: { title: '生活APP-子彈筆記', description: '一般待辦、每週待辦排程與各次完成紀錄' },
   invest: { title: '生活APP-投資', description: '投資標的、交易、基金換購、保單基金、股利及估值' },
+  notes: { title: '生活APP-生活隨記', description: '生活隨記、相關人物與關注日期' },
 };
 
 export interface TableDef {
@@ -93,6 +95,37 @@ export const RETIRED_INVEST_PASTE_SHEETS = [
 ] as const;
 
 export const TABLES = {
+  lifeNotes: {
+    file: 'notes', description: '一筆隨記一列。直接補登可填 date 和 content，回 APP 重新整理。',
+    columns: [
+      { name: 'date', type: 'date', label: '記下或發生的日期（必填）' },
+      { name: 'content', type: 'text', label: '隨記內容（必填）' },
+      { name: 'details', type: 'text', label: '補充（選填）' },
+      { name: 'tagIds', type: 'text', label: '共用標籤編號，以逗號分隔（選填）' },
+      { name: 'createdVia', type: 'text', label: '輸入來源（notes 或 sheet）' },
+      ...systemCols,
+    ],
+  },
+  lifeNotePeople: {
+    file: 'notes', description: '一筆隨記與一位人物一列。',
+    columns: [
+      { name: 'noteId', type: 'text', label: '隨記編號（lifeNotes.id）' },
+      { name: 'personId', type: 'text', label: '共用人物編號（hubPeople.id）' },
+      { name: 'mentions', type: 'text', label: '句內提及位置及原文（APP 維護，可空白）' },
+      ...systemCols,
+    ],
+  },
+  lifeNoteDates: {
+    file: 'notes', description: '一個關注日期或區間一列。',
+    columns: [
+      { name: 'noteId', type: 'text', label: '隨記編號（lifeNotes.id）' },
+      { name: 'startDate', type: 'date', label: '開始日期（必填）' },
+      { name: 'endDate', type: 'date', label: '結束日期（單日留空）' },
+      { name: 'focusText', type: 'text', label: '關注事項短句（選填）' },
+      { name: 'originalDateText', type: 'text', label: '原始日期描述（選填）' },
+      ...systemCols,
+    ],
+  },
   investAssets: {
     file: 'invest', description: '同一代號與保管帳戶的持有部位；代號請以文字輸入。',
     columns: [

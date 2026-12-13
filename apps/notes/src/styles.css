@@ -1,0 +1,21 @@
+@import '@life/ui/base.css';
+
+.notes-app .topbar h1 { white-space: nowrap; }
+.notes-stack { display: grid; gap: 12px; }
+.notes-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.notes-row > h2 { margin: 0; flex: 1 1 auto; }
+.note-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
+.note-dates input { min-width: 0; width: 100%; }
+.notes-list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.notes-list li { border-top: 1px solid var(--line); padding-top: 8px; min-width: 0; }
+.notes-list button, .note-content { text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes-list small { display: block; margin: 4px 0; overflow-wrap: anywhere; }
+.note-focus { padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.notes-extra-toggle { margin: 10px 0; }
+.notes-editor fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.notes-editor textarea { width: 100%; }
+.notes-people .people-choices { max-height: 15rem; overflow-y: auto; }
+.notes-app .calendar-add-button { z-index: 4; }
+@media (max-width: 380px) {
+  .note-dates { grid-template-columns: 1fr; }
+}

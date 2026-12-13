@@ -21,9 +21,9 @@ import {
 import { TAIWAN_CALENDAR_GROUP_NAME, TAIWAN_CALENDAR_GROUP_SOURCE, taiwanSpecialDays } from './taiwan-calendar';
 import { calendarReminderLeadDays, calendarReminderTime, parseCalendarReminders, type CalendarReminder } from './calendar-reminders';
 import { addSharedTag, loadSharedTags, readTagIds, writeTagIds, type SharedTag } from './shared-tags';
-import { addSharedPerson } from './shared-people';
+import { addSharedPerson, loadSharedPeople } from './shared-people';
 import { addSharedOrganization, loadSharedOrganizations, type SharedOrganization } from './shared-organizations';
-import { personAnniversaryOccurrences, readPersonAnniversaries, type PersonAnniversarySettings } from './person-anniversaries';
+import { personAnniversaryOccurrences, type PersonAnniversarySettings } from './person-anniversaries';
 import { parseDateText } from './time';
 
 export const DEFAULT_CALENDAR_TIME_ZONE = 'Asia/Taipei';
@@ -423,27 +423,8 @@ export class CalendarStore {
     private via = 'calendar',
   ) {}
 
-  private async loadPeople(now: number, issues: CalendarIssue[]) {
-    const rows = await this.b.read('hubPeople');
-    const people: CalendarPerson[] = [];
-    const fixes: RowUpdate[] = [];
-    const seenNicknames = new Set<string>();
-    for (const row of rows) {
-      if (row.empty || deleted(row)) continue;
-      // （2026-11-25 使用者確認：既有 name 當作唯一暱稱，姓名另存，行程透過 id 連結。）
-      const nickname = str(row.values.name);
-      if (!nickname || seenNicknames.has(nickname)) {
-        issues.push({ table: 'hubPeople', rowNumber: row.rowNumber, text: nickname ? `人物暱稱「${nickname}」重複` : '人物缺少暱稱' });
-      }
-      if (!nickname) continue;
-      seenNicknames.add(nickname);
-      const currentId = str(row.values.id);
-      const id = currentId ?? newId(now);
-      if (!currentId) fixes.push({ rowNumber: row.rowNumber, expectId: '', values: { id, createdAt: now, updatedAt: now } });
-      people.push({ id, nickname, fullName: str(row.values.fullName), archived: bool(row.values.archived), anniversaries: readPersonAnniversaries(row.values) });
-    }
-    if (fixes.length) await this.b.update('hubPeople', fixes);
-    return people.sort((a, b) => a.nickname.localeCompare(b.nickname, 'zh-Hant'));
+  private loadPeople(now: number, issues: CalendarIssue[]) {
+    return loadSharedPeople(this.b, now, (rowNumber, text) => issues.push({ table: 'hubPeople', rowNumber, text }));
   }
 
   addPerson(nickname: string, fullName = '') {

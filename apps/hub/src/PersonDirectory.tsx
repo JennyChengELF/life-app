@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   editHash, fmtMoney, formatLunarAnniversary, newId, PERSON_ANNIVERSARY_FIELDS, personDirectoryDraft, personRelatedCalendar, personRelatedMoney, txnCurrency,
-  type PersonDirectoryDraft, type PersonDirectorySnapshot, type PersonRelationEndpoint,
+  type LifeNote, type PersonDirectoryDraft, type PersonDirectorySnapshot, type PersonRelationEndpoint,
 } from '@life/db';
 import { PersonEditor } from './PersonEditor';
 import { PersonChoices } from './PersonChoices';
@@ -9,8 +9,8 @@ import type { EditState } from './HubMore';
 import type { useHub } from './useHub';
 
 type Hub = ReturnType<typeof useHub>;
-export type PersonRecordHref = (app: 'calendar' | 'money', hash: string, date?: string) => string;
-const tabs = ['資料表', '人物關係', '相關行程', '相關帳務', '借貸狀況'] as const;
+export type PersonRecordHref = (app: 'calendar' | 'money' | 'notes', hash: string, date?: string) => string;
+const tabs = ['資料表', '人物關係', '相關行程', '相關帳務', '借貸狀況', '相關隨記'] as const;
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 export function PersonDirectory({ hub, canLeave, onEditState, recordHref }: {
@@ -112,6 +112,8 @@ export function PersonDirectory({ hub, canLeave, onEditState, recordHref }: {
         return <li key={relation.id}>{name(relation.a)}是{name(relation.b)}的{relation.type.name}</li>;
       })}</ul> : <p className="muted">目前沒有記錄人物關係。</p>)}
       {tab === '相關行程' && <RelatedCalendar hub={hub} id={person.id} recordHref={recordHref} />}
+      {tab === '相關隨記' && <RelatedNotes key={person.id} load={hub.loadPersonNotes} personId={person.id}
+        people={snap.people} recordHref={recordHref} />}
       {(tab === '相關帳務' || tab === '借貸狀況') && <RelatedMoney hub={hub} nickname={person.nickname}
         balancesOnly={tab === '借貸狀況'} recordHref={recordHref} />}
     </section>;
@@ -165,6 +167,32 @@ function RelatedCalendar({ hub, id, recordHref }: { hub: Hub; id: string; record
     <a href={recordHref('calendar', `#event/${encodeURIComponent(event.id)}`, event.startDate)}>{event.title}</a>
     <small>{event.startDate}{event.endDate !== event.startDate && ` ～ ${event.endDate}`}
       {event.recurrence && !event.isRecurrenceInstance && ' ・ 重複行程'}{event.status === 'cancelled' && ' ・ 已取消'}</small>
+  </li>)}</ul>;
+}
+
+function RelatedNotes({ load, personId, people, recordHref }: {
+  load: Hub['loadPersonNotes']; personId: string; people: PersonDirectorySnapshot['people']; recordHref: PersonRecordHref;
+}) {
+  const [notes, setNotes] = useState<LifeNote[] | null>(null);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let current = true;
+    void load(personId).then((result) => { if (current) setNotes(result); },
+      (cause) => { if (current) setError(errorText(cause)); });
+    return () => { current = false; };
+  }, [load, personId, retry]);
+  if (error) return <div className="msg warn" role="alert">{error} <button type="button" onClick={() => {
+    setError('');
+    setRetry(retry + 1);
+  }}>重試</button></div>;
+  if (!notes) return <p className="muted" role="status">讀取相關隨記中⋯⋯</p>;
+  if (!notes.length) return <p className="muted">目前沒有相關隨記。</p>;
+  return <ul className="person-records">{notes.map((note) => <li key={note.id}>
+    <a href={recordHref('notes', `#note/${encodeURIComponent(note.id)}`, note.date)}>{note.content}</a>
+    <small>{note.date}{note.peopleIds.length > 0 && ` ・ ${note.peopleIds.map((id) =>
+      people.find((person) => person.id === id)?.nickname ?? '找不到的人物').join('、')}`}</small>
+    {note.details && <small>{note.details}</small>}
   </li>)}</ul>;
 }
 

@@ -22,7 +22,7 @@ export function HubMore({ hub, timelineKinds, canLeave, onEditState, recordHref 
   onEditState: (state: EditState) => void;
   recordHref: PersonRecordHref;
 }) {
-  const [page, setPage] = useState<Page | null>(null);
+  const [page, setPage] = useState<Page | null>(() => location.hash === '#people' ? 'people' : null);
   if (!page) return (
     <section className="hub-more-menu">
       <h2>更多</h2>

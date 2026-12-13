@@ -13,6 +13,7 @@
     "dev:meds": "pnpm --filter meds dev",
     "dev:bujo": "pnpm --filter bujo dev",
     "dev:invest": "pnpm --filter invest dev",
+    "dev:notes": "pnpm --filter notes dev",
     "build": "pnpm -r --filter ./apps/* build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck"

@@ -9,8 +9,13 @@ export function personLabel(person: PersonChoice | undefined, fallback = '找不
   return `${person.nickname}${person.fullName ? `（${person.fullName}）` : ''}${person.archived ? '（已停用）' : ''}`;
 }
 
+export function matchesPerson(person: PersonChoice, query: string) {
+  const search = query.trim().toLocaleLowerCase();
+  return !search || person.nickname.toLocaleLowerCase().includes(search) || !!person.fullName?.toLocaleLowerCase().includes(search);
+}
+
 // （2026-12-03 使用者決定：各 APP 沿用子彈筆記的共用人物搜尋、選取與新增操作。）
-export function PeopleFields({ people, selected, onChange, onAdd, busy, label = '相關人物', single = false, missingLabel }: {
+export function PeopleFields({ people, selected, onChange, onAdd, busy, label = '相關人物', single = false, includeArchived = false, missingLabel }: {
   people: PersonChoice[];
   selected: string[];
   onChange: (ids: string[]) => void;
@@ -18,13 +23,12 @@ export function PeopleFields({ people, selected, onChange, onAdd, busy, label = 
   busy: boolean;
   label?: string;
   single?: boolean;
+  includeArchived?: boolean;
   missingLabel?: (id: string) => string;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const search = query.trim().toLocaleLowerCase();
-  const choices = people.filter((person) => !person.archived && !selected.includes(person.id) &&
-    (!search || person.nickname.toLocaleLowerCase().includes(search) || person.fullName?.toLocaleLowerCase().includes(search)));
+  const choices = people.filter((person) => (includeArchived || !person.archived) && !selected.includes(person.id) && matchesPerson(person, query));
   const pick = (id: string) => {
     onChange(single ? [id] : [...selected, id]);
     if (single) {

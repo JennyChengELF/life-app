@@ -126,7 +126,7 @@ export class SheetsBackend implements Backend {
     return id ? `https://docs.google.com/spreadsheets/d/${id}/edit` : null;
   }
 
-  async init(files: readonly FileKey[] = (Object.keys(FILES) as FileKey[]).filter((file) => file !== 'meds' && file !== 'bujo' && file !== 'invest')) {
+  async init(files: readonly FileKey[] = (Object.keys(FILES) as FileKey[]).filter((file) => file !== 'meds' && file !== 'bujo' && file !== 'invest' && file !== 'notes')) {
     const folder = await this.safely(() => this.ensureFolder());
     for (const file of files) {
       const sheetTitles = await this.ensureFile(file);
@@ -140,11 +140,11 @@ export class SheetsBackend implements Backend {
   /** 新增版本的日期欄套用一致格式；每個 schema 版本每份檔案只做一次。 */
   private async ensureDateFormats(file: FileKey) {
     const id = this.sid(file);
-    const formatVersion = file === 'invest' || file === 'money' ? 23 : file === 'bujo' ? 22 : file === 'meds' ? 20 : 19;
+    const formatVersion = file === 'notes' ? 31 : file === 'invest' || file === 'money' ? 23 : file === 'bujo' ? 22 : file === 'meds' ? 20 : 19;
     const done = `life.dateFormats.${id}.${formatVersion}`;
     if (localStorage.getItem(done)) return;
     // 只處理本輪新增的表，不覆蓋使用者在既有 APP 試算表自行選的日期顯示格式。
-    const formatTables: TableName[] = file === 'period' || file === 'meds' || file === 'invest' ? tablesOfFile(file)
+    const formatTables: TableName[] = file === 'period' || file === 'meds' || file === 'invest' || file === 'notes' ? tablesOfFile(file)
       : file === 'bujo' ? ['bujoCalendarCompletions', 'bujoSchedules'] : file === 'health' ? ['healthConditionLogs'] : [];
     if (!formatTables.length) {
       localStorage.setItem(done, '1');
@@ -233,7 +233,9 @@ export class SheetsBackend implements Backend {
   }
 
   /** 找到（或建立）這個 APP 的試算表，回傳現有工作表的欄數。 */
-  private async ensureFile(file: FileKey): Promise<Map<string, SheetGrid>> {
+  private async ensureFile(file: FileKey): Promise<Map<string, SheetGrid>>;
+  private async ensureFile(file: FileKey, create: false): Promise<Map<string, SheetGrid> | null>;
+  private async ensureFile(file: FileKey, create = true): Promise<Map<string, SheetGrid> | null> {
     const fields = 'fields=spreadsheetId,sheets.properties(title,sheetId,gridProperties(columnCount))';
     const toMap = (s: any) => new Map<string, SheetGrid>(s.sheets.map(({ properties }: any) => [
       properties.title, { sheetId: properties.sheetId, columnCount: properties.gridProperties?.columnCount ?? 0 },
@@ -265,13 +267,14 @@ export class SheetsBackend implements Backend {
         if (id) break;
         id = await search(`name='${former.replace(/'/g, "\\'")}'`);
       }
-      if (id) await this.safely(() => this.markFile(id!, file));
+      if (id && create) await this.safely(() => this.markFile(id!, file));
     }
     let titles: Map<string, SheetGrid>;
     if (id) {
       const s = await this.api(`${SHEETS}/${id}?${fields}`);
       titles = toMap(s);
     } else {
+      if (!create) return null;
       id = await this.createFile(file);
       await this.safely(() => this.markFile(id!, file));
       titles = new Map([[INFO_SHEET, { sheetId: -1, columnCount: 26 }],
@@ -281,6 +284,11 @@ export class SheetsBackend implements Backend {
     localStorage.setItem(ID_KEY(file), id);
     await this.safely(() => this.renameFormerFileTitle(id!, file));
     return titles;
+  }
+
+  /** 跨 APP 查看資料時，尚未使用該 APP 就顯示空結果。 */
+  async openExisting(file: FileKey): Promise<boolean> {
+    return this.ids[file] != null || (await this.ensureFile(file, false)) != null;
   }
 
   /** APP 改名時只改仍使用舊預設名稱的檔案；使用者自行改過的名稱保持不動。 */

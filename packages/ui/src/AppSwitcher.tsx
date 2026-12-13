@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon, type IconName } from './Icon';
 
-export type LifeAppKey = 'hub' | 'water' | 'health' | 'bowel' | 'money' | 'calendar' | 'period' | 'meds' | 'bujo' | 'invest';
+export type LifeAppKey = 'hub' | 'water' | 'health' | 'bowel' | 'money' | 'calendar' | 'period' | 'meds' | 'bujo' | 'invest' | 'notes';
 
 interface AppDefinition {
   key: LifeAppKey;
@@ -23,6 +23,7 @@ const APPS: AppDefinition[] = [
   { key: 'meds', label: '用藥記錄', path: 'meds/', icon: 'pill' },
   { key: 'bujo', label: '子彈筆記', path: 'bujo/', icon: 'book' },
   { key: 'invest', label: '投資', path: 'invest/', icon: 'chart' },
+  { key: 'notes', label: '生活隨記', path: 'notes/', icon: 'book' },
 ];
 
 const DEV_PORTS: Record<LifeAppKey, number> = {
@@ -36,6 +37,7 @@ const DEV_PORTS: Record<LifeAppKey, number> = {
   meds: 5179,
   bujo: 5180,
   invest: 5181,
+  notes: 5182,
 };
 
 function appUrl(app: AppDefinition, homeUrl: string, date?: string) {
