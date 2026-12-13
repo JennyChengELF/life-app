@@ -201,7 +201,7 @@
 .join-date-fix p { color: var(--danger); font-size: .82rem; margin: 0 0 6px; }
 
 /* 群組 */
-.add-group { display: grid; grid-template-columns: 48px 1fr auto; gap: 8px; align-items: center; }
+.group-fields { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 8px; align-items: center; }
 input[type='color'] { width: 44px; height: 42px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
 .group-list { padding-block: 4px; }
 .group-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
@@ -210,7 +210,7 @@ input[type='color'] { width: 44px; height: 42px; padding: 3px; border: 1px solid
 .group-dot { width: 16px; height: 16px; border-radius: 50%; flex: none; }
 .group-name { min-width: 100px; flex: 1; display: flex; gap: 7px; align-items: baseline; }
 .group-name small { color: var(--muted); }
-.group-row > input[type='text'] { flex: 1; }
+.group-edit { flex: 1; min-width: 0; }
 .switch { display: inline-flex; gap: 4px; align-items: center; font-size: .83rem; color: var(--muted); }
 .icon-small { padding: 5px 9px; }
 
@@ -220,7 +220,7 @@ input[type='color'] { width: 44px; height: 42px; padding: 3px; border: 1px solid
 .issue-row p { margin: 3px 0 0; color: var(--muted); }
 .timezone-notice { display: grid; gap: 7px; }
 .timezone-notice .row { flex-wrap: wrap; }
-.timezone-settings > button { max-width: 100%; margin-bottom: 8px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.timezone-settings .card-actions > button { text-align: start; }
 
 @media (max-width: 520px) {
   .card { border-radius: 14px; padding: 13px; }
@@ -232,8 +232,6 @@ input[type='color'] { width: 44px; height: 42px; padding: 3px; border: 1px solid
   .form-grid { grid-template-columns: 1fr; }
   .event-date-row.with-time { grid-template-columns: 1fr; }
   .event-date-row + .event-date-row { padding-top: 12px; border-top: 1px solid var(--line); }
-  .add-group { grid-template-columns: 48px 1fr; }
-  .add-group button { grid-column: 1 / -1; }
   .trip-days { padding-left: 18px; }
 }
 @media (max-width: 400px) {

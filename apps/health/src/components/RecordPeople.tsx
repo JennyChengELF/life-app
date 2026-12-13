@@ -77,8 +77,10 @@ function RecordPersonRow({ api, person, canEnable }: { api: HealthApi; person: H
       {person.id !== null && (person.enabled || canEnable) && <button type="button" disabled={api.busy} onClick={() => save({ ...person, enabled: !person.enabled })}>{person.enabled ? '停用' : '恢復'}</button>}
     </> : <>
       <input type="color" aria-label={`${person.name}的日曆顏色`} value={draftColor} onChange={(event) => setDraftColor(event.target.value)} />
-      <button type="button" className="primary" onClick={() => save({ ...person, color: draftColor })} disabled={api.busy}>儲存</button>
-      <button type="button" onClick={() => setDraftColor(null)} disabled={api.busy}>取消</button>
+      <div className="card-actions">
+        <button type="button" className="primary" onClick={() => save({ ...person, color: draftColor })} disabled={api.busy}>儲存</button>
+        <button type="button" onClick={() => setDraftColor(null)} disabled={api.busy}>取消</button>
+      </div>
     </>}
   </div>;
 }

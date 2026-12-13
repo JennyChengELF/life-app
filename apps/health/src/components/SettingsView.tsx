@@ -218,7 +218,9 @@ function ItemsCard({ api, snap }: { api: HealthApi; snap: HealthSnapshot }) {
       <div className="row">
         <input placeholder="新增項目（例：頸圍）" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
         <input placeholder="單位" value={unit} onChange={(e) => setUnit(e.target.value)} className="narrow" />
-        <button className="primary" onClick={add} disabled={!name.trim()}>
+      </div>
+      <div className="card-actions">
+        <button type="button" className="primary" onClick={add} disabled={!name.trim()}>
           新增
         </button>
       </div>

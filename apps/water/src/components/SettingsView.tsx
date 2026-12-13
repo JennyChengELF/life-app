@@ -201,7 +201,9 @@ function DrinksCard({ api, snap }: { api: WaterApi; snap: WaterSnapshot }) {
       </ul>
       <div className="row">
         <input placeholder="新增飲品（例：茶）" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
-        <button className="primary" onClick={add} disabled={!name.trim()}>
+      </div>
+      <div className="card-actions">
+        <button type="button" className="primary" onClick={add} disabled={!name.trim()}>
           新增
         </button>
       </div>
@@ -259,7 +261,9 @@ function CupsCard({ api, snap }: { api: WaterApi; snap: WaterSnapshot }) {
       <div className="row">
         <input placeholder="名稱（例：保溫瓶）" value={name} onChange={(e) => setName(e.target.value)} />
         <input type="number" inputMode="numeric" placeholder="ml" value={ml} onChange={(e) => setMl(e.target.value)} className="narrow" />
-        <button className="primary" onClick={add}>
+      </div>
+      <div className="card-actions">
+        <button type="button" className="primary" onClick={add}>
           新增
         </button>
       </div>

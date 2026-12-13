@@ -506,7 +506,15 @@ function TimeZoneSettingsView({ api, snap }: { api: CalendarApi; snap: CalendarS
     const ok = await api.run(async (store) => { await store.setHomeTimeZone(home); await store.setCurrentTimeZone(current); return true; });
     if (ok) api.showToast({ kind: 'info', text: '時區設定已儲存；既有行程不會被更改' });
   };
-  return <section className="card timezone-settings"><h2>時區設定</h2><p className="muted small">主要時區只會影響新行程與舊資料缺少時區時的推定，不會改動既有行程。</p><TimeZoneSelect label="主要時區" value={home} snap={snap} onChange={setHome} /><TimeZoneSelect label="目前所在地時區" value={current} snap={snap} onChange={setCurrent} />{isValidTimeZone(device) && <button type="button" onClick={() => setCurrent(device)}>使用裝置偵測：{timeZoneLabel(device)}</button>}<div className="form-actions"><button className="primary" disabled={api.busy || (home === snap.homeTimeZone && current === snap.currentTimeZone)} onClick={save}>儲存設定</button></div></section>;
+  return <section className="card timezone-settings">
+    <h2>時區設定</h2><p className="muted small">主要時區只會影響新行程與舊資料缺少時區時的推定，不會改動既有行程。</p>
+    <TimeZoneSelect label="主要時區" value={home} snap={snap} onChange={setHome} />
+    <TimeZoneSelect label="目前所在地時區" value={current} snap={snap} onChange={setCurrent} />
+    <div className="card-actions">
+      {isValidTimeZone(device) && <button type="button" onClick={() => setCurrent(device)}>使用裝置偵測：{timeZoneLabel(device)}</button>}
+      <button type="button" className="primary" disabled={api.busy || (home === snap.homeTimeZone && current === snap.currentTimeZone)} onClick={save}>儲存設定</button>
+    </div>
+  </section>;
 }
 
 function DataView({ api }: { api: CalendarApi }) {
@@ -997,7 +1005,20 @@ function GroupsView({ api, snap }: { api: CalendarApi; snap: CalendarSnapshot })
     if (!other) return;
     await api.run(async (s) => { await s.updateGroup(group, { sort: other.sort }); await s.updateGroup(other, { sort: group.sort }); });
   };
-  return <section><div className="view-head"><div><h2>行事曆群組</h2><p className="muted small">第一輪不提供永久刪除；停用後仍保留舊行程。</p></div><button onClick={() => setAdding(!adding)}><Icon name="plus" size={17} /> 新增</button></div>{adding && <div className="card add-group"><input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="群組顏色" /><input value={name} onChange={(e) => setName(e.target.value)} placeholder="群組名稱" /><button className="primary" onClick={add} disabled={!name.trim() || api.busy}>儲存</button></div>}<div className="card group-list">{snap.groups.map((g, i) => <GroupRow key={g.id} api={api} snap={snap} group={g} first={i === 0} last={i === snap.groups.length - 1} move={move} />)}</div></section>;
+  return <section>
+    <div className="view-head">
+      <div><h2>行事曆群組</h2><p className="muted small">第一輪不提供永久刪除；停用後仍保留舊行程。</p></div>
+      <button type="button" onClick={() => setAdding(!adding)}><Icon name="plus" size={17} /> 新增</button>
+    </div>
+    {adding && <div className="card">
+      <div className="group-fields">
+        <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="群組顏色" />
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="群組名稱" />
+      </div>
+      <div className="card-actions"><button type="button" className="primary" onClick={add} disabled={!name.trim() || api.busy}>儲存</button></div>
+    </div>}
+    <div className="card group-list">{snap.groups.map((g, i) => <GroupRow key={g.id} api={api} snap={snap} group={g} first={i === 0} last={i === snap.groups.length - 1} move={move} />)}</div>
+  </section>;
 }
 
 function GroupRow({ api, snap, group, first, last, move }: { api: CalendarApi; snap: CalendarSnapshot; group: CalendarGroup; first: boolean; last: boolean; move: (g: CalendarGroup, d: number) => void }) {
@@ -1005,5 +1026,28 @@ function GroupRow({ api, snap, group, first, last, move }: { api: CalendarApi; s
   const [name, setName] = useState(group.name);
   const [color, setColor] = useState(group.color);
   const save = async () => { const ok = await api.run((s) => s.updateGroup(group, group.kind === 'system' ? { color } : { name, color }).then(() => true)); if (ok) setEdit(false); };
-  return <div className={`group-row ${group.archived ? 'archived' : ''}`}>{edit ? <><input type="color" value={color} onChange={(e) => setColor(e.target.value)} />{group.kind === 'user' && <input value={name} onChange={(e) => setName(e.target.value)} />}<button className="primary" onClick={save}>儲存</button><button onClick={() => setEdit(false)}>取消</button></> : <><span className="group-dot" style={{ background: group.color }} /><span className="group-name"><b>{group.name}</b>{group.kind === 'system' && <small>系統</small>}{snap.defaultGroupId === group.id && <small>預設</small>}{group.archived && <small>已停用</small>}</span>{!group.archived && <><label className="switch"><input type="checkbox" checked={!group.hidden} onChange={() => api.run((s) => s.updateGroup(group, { hidden: !group.hidden }))} />顯示</label><button className="icon-small" disabled={first} onClick={() => move(group, -1)} aria-label="往前">↑</button><button className="icon-small" disabled={last} onClick={() => move(group, 1)} aria-label="往後">↓</button>{group.kind === 'user' && <button onClick={() => api.run((s) => s.setDefaultGroup(group.id))} disabled={snap.defaultGroupId === group.id}>設為預設</button>}<button onClick={() => setEdit(true)}>{group.kind === 'system' ? '改顏色' : '編輯'}</button>{group.kind === 'user' && <button className="danger" onClick={() => api.run((s) => s.updateGroup(group, { archived: true, hidden: true }))}>停用</button>}</>}{group.archived && <button onClick={() => api.run((s) => s.updateGroup(group, { archived: false, hidden: false }))}>恢復</button>}</>}</div>;
+  return <div className={`group-row ${group.archived ? 'archived' : ''}`}>
+    {edit ? <div className="group-edit">
+      <div className="group-fields">
+        <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="群組顏色" />
+        {group.kind === 'user' && <input value={name} onChange={(e) => setName(e.target.value)} aria-label="群組名稱" />}
+      </div>
+      <div className="card-actions">
+        <button type="button" className="primary" onClick={save}>儲存</button>
+        <button type="button" onClick={() => setEdit(false)}>取消</button>
+      </div>
+    </div> : <>
+      <span className="group-dot" style={{ background: group.color }} />
+      <span className="group-name"><b>{group.name}</b>{group.kind === 'system' && <small>系統</small>}{snap.defaultGroupId === group.id && <small>預設</small>}{group.archived && <small>已停用</small>}</span>
+      {!group.archived && <>
+        <label className="switch"><input type="checkbox" checked={!group.hidden} onChange={() => api.run((s) => s.updateGroup(group, { hidden: !group.hidden }))} />顯示</label>
+        <button className="icon-small" disabled={first} onClick={() => move(group, -1)} aria-label="往前">↑</button>
+        <button className="icon-small" disabled={last} onClick={() => move(group, 1)} aria-label="往後">↓</button>
+        {group.kind === 'user' && <button onClick={() => api.run((s) => s.setDefaultGroup(group.id))} disabled={snap.defaultGroupId === group.id}>設為預設</button>}
+        <button onClick={() => setEdit(true)}>{group.kind === 'system' ? '改顏色' : '編輯'}</button>
+        {group.kind === 'user' && <button className="danger" onClick={() => api.run((s) => s.updateGroup(group, { archived: true, hidden: true }))}>停用</button>}
+      </>}
+      {group.archived && <button onClick={() => api.run((s) => s.updateGroup(group, { archived: false, hidden: false }))}>恢復</button>}
+    </>}
+  </div>;
 }

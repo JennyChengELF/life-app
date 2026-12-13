@@ -99,7 +99,9 @@ function TimelineSettings({ kinds, save, onEditState }: {
         ))}
       </fieldset>
       {message && <p className={message.error ? 'msg warn' : 'msg info'} role={message.error ? 'alert' : 'status'}>{message.text}</p>}
-      <button className="primary" disabled={!draft || busy}>{busy ? '儲存中⋯⋯' : '儲存首頁設定'}</button>
+      <div className="card-actions">
+        <button type="submit" className="primary" disabled={!draft || busy}>{busy ? '儲存中⋯⋯' : '儲存首頁設定'}</button>
+      </div>
     </form>
   );
 }
