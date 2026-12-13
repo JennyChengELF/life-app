@@ -1,4 +1,5 @@
-import type { Backend, RowValues, TableRow } from './backend';
+import type { Backend, RowUpdate, RowValues, TableRow } from './backend';
+import { ConflictError } from './backend';
 import { newId } from './ids';
 import { roundMoney } from './money';
 import { parseDateText, todayKey } from './time';
@@ -313,10 +314,82 @@ export function validateInvest(e: InvestEvent, assets: InvestAsset[]) {
 
 export interface InvestSnapshot { assets: InvestAsset[]; events: InvestEvent[] }
 
+function missingField(row: TableRow, field: string) {
+  const raw = row.raw[field];
+  return !row.errors.includes(field) && (raw == null || (typeof raw === 'string' && !raw.trim()));
+}
+
+function eventFill(row: TableRow, assets: Map<string, InvestAsset>, now: number): RowUpdate[] {
+  if (!isActive(row)) return [];
+  const parsed = Object.fromEntries(Object.entries(row.values).filter(([key]) => !missingField(row, key)));
+  const e = fromRow(blankInvestEvent('buy', ''), parsed);
+  const asset = assets.get(e.asset);
+  if (!asset || typeof parsed.kind !== 'string' || !Object.hasOwn(INVEST_KINDS, parsed.kind) || !investDate(e) ||
+    [e.tradeDate, e.cashDate].some((date) => date && parseDateText(date) !== date) || row.errors.length) return [];
+
+  const values: RowValues = {};
+  if (missingField(row, 'id')) values.id = newId(now);
+  if (missingField(row, 'createdAt')) values.createdAt = now;
+  if (missingField(row, 'updatedAt')) values.updatedAt = now;
+
+  const fillNumber = (field: 'fx' | 'price' | 'originalAmount' | 'secondPrice' | 'secondAmount', value: number | null) => {
+    if (!missingField(row, field) || value == null || !Number.isFinite(value) || value < 0) return;
+    e[field] = value;
+    values[field] = value;
+  };
+  // （2026-12-13 使用者決定：補登時只補空值；實收／實扣、成交日及記帳連結沿用原資料。）
+  if (!e.moneyId && !e.pending && !e.removePending) {
+    const second = e.kind === 'switch' ? assets.get(e.secondAsset) : undefined;
+    const rateCurrency = e.kind === 'switch' ? second?.currency : asset.currency;
+    e.cashCurrency = text(parsed.cashCurrency);
+    if (rateCurrency === 'TWD') fillNumber('fx', 1);
+
+    if (e.kind === 'dividend') {
+      fillNumber('originalAmount', investUnitAmount(e.eligible, e.perUnit));
+    } else if (e.kind !== 'stockDividend') {
+      const amounts = investPurchaseAmounts(e, asset);
+      const fundPrice = e.kind === 'buy' && asset.kind === 'fund' && !e.fee && !e.tax && !e.healthFee && !e.externalFee
+        ? amounts.fundPrice : null;
+      fillNumber('price', e.quantity && e.originalAmount != null ? round(e.originalAmount / e.quantity) : fundPrice);
+      const gross = e.kind === 'buy' && asset.kind === 'stock'
+        ? investPurchaseAmounts(e, asset).stockAmount : investUnitAmount(e.quantity, e.price);
+      fillNumber('originalAmount', gross);
+      if (second) {
+        fillNumber('secondAmount', investUnitAmount(e.secondQuantity, e.secondPrice));
+        if (e.secondQuantity && e.secondAmount != null) fillNumber('secondPrice', round(e.secondAmount / e.secondQuantity));
+      }
+      const canInferFromGross = asset.kind === 'stock' ||
+        (asset.kind === 'fund' && e.originalAmount === investUnitAmount(e.quantity, e.price));
+      if (e.kind === 'buy' && canInferFromGross && !e.tax && !e.healthFee && !e.externalFee &&
+        missingField(row, 'fx') && missingField(row, 'fxSource') && missingField(row, 'fxDate')) {
+        const inferredFx = investPurchaseAmounts(e, asset).inferredFx;
+        if (inferredFx != null && inferredFx > 0) {
+          fillNumber('fx', inferredFx);
+          values.fxSource = 'inferred';
+        }
+      }
+    }
+  }
+  return Object.keys(values).length ? [{ rowNumber: row.rowNumber, values, expectRaw: row.raw }] : [];
+}
+
 export class InvestStore {
   constructor(readonly backend: Backend) {}
+  private loadQueue = Promise.resolve();
 
-  async load(includeRemoved = false): Promise<InvestSnapshot> {
+  load(includeRemoved = false): Promise<InvestSnapshot> {
+    const load = this.loadQueue.then(async () => {
+      try { return await this.loadNow(includeRemoved); }
+      catch (error) {
+        if (!(error instanceof ConflictError)) throw error;
+        return this.loadNow(includeRemoved);
+      }
+    });
+    this.loadQueue = load.then(() => undefined, () => undefined);
+    return load;
+  }
+
+  private async loadNow(includeRemoved: boolean): Promise<InvestSnapshot> {
     const [assets, events] = await Promise.all([this.backend.read('investAssets'), this.backend.read('investEvents')]);
     // （2026-11-27 使用者決定：直接在試算表建立的有代號標的也要可用。）
     const now = Date.now();
@@ -333,8 +406,18 @@ export class InvestStore {
       const byRow = new Map(updates.map((row) => [row.rowNumber, row.values]));
       for (const row of assets) Object.assign(row.values, byRow.get(row.rowNumber));
     }
+    const activeAssets = assets.filter(isActive).map(({ values }) => fromRow(blankAsset, values)).filter((a) => a.id && a.symbol);
+    // 畫面預設幣別不是舊交易可用的推算依據，補登只採用標的表實際填寫的幣別。
+    const currencies = new Map(assets.map(({ values }) => [text(values.id), text(values.currency)]));
+    const byId = new Map(activeAssets.map((asset) => [asset.id, { ...asset, currency: currencies.get(asset.id) ?? '' }]));
+    const eventUpdates = events.flatMap((row) => eventFill(row, byId, now));
+    if (eventUpdates.length) {
+      await this.backend.update('investEvents', eventUpdates);
+      const byRow = new Map(eventUpdates.map((row) => [row.rowNumber, row.values]));
+      for (const row of events) Object.assign(row.values, byRow.get(row.rowNumber));
+    }
     return {
-      assets: assets.filter(isActive).map(({ values }) => fromRow(blankAsset, values)).filter((a) => a.id && a.symbol),
+      assets: activeAssets,
       events: events.filter(isActive).map(({ values }) => fromRow(blankInvestEvent('buy', ''), values))
         .filter((e) => e.id && e.asset && (includeRemoved || !e.removePending)),
     };

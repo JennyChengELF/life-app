@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  addSharedOrganization, AuthError, blankAsset, blankInvestEvent, dividendEligibility, dividendEstimate, fmtMoney, GoogleAuth, importInvestRows, INVEST_KINDS, INVEST_PASTE_SHEETS, InvestMoney, investDate,
-  investPortfolio, investmentsForMoney, isInvestmentCashBatch, loadSharedOrganizations, LocalBackend, parseDateText, previewInvestImport, SheetsBackend, todayKey, txnCurrency,
-  type InvestAsset, type InvestEvent, type InvestImportRow, type InvestSnapshot, type MoneySnapshot, type SharedOrganization, type Txn,
+  addSharedOrganization, AuthError, blankAsset, blankInvestEvent, dividendEligibility, dividendEstimate, fmtMoney, GoogleAuth, INVEST_KINDS, InvestMoney, investDate,
+  investPortfolio, investmentsForMoney, isInvestmentCashBatch, loadSharedOrganizations, LocalBackend, parseDateText, SheetsBackend, todayKey, txnCurrency,
+  type InvestAsset, type InvestEvent, type InvestSnapshot, type MoneySnapshot, type SharedOrganization, type Txn,
 } from '@life/db';
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
@@ -30,7 +30,6 @@ const requestedEvent = params.get('event');
 const oldMoney = params.get('moneyTxn');
 const clientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim();
 const home = import.meta.env.DEV ? `http://${location.hostname}:5172/` : '../';
-const pasteKey = (row: InvestImportRow) => `${row.table}:${row.rowNumber}`;
 const moneyUrl = (id?: string) => {
   const url = new URL(import.meta.env.DEV ? `http://${location.hostname}:5176/` : '../money/', location.href);
   if (params.has('local')) url.searchParams.set('local', '');
@@ -58,9 +57,7 @@ export function App() {
   const [asset, setAsset] = useState<InvestAsset | null>(null);
   const [organizations, setOrganizations] = useState<SharedOrganization[]>([]);
   const [assetId, setAssetId] = useState('');
-  const [morePage, setMorePage] = useState<'assets' | 'import' | 'data' | null>(null);
-  const [paste, setPaste] = useState<InvestImportRow[] | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [morePage, setMorePage] = useState<'assets' | 'data' | null>(null);
   const [status, setStatus] = useState<'loading' | 'connect' | 'ready' | 'error'>('loading');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -222,10 +219,6 @@ export function App() {
     }
     setEvent(null); await load();
   });
-  const makePreview = () => void run(async () => {
-    const rows = await previewInvestImport(store);
-    setPaste(rows); setSelected(new Set(rows.filter((r) => !r.errors.length && !r.duplicate).map(pasteKey)));
-  });
   const positions = snap && investPortfolio(snap.assets, snap.events);
   const active = snap?.events.filter((e) => !e.removePending) ?? [];
   const selectedAsset = snap?.assets.find((row) => row.id === assetId);
@@ -381,7 +374,6 @@ export function App() {
       {tab === 'more' && <>
         {!morePage && <nav className="app-menu-rows" aria-label="更多功能">
           <MoreMenuRow icon="trend" title="標的與保單" detail="股票、基金和保單持有紀錄" onClick={() => setMorePage('assets')} />
-          <MoreMenuRow icon="bookOpen" title="舊資料匯入" detail="預覽並匯入試算表貼上區" onClick={() => setMorePage('import')} />
           <MoreMenuRow icon="clipboard" title="資料與試算表" detail="查看投資資料和估值來源" onClick={() => setMorePage('data')} />
           <VersionMenuRow />
         </nav>}
@@ -394,25 +386,9 @@ export function App() {
           : <AssetDirectory assets={snap.assets} positions={positions.positions} onOpen={openAsset} onNew={() => setAsset({ ...blankAsset })} />)}
         {morePage === 'data' && <section className="card"><h2>資料與試算表</h2>
           {backend.fileUrl('invest') && <a className="invest-link" target="_blank" rel="noreferrer" href={backend.fileUrl('invest')!}>開啟投資試算表</a>}
+          {backend.fileUrl('invest') && <p className="hint">補登舊交易請將資料貼成純值到 investEvents，填交易種類、investAssets 的標的編號與成交日或入帳日，再回 APP 重新整理。</p>}
           {backend.fileUrl('invest') && <p className="hint">首次自動查基金淨值時，若 investFundQuotes 顯示外部資料授權提示，可在試算表允許存取，再回來更新估值。</p>}
           {!backend.fileUrl('invest') && <p className="hint">目前使用本機資料。</p>}
-        </section>}
-        {morePage === 'import' && <section className="card"><h2>舊資料匯入</h2>
-          <p className="hint">將舊資料分別貼成純值，從第 2 列開始。代號欄使用純文字，保留前面的 0。</p>
-          <details><summary>各種舊資料的工作表名稱</summary><ul>{Object.entries(INVEST_PASTE_SHEETS).filter(([, kind]) => kind)
-            .map(([table, kind]) => <li key={table}>{kind}：{table}</li>)}</ul></details>
-          <button className="btn" type="button" onClick={makePreview} disabled={busy}>預覽試算表貼上區</button>
-          {paste && <><div className="invest-overflow"><table className="invest-table"><thead><tr><th>匯入</th><th>列號</th><th>代號／日期</th><th>檢查結果</th></tr></thead>
-            <tbody>{paste.map((r) => <tr key={pasteKey(r)}><td><input type="checkbox" aria-label={`${INVEST_PASTE_SHEETS[r.table]}第 ${r.rowNumber} 列`}
-              disabled={!!r.errors.length} checked={selected.has(pasteKey(r))} onChange={() => setSelected((old) => {
-                const key = pasteKey(r);
-                const next = new Set(old); if (next.has(key)) next.delete(key); else next.add(key); return next;
-              })} /></td><td>{INVEST_PASTE_SHEETS[r.table]} {r.rowNumber}</td><td>{r.asset?.symbol} {r.event && investDate(r.event)}</td>
-              <td>{r.errors.length ? r.errors.join('；') : r.duplicate ? '可能重複' : '可以匯入'}</td></tr>)}</tbody></table></div>
-            <button className="btn primary" disabled={!selected.size || busy} onClick={() => void run(async () => {
-              const count = await importInvestRows(store, paste.filter((r) => selected.has(pasteKey(r))));
-              setPaste(null); await load(); setNotice(`已補登 ${count} 筆投資紀錄。`);
-            })}>匯入 {selected.size} 筆</button></>}
         </section>}
       </>}
       {asset && <AssetForm key={asset.id || 'new'} initial={asset} close={() => setAsset(null)} busy={busy} organizations={organizations}

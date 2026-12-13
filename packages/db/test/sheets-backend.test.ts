@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { memoryStorage, SheetsBackend, TABLES, tablesOfFile, type GoogleAuth } from '../src';
+import { blankAsset, InvestStore, memoryStorage, RETIRED_INVEST_PASTE_SHEETS, SheetsBackend, TABLES, tablesOfFile, type GoogleAuth } from '../src';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -50,4 +50,78 @@ it('舊行事曆工作表先擴充欄數，再寫入缺漏的欄名', async () =
 it('Google 只回傳寫入索引時，也會顯示試算表與工作表名稱', async () => {
   const { backend } = oldCalendarSheet(true);
   await expect(backend.init(['calendar'])).rejects.toThrow('生活APP-行事曆／calendarEvents');
+});
+
+it('投資初始化只移除舊貼上區，重試可沿用原交易表', async () => {
+  const storage = memoryStorage();
+  storage.setItem('life.sheetId.invest', 'test-invest');
+  storage.setItem('life.folderId', 'test-folder');
+  storage.setItem('life.marked.test-invest', '1');
+  storage.setItem('life.filed.test-invest', '1');
+  storage.setItem('life.dateFormats.test-invest.23', '1');
+  vi.stubGlobal('localStorage', storage);
+  const active = tablesOfFile('invest');
+  const titles = [...active, '說明', '我的備份', ...RETIRED_INVEST_PASTE_SHEETS];
+  const retired = new Set(titles.flatMap((title, sheetId) => title.startsWith('investPaste') ? [sheetId] : []));
+  const removed = new Set<number>();
+  const writes: { operation: string; body: any }[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init: RequestInit) => {
+    const url = new URL(input);
+    if (url.hostname !== 'sheets.googleapis.com') return Response.json({ id: 'test-folder', trashed: false });
+    const operation = url.pathname.split('/test-invest').at(-1)!;
+    if (operation === '') return Response.json({ sheets: titles.flatMap((title, sheetId) => removed.has(sheetId) ? [] : [{ properties: { title, sheetId } }]) });
+    if (operation === '/values:batchGet') return Response.json({ valueRanges: active.map((name) => ({ values: [TABLES[name].columns.map(({ name }) => name)] })) });
+    const body = typeof init.body === 'string' ? JSON.parse(init.body) : null;
+    writes.push({ operation, body });
+    if (operation === ':batchUpdate') for (const { deleteSheet } of body.requests) removed.add(deleteSheet.sheetId);
+    return Response.json({});
+  }));
+  const backend = new SheetsBackend({ getToken: () => 'test-token' } as GoogleAuth);
+  await backend.init(['invest']);
+  expect(removed).toEqual(retired);
+  const info = writes.find(({ operation }) => operation === '/values:batchUpdate');
+  expect(info?.body.data[0].values).toContainEqual(['schemaVersion', '30']);
+  expect(JSON.stringify(info?.body)).not.toContain('investPaste');
+  const count = writes.length;
+  await backend.init(['invest']);
+  expect(writes).toHaveLength(count);
+});
+
+it('試算表原本填公式但顯示空字串時，不覆寫該儲存格', async () => {
+  const storage = memoryStorage();
+  storage.setItem('life.sheetId.invest', 'test-invest');
+  storage.setItem('life.folderId', 'test-folder');
+  storage.setItem('life.marked.test-invest', '1');
+  storage.setItem('life.filed.test-invest', '1');
+  storage.setItem('life.dateFormats.test-invest.23', '1');
+  vi.stubGlobal('localStorage', storage);
+  const tables = tablesOfFile('invest');
+  const original = { kind: 'buy', asset: 'stock', tradeDate: '2020-07-01', quantity: 2, price: 33 };
+  const header = (table: typeof tables[number]) => TABLES[table].columns.map(({ name }) => name);
+  const values = (table: typeof tables[number], row: Record<string, unknown>) => header(table).map((column) => row[column] ?? '');
+  const writes: { range: string }[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init: RequestInit) => {
+    const url = new URL(input);
+    if (url.hostname !== 'sheets.googleapis.com') return Response.json({ id: 'test-folder', trashed: false });
+    const operation = url.pathname.split('/test-invest').at(-1)!;
+    if (operation === '') return Response.json({ sheets: [...tables, '說明'].map((title, sheetId) => ({ properties: { title, sheetId } })) });
+    if (operation === '/values:batchUpdate') {
+      writes.push(...JSON.parse(String(init.body)).data);
+      return Response.json({});
+    }
+    if (url.searchParams.get('valueRenderOption') === 'FORMULA') return Response.json({ values: [
+      header('investEvents'), values('investEvents', { ...original, originalAmount: '=IF(FALSE, 66, "")' }),
+    ] });
+    return Response.json({ valueRanges: url.searchParams.getAll('ranges').map((range) => {
+      const table = range.split("'")[1] as typeof tables[number];
+      return { values: [header(table), ...(range.includes('!') ? [] : table === 'investAssets'
+        ? [values(table, { ...blankAsset, id: 'stock', symbol: 'X', createdAt: 44013, updatedAt: 44013 })] : [values(table, original)])] };
+    }) });
+  }));
+  const backend = new SheetsBackend({ getToken: () => 'test-token' } as GoogleAuth);
+  await backend.init(['invest']);
+  const { events } = await new InvestStore(backend).load();
+  expect(events[0]).toMatchObject({ id: expect.any(String), originalAmount: null, fx: 1 });
+  expect(writes.some(({ range }) => range === "'investEvents'!L2")).toBe(false);
+  expect(writes.length).toBeGreaterThan(0);
 });

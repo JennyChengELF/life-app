@@ -1,6 +1,6 @@
 /** 本機測試模式：資料存在瀏覽器（還沒設定 Google 時開發用），不會同步到其他裝置。 */
 import type { Backend, RowUpdate, RowValues, TableRow, TableWrite } from './backend';
-import { ConflictError } from './backend';
+import { ConflictError, matchesRawRow } from './backend';
 import type { TableName } from './schema';
 import type { TableDef } from './schema';
 import { TABLES } from './schema';
@@ -60,6 +60,7 @@ export class LocalBackend implements Backend {
       const row = all[u.rowNumber - 2];
       if (!row) throw new ConflictError();
       if (u.expectId !== undefined && (row.id ?? '') !== u.expectId) throw new ConflictError();
+      if (u.expectRaw && !matchesRawRow(row, u.expectRaw)) throw new ConflictError();
       Object.assign(row, u.values);
     }
     this.save(table, all);
@@ -75,9 +76,10 @@ export class LocalBackend implements Backend {
         after.set(table, rows.map((row) => ({ ...row })));
       }
       const rows = after.get(table)!;
-      for (const { rowNumber, expectId, values } of update) {
+      for (const { rowNumber, expectId, expectRaw, values } of update) {
         const row = rows[rowNumber - 2];
         if (!row || (expectId !== undefined && (row.id ?? '') !== expectId)) throw new ConflictError();
+        if (expectRaw && !matchesRawRow(row, expectRaw)) throw new ConflictError();
         Object.assign(row, values);
       }
       rows.push(...append);

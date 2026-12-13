@@ -29,8 +29,9 @@
  * 27：如廁無特殊觀察獨立保存，舊 symptoms 欄只供相容讀取（2026-12-05）
  * 28：綜合人物群組、自訂資訊及人物關係（2026-12-10）
  * 29：投資合併記帳暫存待同步的時間、店家與明細預算（2026-12-11）
+ * 30：投資改用 investEvents 補登，移除舊貼上區（2026-12-13）
  */
-export const SCHEMA_VERSION = 29;
+export const SCHEMA_VERSION = 30;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -85,23 +86,11 @@ const systemCols: ColumnDef[] = [
   { name: 'deletedAt', type: 'datetime', label: '刪除時間（有值代表已刪除；APP 自動填）' },
 ];
 
-const pasteFields: Record<string, ColumnDef> = {
-  date: { name: 'date', type: 'date', label: '成交／扣款／入帳日期' },
-  symbol: { name: 'symbol', type: 'text', label: '代號（請設為文字）' },
-  quantity: { name: 'quantity', type: 'number', label: '股數／單位數' },
-  price: { name: 'price', type: 'number', label: '成交價格或原始成交淨值' },
-  fee: { name: 'fee', type: 'number', label: '手續費或匯費（可空白）' },
-  tax: { name: 'tax', type: 'number', label: '交易稅或扣繳稅（可空白）' },
-  cashAmount: { name: 'cashAmount', type: 'number', label: '台幣實扣／實收金額' },
-  fx: { name: 'fx', type: 'number', label: '每單位外幣的台幣金額' },
-  exDate: { name: 'exDate', type: 'date', label: '除權／除息日' },
-  perUnit: { name: 'perUnit', type: 'number', label: '每股／單位配息或每股配發股數' },
-  eligible: { name: 'eligible', type: 'number', label: '通知單有資格領取的持有股數（可空白）' },
-};
-
-function investmentPaste(description: string, fields: string[]): TableDef {
-  return { file: 'invest', description, columns: [...fields.map((field) => pasteFields[field]), ...systemCols] };
-}
+// （2026-12-13 使用者決定：移除舊貼上區，交易直接補在 investEvents。）
+export const RETIRED_INVEST_PASTE_SHEETS = [
+  'investPaste', 'investPasteStockBuy', 'investPasteStockSell', 'investPasteFundBuy',
+  'investPasteFundRedeem', 'investPasteStockDividend', 'investPasteFundDividend', 'investPasteStockShares',
+] as const;
 
 export const TABLES = {
   investAssets: {
@@ -123,7 +112,7 @@ export const TABLES = {
     ],
   },
   investEvents: {
-    file: 'invest', description: '每筆投資動作一列。換購的換入在同一列；記帳只對應真實資金移動。',
+    file: 'invest', description: '每筆投資動作一列。可直接貼值補登：填交易種類（如 buy、sell、dividend）、標的編號及成交日或入帳日，回 APP 重新整理補齊空白。',
     columns: [
       { name: 'kind', type: 'text', label: '交易種類' },
       { name: 'asset', type: 'text', label: '標的編號' },
@@ -161,24 +150,6 @@ export const TABLES = {
       { name: 'cashBatchDetails', type: 'text', label: '合併記帳待同步資料（APP 管理）' },
     ],
   },
-  investPaste: {
-    file: 'invest', description: '舊資料貼上區。請依欄名貼上值，再回投資 APP 預覽並確認匯入。',
-    columns: [
-      { name: 'kind', type: 'text', label: '買／賣／基金買／基金贖回／股利／配股' },
-      { name: 'date', type: 'date', label: '股票成交日、基金扣款／入帳日、股利入帳日或配股入股日' },
-      { name: 'symbol', type: 'text', label: '標的代號（請設為文字）' },
-      { name: 'quantity', type: 'number', label: '股數／單位數／實際配股數' },
-      { name: 'price', type: 'number', label: '股票成交價或基金淨值' },
-      { name: 'fee', type: 'number', label: '手續費／匯費' },
-      { name: 'tax', type: 'number', label: '交易稅／扣繳稅' },
-      { name: 'cashAmount', type: 'number', label: '基金實扣／實收或股利實收（台幣）' },
-      { name: 'fx', type: 'number', label: '每單位原幣的台幣金額' },
-      { name: 'exDate', type: 'date', label: '除權息日' },
-      { name: 'perUnit', type: 'number', label: '每股／單位配息或每股配發股數' },
-      { name: 'eligible', type: 'number', label: '通知單有資格領取的持有股數' },
-      ...systemCols,
-    ],
-  },
   investMarketQuotes: {
     file: 'invest', description: '公開股價查詢公式（由 APP 維護）。',
     columns: [
@@ -194,20 +165,6 @@ export const TABLES = {
       { name: 'value', type: 'text', label: '公開淨值與日期' },
     ],
   },
-  investPasteStockBuy: investmentPaste('舊股票買進：成交日、代號、股數、每股成交價、手續費。',
-    ['date', 'symbol', 'quantity', 'price', 'fee', 'cashAmount', 'fx']),
-  investPasteStockSell: investmentPaste('舊股票賣出：成交日、代號、股數、每股成交價、手續費、交易稅。',
-    ['date', 'symbol', 'quantity', 'price', 'fee', 'tax', 'cashAmount', 'fx']),
-  investPasteFundBuy: investmentPaste('舊基金買進：扣款日、代號、台幣實扣、取得單位數、匯率。',
-    ['date', 'symbol', 'cashAmount', 'quantity', 'fx', 'price']),
-  investPasteFundRedeem: investmentPaste('舊基金贖回：入帳日、代號、台幣實收、贖回單位數、匯率。',
-    ['date', 'symbol', 'cashAmount', 'quantity', 'fx', 'price']),
-  investPasteStockDividend: investmentPaste('舊股票配息：入帳日、代號、除息日、每股股利、匯費。',
-    ['date', 'symbol', 'exDate', 'perUnit', 'fee', 'cashAmount', 'eligible', 'tax', 'fx']),
-  investPasteFundDividend: investmentPaste('舊基金配息：入帳日、代號、除息日、每單位股利、匯費。',
-    ['date', 'symbol', 'exDate', 'perUnit', 'fee', 'cashAmount', 'fx', 'eligible']),
-  investPasteStockShares: investmentPaste('舊股票配股：實際入股日、代號、實際配發股數；其餘可空白。',
-    ['date', 'symbol', 'quantity', 'perUnit', 'exDate', 'eligible']),
   bujoTasks: {
     file: 'bujo', description: '一次性待辦；開始日和到期日均含當天。',
     columns: [

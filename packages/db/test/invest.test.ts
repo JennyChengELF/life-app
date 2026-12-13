@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   accountBalance, blankAsset, blankInvestEvent, dividendEligibility, dividendEstimate, impliedInvestPrice,
-  importInvestRows, InvestMoney, investmentCashInput, investPortfolio, investPurchaseAmounts, LocalBackend, memoryStorage, monthStats, previewInvestImport,
+  InvestMoney, investmentCashInput, investPortfolio, investPurchaseAmounts, LocalBackend, memoryStorage, monthStats,
   investPolicyCashEstimate, investUnitAmount, prepareInvestmentCashBatch, startOfDay, toHHmm, type InvestAsset, type InvestEvent,
 } from '../src';
 
@@ -395,20 +395,77 @@ describe('投資 APP', () => {
     expect((await bridge.money.load()).txns).toMatchObject([{ id, investmentId: second, amount: 600 }]);
   });
 
-  it('已知格式分表預覽和匯入，不建立記帳，重貼時標示可能重複', async () => {
+  it('讀取直接貼入的交易時，只補齊有依據的空白欄位，重整不重複建立', async () => {
     const { backend, store, bridge } = await setup();
-    const buy = { date, symbol: '00900', quantity: 2, price: 33, fee: 3 };
-    const funds = { date, symbol: 'F00', quantity: 4.25, cashAmount: 900, fx: 25.5 };
-    await backend.append('investPasteStockBuy', [buy]);
-    await backend.append('investPasteFundBuy', [funds]);
-    const choices = await previewInvestImport(store);
-    expect(choices.map((x) => x.errors)).toEqual([[], []]);
-    expect(await importInvestRows(store, choices)).toBe(2);
+    await store.saveAsset({ ...fund, currency: 'USD' });
+    await store.saveAsset(target);
+    await backend.append('investEvents', [
+      { kind: 'buy', asset: stock.id, tradeDate: date, quantity: 2, price: 33, fee: 3 },
+      { kind: 'buy', asset: fund.id, cashDate: date, quantity: 4, cashAmount: 900, cashCurrency: 'TWD', fx: 25 },
+      { id: 'manual', kind: 'buy', asset: stock.id, tradeDate: date, quantity: 2, price: 33, originalAmount: 65, cashAmount: 0, fx: 1 },
+      { kind: 'switch', asset: fund.id, tradeDate: date, quantity: 5, price: 2,
+        secondAsset: target.id, secondDate: date, secondQuantity: 2, secondAmount: 22 },
+      { kind: 'dividend', asset: stock.id, cashDate: date, eligible: 10, perUnit: 0.05 },
+      { kind: 'buy', asset: fund.id, cashDate: date, quantity: 2, price: 5, cashAmount: 320, cashCurrency: 'TWD' },
+      { kind: 'buy', asset: fund.id, cashDate: date, quantity: 2, cashAmount: 320, cashCurrency: 'TWD' },
+      { kind: 'buy', asset: 'missing', cashDate: date },
+      { asset: stock.id, tradeDate: date, price: 10 },
+      { kind: 'buy', asset: stock.id, tradeDate: date, deletedAt: 1 },
+    ]);
     const snap = await store.load();
-    expect(snap.assets.some((a) => a.symbol === '00900')).toBe(true);
-    expect(snap.events[1]).toMatchObject({ tradeDate: '', cashDate: date, cashAmount: 900, quantity: 4.25 });
+    expect(snap.events).toHaveLength(7);
+    expect(snap.events[0]).toMatchObject({ originalAmount: 66, cashAmount: null, fx: 1, cashDate: '' });
+    expect(snap.events[1]).toMatchObject({ tradeDate: '', cashDate: date, cashAmount: 900, price: 9, originalAmount: 36 });
+    expect(snap.events[2]).toMatchObject({ id: 'manual', originalAmount: 65, cashAmount: 0, fx: 1 });
+    expect(snap.events[3]).toMatchObject({ originalAmount: 10, secondAmount: 22, secondPrice: 11, fx: 1 });
+    expect(snap.events[4]).toMatchObject({ originalAmount: 0.5, cashAmount: null });
+    expect(snap.events[5]).toMatchObject({ originalAmount: 10, fx: 32, fxSource: 'inferred' });
+    expect(snap.events[6]).toMatchObject({ price: null, fx: null, originalAmount: null });
+    const rows = await backend.read('investEvents');
+    expect(rows[0].values).toMatchObject({ id: snap.events[0].id, createdAt: expect.any(Number), updatedAt: expect.any(Number) });
+    expect(rows.slice(7).map((row) => row.values.id)).toEqual([null, null, null]);
+    const updates = vi.spyOn(backend, 'update');
+    expect(await store.load()).toEqual(snap);
+    expect(updates).not.toHaveBeenCalled();
+    updates.mockRestore();
     expect((await bridge.money.load()).txns).toHaveLength(0);
-    await backend.append('investPasteStockBuy', [buy]);
-    expect((await previewInvestImport(store))[0].duplicate).toBe(true);
+  });
+
+  it('重新整理期間有人填入金額時，重讀後保留該筆手填值', async () => {
+    const { backend, store } = await setup();
+    await backend.append('investEvents', [{ kind: 'buy', asset: stock.id, tradeDate: date, quantity: 2, price: 33 }]);
+    const write = backend.update.bind(backend);
+    const spy = vi.spyOn(backend, 'update').mockImplementationOnce(async (table, updates) => {
+      await write(table, [{ rowNumber: updates[0].rowNumber, values: { originalAmount: 65 } }]);
+      return write(table, updates);
+    });
+    const { events } = await store.load();
+    expect(events[0]).toMatchObject({ originalAmount: 65, id: expect.any(String) });
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
+  });
+
+  it('基金試算金額與手填原幣金額不一致時，不依試算金額推算匯率', async () => {
+    const { backend, store } = await setup();
+    await store.saveAsset({ ...fund, currency: 'USD' });
+    await backend.append('investEvents', [{ kind: 'buy', asset: fund.id, cashDate: date, quantity: 2, price: 33,
+      originalAmount: 65, cashAmount: 2000, cashCurrency: 'TWD' }]);
+    const { events } = await store.load();
+    expect(events[0]).toMatchObject({ originalAmount: 65, cashAmount: 2000, fx: null });
+  });
+
+  it('補登匯率和淨值時不把畫面的預設幣別當成已填寫的資料', async () => {
+    const { backend, store } = await setup();
+    await backend.append('investAssets', [
+      { id: 'unknown', symbol: 'UNCONFIRMED', kind: 'fund' },
+      { id: 'twd', symbol: 'LOCAL', kind: 'fund', currency: 'TWD' },
+    ]);
+    await backend.append('investEvents', [
+      { kind: 'buy', asset: 'unknown', cashDate: date, quantity: 2, price: 25, cashAmount: 1600, cashCurrency: 'TWD' },
+      { kind: 'buy', asset: 'twd', cashDate: date, quantity: 2, cashAmount: 1600 },
+    ]);
+    const { events } = await store.load();
+    expect(events[0]).toMatchObject({ originalAmount: 50, fx: null });
+    expect(events[1]).toMatchObject({ price: null, originalAmount: null, fx: 1 });
   });
 });

@@ -22,6 +22,12 @@ export interface RowUpdate {
   values: RowValues;
   /** 寫入前確認這一列的 id 還是這個值（'' = 應該是空白），避免使用者在試算表插入 / 刪除列後寫錯列 */
   expectId?: string;
+  /** 補空白欄位時確認原始值未變；試算表有公式的欄位會從 values 排除。 */
+  expectRaw?: Record<string, unknown>;
+}
+
+export function matchesRawRow(actual: Record<string, unknown> | undefined, expected: Record<string, unknown>) {
+  return !!actual && Object.entries(expected).every(([name, value]) => (actual[name] ?? '') === (value ?? ''));
 }
 
 export interface TableWrite {

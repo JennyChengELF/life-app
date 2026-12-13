@@ -1,11 +1,11 @@
 /** Google 試算表後端：透過 Sheets API / Drive API 讀寫使用者自己的試算表。 */
 import type { Backend, RowUpdate, RowValues, TableRow, TableWrite } from './backend';
-import { ConflictError } from './backend';
+import { ConflictError, matchesRawRow } from './backend';
 import { decodeCell, encodeCell, type CellValue } from './codec';
 import type { GoogleAuth } from './google-auth';
 import { AuthError } from './google-auth';
 import type { ColumnDef, FileKey, TableDef, TableName } from './schema';
-import { FILES, SCHEMA_VERSION, TABLES, tablesOfFile } from './schema';
+import { FILES, RETIRED_INVEST_PASTE_SHEETS, SCHEMA_VERSION, TABLES, tablesOfFile } from './schema';
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 const DRIVE = 'https://www.googleapis.com/drive/v3/files';
@@ -363,6 +363,10 @@ export class SheetsBackend implements Backend {
     const id = this.sid(file);
     const tables = tablesOfFile(file);
     const existing = [...existingSheets.keys()];
+    const retire = file === 'invest' ? RETIRED_INVEST_PASTE_SHEETS.flatMap((title) => {
+      const grid = existingSheets.get(title);
+      return grid ? [{ deleteSheet: { sheetId: grid.sheetId } }] : [];
+    }) : [];
     const requests: object[] = [];
     for (const t of tables) {
       if (existing.includes(t)) continue;
@@ -398,7 +402,7 @@ export class SheetsBackend implements Backend {
     });
     if (expand.length) await this.api(`${SHEETS}/${id}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: expand }) });
     // 結構有變（新增工作表或欄位）→ 重寫「說明」工作表
-    if (requests.length || writes.length) {
+    if (requests.length || writes.length || retire.length) {
       await this.api(`${SHEETS}/${id}/values/${encodeURIComponent(q(INFO_SHEET))}:clear`, { method: 'POST', body: '{}' });
       writes.push({ range: `${q(INFO_SHEET)}!A1`, values: this.infoRows(file) });
     }
@@ -408,6 +412,8 @@ export class SheetsBackend implements Backend {
         body: JSON.stringify({ valueInputOption: 'RAW', data: writes }),
       });
     }
+    // 先更新說明再移除舊表，失敗時下次初始化仍可重試。
+    if (retire.length) await this.api(`${SHEETS}/${id}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: retire }) });
   }
 
   private header(table: TableName): string[] {
@@ -497,15 +503,37 @@ export class SheetsBackend implements Backend {
     return rows.map((_, i) => start + i);
   }
 
+  private async checkExpectedRows(table: TableName, updates: RowUpdate[]) {
+    const checks = updates.filter((update) => update.expectRaw);
+    if (!checks.length) return;
+    const id = this.sid(TABLES[table].file);
+    const [rows, formulas] = await Promise.all([
+      this.read(table),
+      this.api(`${SHEETS}/${id}/values/${encodeURIComponent(q(table))}?valueRenderOption=FORMULA`),
+    ]);
+    const byNumber = new Map(rows.map((row) => [row.rowNumber, row.raw]));
+    const grid: unknown[][] = formulas.values ?? [];
+    const columns = new Map((grid[0] ?? []).map((cell, i) => [String(cell).trim(), i]));
+    for (const { rowNumber, expectRaw, values } of checks) {
+      const row = grid[rowNumber - 1];
+      if (!matchesRawRow(byNumber.get(rowNumber), expectRaw!)) throw new ConflictError();
+      // 有些公式顯示空字串，這種欄位仍視為使用者已填寫。
+      for (const name of Object.keys(values)) {
+        if (String(row?.[columns.get(name) ?? -1] ?? '').startsWith('=')) delete values[name];
+      }
+    }
+  }
+
   async update(table: TableName, updates: RowUpdate[]) {
     if (!updates.length) return;
+    await this.checkExpectedRows(table, updates);
     const id = this.sid(TABLES[table].file);
     const header = this.header(table);
     const cols = TABLES[table].columns as ColumnDef[];
     const idIdx = header.indexOf('id');
 
     // 寫入前確認 id 沒變（使用者可能在試算表插入 / 刪除了列）
-    const checks = updates.filter((u) => u.expectId !== undefined);
+    const checks = updates.filter((u) => u.expectId !== undefined && !u.expectRaw);
     if (checks.length && idIdx >= 0) {
       const ranges = checks.map((u) => `ranges=${encodeURIComponent(`${q(table)}!${colLetter(idIdx)}${u.rowNumber}`)}`).join('&');
       const res = await this.api(`${SHEETS}/${id}/values:batchGet?${ranges}`);
@@ -523,6 +551,7 @@ export class SheetsBackend implements Backend {
         return { range: `${q(table)}!${colLetter(idx)}${u.rowNumber}`, values: [[encodeCell(c.type, v)]] };
       }),
     );
+    if (!data.length) return;
     await this.api(`${SHEETS}/${id}/values:batchUpdate`, {
       method: 'POST',
       body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data }),
@@ -586,9 +615,10 @@ export class SheetsBackend implements Backend {
     if (!writes.length) return;
     const file = TABLES[writes[0].table].file;
     if (writes.some(({ table }) => TABLES[table].file !== file)) throw new Error('批次寫入需要使用同一份試算表');
+    await Promise.all(writes.map(({ table, update = [] }) => this.checkExpectedRows(table, update)));
     const id = this.sid(file);
     const checks = writes.flatMap(({ table, update = [] }) => update
-      .filter((row) => row.expectId !== undefined)
+      .filter((row) => row.expectId !== undefined && !row.expectRaw)
       .map((row) => ({ row, range: `${q(table)}!${colLetter(this.header(table).indexOf('id'))}${row.rowNumber}` })));
     const [meta, checked] = await Promise.all([
       this.api(`${SHEETS}/${id}?fields=sheets.properties(title,sheetId)`),
