@@ -69,7 +69,7 @@ export function App() {
       {hub.mode === 'local' && <div className="mode-banner">本機測試模式：資料只存在這個瀏覽器，還沒接上 Google 試算表</div>}
       <main>
         {hub.status === 'ready' && hub.hubSnap && tab === 'more'
-          ? <HubMore hub={hub} timelineKinds={hub.hubSnap.settings.timelineKinds} canLeave={canLeave} onEditState={setEditState} recordHref={appUrl} />
+          ? <HubMore hub={hub} timelineKinds={hub.hubSnap.settings.timelineKinds} appOrder={hub.hubSnap.settings.appOrder} canLeave={canLeave} onEditState={setEditState} recordHref={appUrl} />
           : <Day hub={hub} date={date} setDate={setDate} />}
       </main>
       <AppTabs items={TABS} current={tab} onChange={goTab} placement="bottom" />

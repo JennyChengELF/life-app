@@ -26,9 +26,18 @@ describe('綜合首頁的更多', () => {
     expect((await store.load()).settings.timelineKinds).toEqual(HUB_TIMELINE_OPTIONS.map(([key]) => key));
     await store.savePinned(['water']);
     await store.saveTimelineKinds(['water', 'money']);
-    expect((await new HubStore(backend).load()).settings).toEqual({ pinned: ['water'], timelineKinds: ['water', 'money'] });
+    expect((await new HubStore(backend).load()).settings).toEqual({ pinned: ['water'], timelineKinds: ['water', 'money'], appOrder: null });
     await store.saveTimelineKinds([]);
     expect((await new HubStore(backend).load()).settings.timelineKinds).toEqual([]);
+  });
+
+  it('功能順序獨立儲存，其他 APP 可只讀取這項設定', async () => {
+    const backend = new LocalBackend(memoryStorage());
+    const store = new HubStore(backend);
+    expect(await store.loadAppOrder()).toBeNull();
+    await store.saveAppOrder(['hub', 'money', 'water']);
+    expect(await new HubStore(backend).loadAppOrder()).toEqual(['hub', 'money', 'water']);
+    expect((await store.load()).settings.appOrder).toEqual(['hub', 'money', 'water']);
   });
 
   it('人物表包含直接輸入及停用的人物，略過已刪除的列', async () => {

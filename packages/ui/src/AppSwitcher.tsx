@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { GoogleAuth, HubStore, LocalBackend, SheetsBackend } from '@life/db';
 import { Icon, type IconName } from './Icon';
 
 export type LifeAppKey = 'hub' | 'water' | 'health' | 'bowel' | 'money' | 'calendar' | 'period' | 'meds' | 'bujo' | 'invest' | 'notes';
 
-interface AppDefinition {
+export interface AppDefinition {
   key: LifeAppKey;
   label: string;
   path: string;
@@ -12,7 +13,7 @@ interface AppDefinition {
   calendarHash?: string;
 }
 
-const APPS: AppDefinition[] = [
+export const LIFE_APPS: readonly AppDefinition[] = [
   { key: 'hub', label: '綜合首頁', path: '', icon: 'home' },
   { key: 'water', label: '喝水', path: 'water/', icon: 'droplet' },
   { key: 'health', label: '健康', path: 'health/', icon: 'stethoscope' },
@@ -25,6 +26,29 @@ const APPS: AppDefinition[] = [
   { key: 'invest', label: '投資', path: 'invest/', icon: 'chart' },
   { key: 'notes', label: '生活隨記', path: 'notes/', icon: 'book' },
 ];
+
+export function resolveAppOrder(keys: readonly string[] | null): AppDefinition[] {
+  const byKey = new Map(LIFE_APPS.map((app) => [app.key, app]));
+  const ordered = [LIFE_APPS[0]];
+  const seen = new Set<LifeAppKey>(['hub']);
+  for (const key of keys ?? []) {
+    if (!byKey.has(key as LifeAppKey) || seen.has(key as LifeAppKey)) continue;
+    ordered.push(byKey.get(key as LifeAppKey)!);
+    seen.add(key as LifeAppKey);
+  }
+  for (const app of LIFE_APPS) if (!seen.has(app.key)) ordered.push(app);
+  return ordered;
+}
+
+async function loadAppOrder(): Promise<string[] | null> {
+  const local = new URLSearchParams(location.search).has('local') || !import.meta.env.VITE_GOOGLE_CLIENT_ID;
+  if (local) return new HubStore(new LocalBackend()).loadAppOrder();
+  const auth = new GoogleAuth(String(import.meta.env.VITE_GOOGLE_CLIENT_ID));
+  if (!auth.isSignedIn()) return null;
+  const backend = new SheetsBackend(auth);
+  if (!await backend.openExisting('hub')) return null;
+  return new HubStore(backend).loadAppOrder();
+}
 
 const DEV_PORTS: Record<LifeAppKey, number> = {
   hub: 5172,
@@ -73,6 +97,9 @@ export function AppSwitcher({
   confirmLeave?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [order, setOrder] = useState<string[] | null>(null);
+  const [orderLoading, setOrderLoading] = useState(false);
+  const [orderError, setOrderError] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const pendingUrl = useRef<string | null>(null);
@@ -81,6 +108,19 @@ export function AppSwitcher({
     if (!open) return;
     history.back();
   };
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    void loadAppOrder().then((keys) => {
+      if (active) setOrder(keys);
+    }).catch(() => {
+      if (active) setOrderError(true);
+    }).finally(() => {
+      if (active) setOrderLoading(false);
+    });
+    return () => { active = false; };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -127,7 +167,7 @@ export function AppSwitcher({
         aria-label="切換功能"
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen(true)}
+        onClick={() => { setOrderLoading(true); setOrderError(false); setOpen(true); }}
       >
         <Icon name="more" />
       </button>
@@ -141,7 +181,9 @@ export function AppSwitcher({
               </button>
             </div>
             <div className="app-switcher-list">
-              {APPS.map((app) => (
+              {orderLoading && <p className="muted" role="status">正在載入功能順序⋯⋯</p>}
+              {orderError && <p className="muted" role="alert">無法讀取功能順序，暫時顯示預設順序。</p>}
+              {!orderLoading && resolveAppOrder(orderError ? null : order).map((app) => (
                 <button
                   type="button"
                   key={app.key}

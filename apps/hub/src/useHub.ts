@@ -133,6 +133,11 @@ export function useHub() {
     setHubSnap((snap) => snap && { ...snap, settings: { ...snap.settings, timelineKinds: kinds } });
   }, [hubStore]);
 
+  const saveAppOrder = useCallback(async (keys: string[]) => {
+    await hubStore.saveAppOrder(keys);
+    setHubSnap((snap) => snap && { ...snap, settings: { ...snap.settings, appOrder: keys } });
+  }, [hubStore]);
+
   const loadPeople = useCallback(() => directory.load(), [directory]);
   // （2026-12-13 使用者決定：只有人物詳情切到相關隨記，才按需讀取該人的隨記。）
   const loadPersonNotes = useCallback(async (personId: string) => {
@@ -147,5 +152,5 @@ export function useHub() {
   }, [directory, money]);
   const updatePersonChoice = useCallback((kind: PersonDirectoryChoiceKind, original: PersonDirectoryChoice, draft: PersonDirectoryChoice) =>
     directory.updateChoice(kind, original, draft), [directory]);
-  return { mode: backend.kind, status, waterSnap, healthSnap, bowelSnap, moneySnap, hubSnap, calendarSnap, calendarError, error, busy, connect, refresh, saveTimelineKinds, loadPeople, loadPersonNotes, savePerson, updatePersonChoice, fileUrl: () => backend.fileUrl('hub') };
+  return { mode: backend.kind, status, waterSnap, healthSnap, bowelSnap, moneySnap, hubSnap, calendarSnap, calendarError, error, busy, connect, refresh, saveTimelineKinds, saveAppOrder, loadPeople, loadPersonNotes, savePerson, updatePersonChoice, fileUrl: () => backend.fileUrl('hub') };
 }

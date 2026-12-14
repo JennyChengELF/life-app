@@ -31,6 +31,8 @@ export interface HubSettings {
   /** 首頁「常用」的按鈕（依順序）；null = 還沒設定過，用預設 */
   pinned: string[] | null;
   timelineKinds: HubTimelineKind[];
+  /** 共用功能切換順序；null = 尚未設定，使用內建順序。 */
+  appOrder: string[] | null;
 }
 
 export interface HubSnapshot {
@@ -40,6 +42,7 @@ export interface HubSnapshot {
 
 const PINNED_KEY = 'hub.pinned';
 const TIMELINE_KEY = 'hub.timelineKinds';
+const APP_ORDER_KEY = 'hub.appOrder';
 
 /** 「a,b,c」→ 陣列（去掉重複；空字串 = 一個都不放） */
 export function parseKeyList(v: unknown): string[] | null {
@@ -64,7 +67,19 @@ export class HubStore {
     // （2026-11-25 使用者決定：記住首頁時間軸篩選；未設定時顯示全部，取消全部也可儲存。）
     const selected = timeline ? parseKeyList(timeline.values.value ?? '') ?? [] : null;
     const timelineKinds = HUB_TIMELINE_OPTIONS.map(([key]) => key).filter((key) => selected === null || selected.includes(key));
-    return { loadedAt: now, settings: { pinned: row ? parseKeyList(row.values.value ?? '') : null, timelineKinds } };
+    const appOrder = this.find(rows, APP_ORDER_KEY);
+    return { loadedAt: now, settings: { pinned: row ? parseKeyList(row.values.value ?? '') : null, timelineKinds, appOrder: appOrder ? parseKeyList(appOrder.values.value ?? '') : null } };
+  }
+
+  /** 切換功能只需要設定工作表，不載入首頁其他資料。 */
+  async loadAppOrder(): Promise<string[] | null> {
+    const row = this.find(await this.b.read('hubSettings'), APP_ORDER_KEY);
+    return row ? parseKeyList(row.values.value ?? '') : null;
+  }
+
+  async saveAppOrder(keys: string[]) {
+    // （2026-12-14 使用者決定：綜合首頁固定第一個，其餘功能排序存入綜合試算表供各 APP 同步。）
+    await this.saveList(APP_ORDER_KEY, keys);
   }
 
   async savePinned(keys: string[]) {

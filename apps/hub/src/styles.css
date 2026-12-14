@@ -9,6 +9,15 @@
 .hub-more-row > .icon:first-child { color: var(--accent); }
 .hub-more-row > .icon:last-child { color: var(--muted); }
 .hub-more-back { margin-bottom: 8px; display: inline-flex; align-items: center; gap: 4px; }
+.hub-app-order { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 6px; }
+.hub-app-order li { display: grid; grid-template-columns: 24px minmax(0, 1fr) 38px 38px; align-items: center; gap: 8px; min-height: 54px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.hub-app-order li:not(.fixed) { cursor: grab; }
+.hub-app-order li:not(.fixed):active { cursor: grabbing; }
+.hub-app-order li > .icon { color: var(--accent); }
+.hub-app-order li > span { min-width: 0; }
+.hub-app-order li.fixed { background: var(--accent-soft); }
+.hub-app-order li.fixed small { grid-column: 3 / 5; text-align: right; color: var(--muted); }
+.hub-app-order .icon-btn { width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; }
 .hub-timeline-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 10px; border: 1px solid var(--line); border-radius: 8px; margin: 0 0 12px; }
 /* （2026-12-12 使用者決定：窄視窗放寬頁面後，時間軸設定維持原本最多四欄。） */
 @media (width < 760px) {
