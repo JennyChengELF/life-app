@@ -169,7 +169,10 @@ button.link { border: 0; background: none; color: var(--accent); padding: 4px 6p
 .spin { display: inline-block; animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.connect p { max-width: 420px; margin: 12px auto; }
+/* （2026-12-13 使用者決定：所有 APP 的 Google 連線提示使用同一個置中畫面。） */
+.google-connect { text-align: center; padding: clamp(48px, 10vh, 96px) 8px; }
+.google-connect h2 { margin-bottom: 12px; }
+.google-connect p { max-width: 420px; margin: 12px auto; }
 
 /* ── 提醒訊息 ── */
 .messages { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }

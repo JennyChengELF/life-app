@@ -16,6 +16,7 @@ import { SettingsView, type HealthSettingSection } from './components/SettingsVi
 import { IssuesView } from './components/IssuesView';
 import { LabView } from './components/LabView';
 import { AppSwitcher } from '@life/ui/app-switcher';
+import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
 import { AddView } from './components/AddView';
 import { StatsMenu } from './components/StatsMenu';
 import { RecordPersonField } from './components/RecordPeople';
@@ -258,14 +259,7 @@ export function App() {
         {api.status === 'starting' || (api.status === 'loading' && !api.snap) ? (
           <div className="center muted">讀取中⋯⋯</div>
         ) : api.status === 'need-connect' ? (
-          <div className="center connect">
-            <p>資料存在你的 Google 試算表，需要先連線。</p>
-            <button className="primary big" onClick={api.connect}>
-              連線 Google
-            </button>
-            {api.error && <p className="error-text">{api.error}</p>}
-            <p className="muted small">APP 只能存取它自己建立的試算表（「生活APP-健康」等）。</p>
-          </div>
+          <GoogleConnectPrompt onConnect={api.connect} busy={api.busy} error={api.error} />
         ) : api.status === 'error' ? (
           <div className="center">
             <p className="error-text">{api.error}</p>

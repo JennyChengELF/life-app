@@ -5,6 +5,7 @@ import {
   type InvestAsset, type InvestEvent, type InvestSnapshot, type MoneySnapshot, type SharedOrganization, type Txn,
 } from '@life/db';
 import { AppSwitcher } from '@life/ui/app-switcher';
+import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { Icon } from '@life/ui/icon';
 import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
@@ -251,18 +252,16 @@ export function App() {
       <AppSwitcher current={params.has('investEditor') ? 'money' : 'invest'} homeUrl={home} date={day} />
       <h1>{params.has('investEditor') ? '記帳 · 投資交易' : '投資'}</h1>
       {/* 2026-12-10 使用者決定：電腦版分頁在頁首，手機版分頁在底部。 */}
-      {status === 'ready' && <AppTabs items={tabs} current={tab} placement="top" onChange={changeTab} />}
+      <AppTabs items={tabs} current={tab} placement="top" onChange={changeTab} />
       <button type="button" className="icon-btn" aria-label="重新整理" title="重新整理"
         disabled={busy || status !== 'ready'} onClick={() => void run(load)}>
         <span className={busy ? 'spin' : ''}><Icon name="refresh" /></span>
       </button>
     </header>
-    {error && <p role="alert" className="msg error">{error}</p>}
+    {error && status !== 'connect' && <p role="alert" className="msg error">{error}</p>}
     {notice && <p role="status" className="msg warn">{notice}</p>}
     {status === 'loading' && <p className="card">讀取投資資料中…</p>}
-    {status === 'connect' && <section className="card"><h2>連接 Google 試算表</h2>
-      <button className="btn primary" disabled={busy} onClick={() => void run(async () => { await auth?.signIn(); await load(); })}>登入 Google</button>
-    </section>}
+    {status === 'connect' && <GoogleConnectPrompt busy={busy} error={error} onConnect={() => run(async () => { await auth?.signIn(); await load(); })} />}
     {status === 'error' && <button className="btn" onClick={() => void run(load)}>重試</button>}
     {status === 'ready' && snap && <>
       {viaMoney && <p className="hint"><a className="invest-link" href={moneyUrl()}>回記帳 APP</a></p>}
@@ -404,7 +403,7 @@ export function App() {
         const id = await store.saveAsset(a); setAssetId(id); setAsset(null); await load();
       })} />}
     </>}
-    {status === 'ready' && <AppTabs items={tabs} current={tab} placement="bottom" onChange={changeTab} />}
+    <AppTabs items={tabs} current={tab} placement="bottom" onChange={changeTab} />
   </div>;
 }
 

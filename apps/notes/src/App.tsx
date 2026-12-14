@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { addDays, newId, noteDate, noteFocusInRange, notesForPeople, noteWeek, todayKey, type LifeNote, type LifeNoteDraft } from '@life/db';
 import { AppSwitcher } from '@life/ui/app-switcher';
+import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { Icon } from '@life/ui/icon';
 import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
@@ -118,16 +119,15 @@ export function App() {
     <header className="topbar">
       <AppSwitcher current="notes" homeUrl={homeUrl} date={tab === 'add' ? draft.date : date} confirmLeave={dirty} />
       <h1>生活隨記</h1>
+      <AppTabs items={tabs} current={tab} onChange={changeTab} placement="top" />
       {api.status === 'ready' && <>
-        <AppTabs items={tabs} current={tab} onChange={changeTab} placement="top" />
         <button type="button" className="icon-btn" disabled={api.busy} aria-label="重新整理" onClick={() => void api.refresh()}><Icon name="refresh" /></button>
       </>}
     </header>
-    {(api.error || formError || missing) && <p className="msg warn" role="alert">{formError || api.error || '找不到這筆隨記，可能已經刪除。'}</p>}
+    {((api.error && api.status !== 'connect') || formError || missing) && <p className="msg warn" role="alert">{formError || api.error || '找不到這筆隨記，可能已經刪除。'}</p>}
     {api.notice && <p className="msg" role="status">{api.notice}</p>}
     {api.status === 'loading' && <p role="status">讀取中⋯⋯</p>}
-    {api.status === 'connect' && <section className="card"><p>連接 Google 試算表來儲存生活隨記。</p>
-      <button className="primary" type="button" disabled={api.busy} onClick={() => void api.connect()}>連接 Google</button></section>}
+    {api.status === 'connect' && <GoogleConnectPrompt onConnect={api.connect} busy={api.busy} error={api.error} />}
     {api.status === 'error' && <button type="button" onClick={() => void api.refresh()}>重試</button>}
     {api.status === 'ready' && <>
       <main className="notes-stack">
@@ -205,8 +205,8 @@ export function App() {
           </div>
         </section>)}
       </main>
-      <AppTabs items={tabs} current={tab} onChange={changeTab} placement="bottom" />
     </>}
+    <AppTabs items={tabs} current={tab} onChange={changeTab} placement="bottom" />
   </div>;
 }
 

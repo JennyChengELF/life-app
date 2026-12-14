@@ -8,6 +8,7 @@ import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { CalendarReminderList } from '@life/ui/calendar-reminder-list';
 import { useHub } from './useHub';
 import { HubMore, type EditState } from './HubMore';
+import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
 
 const HOME_URL = import.meta.env.DEV ? `http://${location.hostname}:5172/` : './';
 
@@ -56,7 +57,7 @@ export function App() {
       <header className="topbar">
         <AppSwitcher current="hub" homeUrl={HOME_URL} date={date} confirmLeave={editState !== 'clean'} />
         <h1>生活</h1>
-        {hub.status === 'ready' && <AppTabs items={TABS} current={tab} onChange={goTab} placement="top" />}
+        <AppTabs items={TABS} current={tab} onChange={goTab} placement="top" />
         {hub.status === 'ready' && (
           <button className="icon-btn" onClick={hub.refresh} disabled={hub.busy || editState === 'saving'} title="重新整理（讀取試算表最新資料）" aria-label="重新整理">
             <span className={hub.busy ? 'spin' : ''}>
@@ -71,7 +72,7 @@ export function App() {
           ? <HubMore hub={hub} timelineKinds={hub.hubSnap.settings.timelineKinds} canLeave={canLeave} onEditState={setEditState} recordHref={appUrl} />
           : <Day hub={hub} date={date} setDate={setDate} />}
       </main>
-      {hub.status === 'ready' && <AppTabs items={TABS} current={tab} onChange={goTab} placement="bottom" />}
+      <AppTabs items={TABS} current={tab} onChange={goTab} placement="bottom" />
     </div>
   );
 }
@@ -79,15 +80,7 @@ export function App() {
 function Day({ hub, date, setDate }: { hub: ReturnType<typeof useHub>; date: string; setDate: (d: string) => void }) {
   if (hub.status === 'starting' || (hub.status === 'loading' && !hub.waterSnap)) return <div className="center muted">讀取中⋯⋯</div>;
   if (hub.status === 'need-connect')
-    return (
-      <div className="center connect">
-        <p>連上 Google 試算表，就能在這裡看每天的紀錄。</p>
-        <button className="primary big" onClick={hub.connect}>
-          連線 Google
-        </button>
-        {hub.error && <p className="error-text">{hub.error}</p>}
-      </div>
-    );
+    return <GoogleConnectPrompt onConnect={hub.connect} busy={hub.busy} error={hub.error} />;
   if (hub.status === 'error' || !hub.waterSnap || !hub.healthSnap || !hub.bowelSnap || !hub.moneySnap)
     return (
       <div className="center">

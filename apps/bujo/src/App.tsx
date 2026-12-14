@@ -4,6 +4,7 @@ import {
   parseDateText, toDateKey, toHHmm, type BujoFields, type BujoOccurrence, type BujoSchedule,
 } from '@life/db';
 import { AppSwitcher } from '@life/ui/app-switcher';
+import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { DateSwitcher } from '@life/ui/date-switcher';
 import { Icon } from '@life/ui/icon';
@@ -229,14 +230,11 @@ export function App() {
         onClick={() => void api.refresh()}><Icon name="refresh" /></button>}
     </header>
     {api.local && <div className="mode-banner">本機測試模式 · 資料存在這個瀏覽器</div>}
-    {api.error && <p className="bujo-error" role="alert">{api.error}</p>}
+    {api.error && api.status !== 'connect' && <p className="bujo-error" role="alert">{api.error}</p>}
     {api.notice && <p className="bujo-notice" role="status">{api.notice}</p>}
     <main aria-busy={api.busy}>
       {api.status === 'loading' && <p className="muted center">讀取中⋯</p>}
-      {api.status === 'connect' && <section className="card center">
-        <p>連線後會把資料存到你的「生活APP-子彈筆記」試算表。</p>
-        <button className="primary" type="button" disabled={api.busy} onClick={() => void api.connect()}>連線 Google</button>
-      </section>}
+      {api.status === 'connect' && <GoogleConnectPrompt onConnect={api.connect} busy={api.busy} error={api.error} />}
       {api.status === 'error' && <button className="primary" type="button" disabled={api.busy}
         onClick={() => void api.refresh()}>重新讀取</button>}
       {api.status === 'ready' && snap && <>

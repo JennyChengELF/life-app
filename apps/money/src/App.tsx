@@ -20,6 +20,7 @@ import { AddMenu } from './components/AddMenu';
 import { CalendarView } from './components/CalendarView';
 import { MoreMenu, type MoreKey } from './components/MoreMenu';
 import { InvestEntry, investUrl } from './components/InvestEntry';
+import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
 
 /** 綜合首頁：上線時在上一層路徑；開發時是另一個 port */
 const HOME_URL = import.meta.env.DEV ? `http://${location.hostname}:5172/` : '../';
@@ -154,14 +155,7 @@ export function App() {
         {api.status === 'starting' || (api.status === 'loading' && !api.snap) ? (
           <div className="center muted">讀取中⋯⋯</div>
         ) : api.status === 'need-connect' ? (
-          <div className="center connect">
-            <p>資料存在你的 Google 試算表，需要先連線。</p>
-            <button className="primary big" onClick={api.connect}>
-              連線 Google
-            </button>
-            {api.error && <p className="error-text">{api.error}</p>}
-            <p className="muted small">APP 只能存取它自己建立的試算表（「生活APP-記帳」等）。</p>
-          </div>
+          <GoogleConnectPrompt onConnect={api.connect} busy={api.busy} error={api.error} />
         ) : api.status === 'error' ? (
           <div className="center">
             <p className="error-text">{api.error}</p>

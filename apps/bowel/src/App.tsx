@@ -10,6 +10,7 @@ import { SettingsView } from './components/SettingsView';
 import { IssuesView } from './components/IssuesView';
 import { MoreView, type MoreSection } from './components/MoreView';
 import { AppSwitcher } from '@life/ui/app-switcher';
+import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
 import { ConditionSettings } from '@life/ui/conditions';
 import { ObservationMigrationPreview } from './components/ObservationMigrationPreview';
 
@@ -91,7 +92,7 @@ export function App() {
       {api.mode === 'local' && <div className="mode-banner">本機測試模式：資料只存在這個瀏覽器，還沒接上 Google 試算表</div>}
       <main>
         {api.status === 'starting' || (api.status === 'loading' && !api.snap) ? <div className="center muted">讀取中⋯</div>
-        : api.status === 'need-connect' ? <div className="center connect"><p>資料存在你的 Google 試算表，需要先連線。</p><button className="primary big" onClick={api.connect}>連線 Google</button>{api.error && <p className="error-text">{api.error}</p>}</div>
+        : api.status === 'need-connect' ? <GoogleConnectPrompt onConnect={api.connect} busy={api.busy} error={api.error} />
         : api.status === 'error' ? <div className="center"><p className="error-text">{api.error}</p><button className="primary" onClick={() => location.reload()}>重新載入</button></div>
         : api.snap ? <>
           {tab === 'add' && <AddView api={api} snap={api.snap} date={date} setDate={setDate} openId={openId} setOpenId={setOpenId} onDone={() => fromHome ? goHome() : setTab('calendar')} />}

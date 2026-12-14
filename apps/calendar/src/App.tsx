@@ -54,6 +54,7 @@ import {
 } from '@life/db';
 import { useCalendar, type CalendarApi } from './useCalendar';
 import { AppSwitcher } from '@life/ui/app-switcher';
+import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
 
 const HOME_URL = import.meta.env.DEV ? `http://${location.hostname}:5172/` : '../';
 type MainTab = 'add' | 'calendar' | 'stats' | 'more';
@@ -184,7 +185,7 @@ export function App() {
   };
 
   if (api.status === 'starting' || (api.status === 'loading' && !api.snap)) return <Shell api={api}><div className="center muted">讀取中⋯⋯</div></Shell>;
-  if (api.status === 'need-connect') return <Shell api={api}><div className="center connect"><p>行程存在你的 Google 試算表，需要先連線。</p><button className="primary big" onClick={api.connect}>連線 Google</button>{api.error && <p className="error-text">{api.error}</p>}<p className="muted small">APP 只能存取它自己建立的試算表。</p></div></Shell>;
+  if (api.status === 'need-connect') return <Shell api={api} tab={tab} goTab={goTab} date={selectedDate}><GoogleConnectPrompt onConnect={api.connect} busy={api.busy} error={api.error} /></Shell>;
   if (api.status === 'error' || !api.snap) return <Shell api={api}><div className="center"><p className="error-text">{api.error}</p><button className="primary" onClick={() => location.reload()}>重新載入</button></div></Shell>;
   const snap = api.snap;
   const recurrenceStart = snap.recurrenceMasters.map((event) => event.startDate).sort()[0] ?? selectedDate;

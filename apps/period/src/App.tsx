@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Icon } from '@life/ui/icon';
 import { AppSwitcher } from '@life/ui/app-switcher';
+import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { todayKey } from '@life/db';
 import { usePeriod } from './usePeriod';
@@ -61,7 +62,7 @@ export function App() {
     {api.mode === 'local' && <div className="mode-banner">本機測試模式：資料只存在這個瀏覽器，還沒接上 Google 試算表</div>}
     <main>
       {api.status === 'starting' || (api.status === 'loading' && !api.snap) ? <div className="center muted">讀取中⋯⋯</div>
-        : api.status === 'need-connect' ? <div className="center connect"><p>資料存在你的 Google 試算表，需要先連線。</p><button className="primary big" onClick={api.connect}>連線 Google</button>{api.error && <p className="error-text">{api.error}</p>}<p className="muted small">會建立「生活APP-生理期」，並在「生活APP-健康」加入共用身體狀況表。</p></div>
+        : api.status === 'need-connect' ? <GoogleConnectPrompt onConnect={api.connect} busy={api.busy} error={api.error} />
         : api.status === 'error' ? <div className="center"><p className="error-text">{api.error}</p><button className="primary" onClick={() => location.reload()}>重新載入</button></div>
         : api.snap && api.conditions ? <>
           {tab === 'add' && <TodayView api={api} snap={api.snap} conditions={api.conditions} date={date} setDate={setDate} goSettings={() => openMore('cycle')} onDirtyChange={setAddDirty} onDone={() => { setAddDirty(false); setTab('calendar'); window.scrollTo(0, 0); }} />}

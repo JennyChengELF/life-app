@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { canPickMed, parseDateText, toDateKey, toHHmm, todayKey, type MedLog, type MedSnapshot } from '@life/db';
 import { AppSwitcher } from '@life/ui/app-switcher';
+import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { Icon, type IconName } from '@life/ui/icon';
 import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
@@ -92,13 +93,10 @@ export function App() {
     </header>
     {api.local && <div className="mode-banner">本機測試模式 · 資料存在這個瀏覽器</div>}
     {api.notice && <p className="med-notice" role="status">{api.notice}</p>}
-    {api.error && <p className="med-error" role="alert">{api.error}</p>}
+    {api.error && api.status !== 'connect' && <p className="med-error" role="alert">{api.error}</p>}
     <main aria-busy={api.busy}>
       {api.status === 'loading' && <p className="center muted">讀取中⋯⋯</p>}
-      {api.status === 'connect' && <section className="card center">
-        <p>連線後會把資料存到你的「生活APP-用藥記錄」試算表。</p>
-        <button type="button" className="primary" disabled={api.busy} onClick={() => void api.connect()}>連線 Google</button>
-      </section>}
+      {api.status === 'connect' && <GoogleConnectPrompt onConnect={api.connect} busy={api.busy} error={api.error} />}
       {api.status === 'error' && <div className="center"><button className="primary" onClick={() => location.reload()}>重新載入</button></div>}
       {api.status === 'ready' && snap && <>
         {tab === 'add' ? <EntryEditor key="add" api={api} snap={snap} date={date} editingCombo={false}
