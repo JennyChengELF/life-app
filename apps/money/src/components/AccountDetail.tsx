@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { Account, MoneySnapshot } from '@life/db';
 import {
   accountBalance,
@@ -10,6 +10,7 @@ import {
   emptyForm,
   fmtMoney,
   isStatementPaid,
+  reconciledAccountsByTxn,
   statementPaid,
   stmtAmount,
   todayKey,
@@ -46,6 +47,8 @@ export function AccountDetail({
   const [checkDate, setCheckDate] = useState(() => defaultCheckDate(snap));
   const [month, setMonth] = useState(() => todayKey().slice(0, 7));
   const card = acc.type === '信用卡';
+  const showReconcileStatus = card || acc.type === '銀行';
+  const reconciled = useMemo(() => showReconcileStatus ? reconciledAccountsByTxn(snap) : null, [showReconcileStatus, snap]);
   const bal = accountBalance(acc, snap.txns);
   const statements = snap.statements.filter((s) => s.account === acc.name).reverse();
   const checks = snap.balanceChecks.filter((c) => c.account === acc.name).reverse();
@@ -182,6 +185,7 @@ export function AccountDetail({
                       <div className="tx-title">
                         {txnTitle(t)}
                         {status && <span className={`tag ${status === '已繳' ? 'ok' : status === '未出帳' ? 'dim' : 'warn'}`}>{status}</span>}
+                        {reconciled?.get(t.id)?.has(acc.name) && <span className="tag ok">已對帳</span>}
                       </div>
                       <div className="tx-sub">{subText(t, snap.sharedTags)}</div>
                     </div>

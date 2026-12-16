@@ -20,11 +20,13 @@ import {
   parseStmtDate,
   parseStmtNumber,
   reconcile,
+  reconciledAccountsByTxn,
   stocktakeStatus,
   stocktakeWindow,
   statementPaid,
   storeForStatementText,
   txnToForm,
+  txnReconcileStatus,
   unpaidStatements,
 } from '../src';
 
@@ -136,6 +138,28 @@ describe('對帳', () => {
 
   const card = () => snap.accounts.find((a) => a.name === '大戶卡')!;
   const stmt = () => snap.statements[0];
+
+  it('交易對帳注記需有配對及完成期別，轉出與轉入帳戶分開判定', () => {
+    const txn = { ...snap.txns[0], direction: '轉帳' as const, account: '大戶活存', toAccount: '大戶卡' };
+    const cardStatement = stmt();
+    const closeDate = '2026-11-30';
+    const bankStatement = { ...cardStatement, account: '大戶活存', closeDate };
+    const cardItem = { ...snap.statementItems[0], matched: [txn.id] };
+    const bankItem = { ...cardItem, account: bankStatement.account, closeDate };
+    const doneAt = at('2026-12-01 12:00');
+    const index = () => reconciledAccountsByTxn({ statements: [cardStatement, bankStatement], statementItems: [cardItem, bankItem] });
+    const status = () => txnReconcileStatus(txn, snap.accounts, index().get(txn.id));
+
+    expect(status()).toBeNull();
+    cardStatement.doneAt = doneAt;
+    expect(index().get(txn.id)).toEqual(new Set(['大戶卡']));
+    expect(status()).toBe('部分已對帳');
+    bankStatement.doneAt = doneAt;
+    expect(status()).toBe('已對帳');
+    cardItem.matched = [NO_MATCH];
+    bankItem.matched = [];
+    expect(status()).toBeNull();
+  });
 
   it('貼上時自動建立帳單（繳款期限依繳款日算）', () => {
     expect(snap.statements).toHaveLength(1);

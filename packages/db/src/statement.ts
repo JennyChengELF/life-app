@@ -173,6 +173,31 @@ export function unpaidStatements(snap: Pick<MoneySnapshot, 'statements' | 'txns'
 
 export type CardStatus = '未出帳' | '已出帳未繳' | '已繳';
 
+/** 用已載入的帳單資料，按交易索引完成對帳的帳戶。 */
+export function reconciledAccountsByTxn({ statements, statementItems }: Pick<MoneySnapshot, 'statements' | 'statementItems'>): Map<string, Set<string>> {
+  // （2026-12-15 使用者決定：交易須已配對帳單明細，且該期已完成，才算已對帳。）
+  const completed = new Set(statements.filter((s) => s.doneAt != null).map((s) => `${s.closeDate}:${s.account}`));
+  const byTxn = new Map<string, Set<string>>();
+  for (const item of statementItems) {
+    if (!completed.has(`${item.closeDate}:${item.account}`) || item.matched.includes(NO_MATCH)) continue;
+    for (const txnId of item.matched) {
+      let accounts = byTxn.get(txnId);
+      if (!accounts) byTxn.set(txnId, accounts = new Set());
+      accounts.add(item.account);
+    }
+  }
+  return byTxn;
+}
+
+export function txnReconcileStatus(t: Txn, accounts: Account[], reconciled: ReadonlySet<string> | undefined): '已對帳' | '部分已對帳' | null {
+  if (!reconciled?.size) return null;
+  const involved = accounts.filter((account) => canReconcile(account) && stmtAmount(t, account) !== 0);
+  const done = involved.filter((account) => reconciled.has(account.name)).length;
+  // （2026-12-15 使用者決定：只完成部分需對帳帳戶時顯示「部分已對帳」。）
+  if (!done) return null;
+  return done === involved.length ? '已對帳' : '部分已對帳';
+}
+
 /** 信用卡每一筆的狀態：還沒在帳單上 → 未出帳；在帳單上 → 看那期繳了沒 */
 export function cardTxnStatus(snap: Pick<MoneySnapshot, 'statements' | 'statementItems' | 'txns'>, t: Txn, account: string): CardStatus {
   const it = snap.statementItems.find((i) => i.account === account && i.matched.includes(t.id));

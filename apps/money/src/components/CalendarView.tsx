@@ -1,5 +1,6 @@
+import { useMemo } from 'react';
 import type { MoneySnapshot, Txn } from '@life/db';
-import { txnCurrency, txnDebtLines, txnMyNet, txnRepaymentLines, todayKey } from '@life/db';
+import { reconciledAccountsByTxn, txnCurrency, txnDebtLines, txnMyNet, txnRepaymentLines, todayKey } from '@life/db';
 import { MonthCalendar, type MonthCalendarMark } from '@life/ui/month-calendar';
 import { Icon } from '@life/ui/icon';
 import type { Editing } from '../App';
@@ -15,6 +16,7 @@ const isRepaymentOnly = (txn: Txn) => hasRepayment(txn) && !hasExpense(txn) && !
 
 /** 2026-11-22 使用者決定：記帳日曆依支出、收入、轉帳顯示小點，下方列所選日期記錄。 */
 export function CalendarView({ snap, date, setDate, onEdit, onAdd }: { snap: MoneySnapshot; date: string; setDate: (date: string) => void; onEdit: (editing: Editing) => void; onAdd: () => void }) {
+  const reconciled = useMemo(() => reconciledAccountsByTxn(snap), [snap]);
   const list = snap.txns.filter((txn) => txn.date === date);
   const info = (value: string) => {
     const txns = snap.txns.filter((txn) => txn.date === value);
@@ -39,5 +41,5 @@ export function CalendarView({ snap, date, setDate, onEdit, onAdd }: { snap: Mon
     label: `${group.label}（${currency}）`,
     list: group.list.filter((txn) => txnCurrency(txn, snap.accounts) === currency),
   })));
-  return <div className="money-calendar"><MonthCalendar selected={date} setDate={setDate} dayInfo={info} maxDate={todayKey()} /><h2>{dayLabel(date)}記帳紀錄</h2><SummaryCard snap={snap} date={date} view="day" />{groups.length ? groups.map((group) => <section className="card tx-card" key={group.label}><h2>{group.label}</h2><TxList list={group.list} snap={snap} onEdit={onEdit} calendarRows /></section>) : <section className="card"><p className="day-record-empty">這天沒有紀錄</p></section>}<button className="calendar-add-button" onClick={onAdd} aria-label={`新增 ${date} 記帳`}><Icon name="plus" size={28} /></button></div>;
+  return <div className="money-calendar"><MonthCalendar selected={date} setDate={setDate} dayInfo={info} maxDate={todayKey()} /><h2>{dayLabel(date)}記帳紀錄</h2><SummaryCard snap={snap} date={date} view="day" />{groups.length ? groups.map((group) => <section className="card tx-card" key={group.label}><h2>{group.label}</h2><TxList list={group.list} snap={snap} onEdit={onEdit} calendarRows reconciled={reconciled} /></section>) : <section className="card"><p className="day-record-empty">這天沒有紀錄</p></section>}<button className="calendar-add-button" onClick={onAdd} aria-label={`新增 ${date} 記帳`}><Icon name="plus" size={28} /></button></div>;
 }

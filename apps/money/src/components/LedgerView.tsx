@@ -1,5 +1,5 @@
 import type { MoneySnapshot, SharedTag, Txn } from '@life/db';
-import { emptyForm, fmtMoney, isRecordOnlyTxn, monthStats, startOfDay, todayKey, toHHmm, topCategory, txnCurrency, txnDebtLines, txnMissingCategory, txnMyNet, txnRepaymentLines, txnTitle } from '@life/db';
+import { emptyForm, fmtMoney, isRecordOnlyTxn, monthStats, startOfDay, todayKey, toHHmm, topCategory, txnCurrency, txnDebtLines, txnMissingCategory, txnMyNet, txnReconcileStatus, txnRepaymentLines, txnTitle } from '@life/db';
 import { MonthCalendar } from '@life/ui/month-calendar';
 import { tagLabel } from '@life/ui/tag-picker';
 import { Icon, type IconName } from '@life/ui/icon';
@@ -117,14 +117,16 @@ function TxDebtNote({ t, accounts }: { t: Txn; accounts: MoneySnapshot['accounts
 
 const repaymentLabel = ({ kind, person }: Txn['lines'][number]) => kind === '他還我' ? `${person} 還我` : `我還 ${person}`;
 
-export function TxList({ list, snap, onEdit, calendarRows = false }: {
+export function TxList({ list, snap, onEdit, calendarRows = false, reconciled }: {
   list: Txn[]; snap: MoneySnapshot; onEdit: (e: Editing) => void; calendarRows?: boolean;
+  reconciled?: ReadonlyMap<string, ReadonlySet<string>>;
 }) {
   return (
     <ul className={calendarRows ? 'app-row-list day-record-list' : 'tx-list'}>
       {list.map((t) => {
         const repayments = calendarRows ? txnRepaymentLines(t) : [];
         const [repayment] = t.lines.length === 1 ? repayments : [];
+        const reconcileStatus = calendarRows ? txnReconcileStatus(t, snap.accounts, reconciled?.get(t.id)) : null;
         return <li key={t.id} className={calendarRows ? 'tx-row app-row' : 'tx-row'} onClick={() => onEdit({ form: emptyForm(), txn: t })}>
           <TxIcon t={t} snap={snap} />
           <div className={calendarRows ? 'tx-main app-row-main' : 'tx-main'}>
@@ -134,6 +136,7 @@ export function TxList({ list, snap, onEdit, calendarRows = false }: {
             <div className="tx-sub">{[t.dateOnly ? '' : toHHmm(t.time), subText(t, snap.sharedTags, false)].filter(Boolean).join('・')}</div>
             {/* 2026-12-04 使用者決定：在日曆明細下方顯示已建立的 APP 串接。 */}
             {calendarRows && t.investmentId?.trim() && <div className="tx-sub">已和投資連接</div>}
+            {reconcileStatus && <div className="tx-sub">{reconcileStatus}</div>}
             {calendarRows && <TxDebtNote t={t} accounts={snap.accounts} />}
             {!repayment && repayments.length > 0 && <div className="tx-sub">{repayments.map((line) =>
               `${repaymentLabel(line)} ${fmtMoney(line.amount, txnCurrency(t, snap.accounts))}`).join('・')}</div>}
