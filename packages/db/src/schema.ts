@@ -32,7 +32,8 @@
  * 30：投資改用 investEvents 補登，移除舊貼上區（2026-12-13）
  */
 // 31：生活隨記獨立試算表（2026-12-13）
-export const SCHEMA_VERSION = 31;
+// 32：記帳帳戶新增是否列入每月對帳清單（2026-12-16）
+export const SCHEMA_VERSION = 32;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -788,6 +789,7 @@ export const TABLES = {
       { name: 'sort', type: 'number', label: '排序' },
       { name: 'note', type: 'text', label: '備註' },
       ...systemCols,
+      { name: 'monthlyReconcile', type: 'bool', label: '列入每月對帳清單（TRUE = 列入；空白 = 未勾選）' },
     ],
   },
   moneyCategories: {

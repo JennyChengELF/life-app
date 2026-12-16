@@ -14,6 +14,7 @@ import {
   memoryStorage,
   noteSuggestions,
   MoneyStore,
+  monthlyReconcileRows,
   NO_MATCH,
   parseDateTimeText,
   parseStatementText,
@@ -138,6 +139,32 @@ describe('對帳', () => {
 
   const card = () => snap.accounts.find((a) => a.name === '大戶卡')!;
   const stmt = () => snap.statements[0];
+
+  it('每月清單依結帳月份顯示每期及沒有帳單的帳戶', async () => {
+    await store.saveStatement('大戶卡', '2026-11-30');
+    await store.finishReconcile(stmt(), []);
+    await store.saveStatement('大戶活存', '2026-10-31');
+    snap = await store.load();
+    const rows = monthlyReconcileRows(snap, '2026-11');
+    expect(rows.filter(({ account }) => account.name === '大戶卡').map(({ statement }) => [statement?.closeDate, statement?.doneAt != null]))
+      .toEqual([['2026-11-15', true], ['2026-11-30', false]]);
+    expect(rows.find(({ account }) => account.name === '大戶活存')?.statement).toBeNull();
+    expect(monthlyReconcileRows(snap, '2026-10').find(({ account }) => account.name === '大戶活存')?.statement?.closeDate).toBe('2026-10-31');
+  });
+
+  it('新建銀行與信用卡預設列入，既有空白的帳戶需自行開啟', async () => {
+    const backend = new LocalBackend(memoryStorage());
+    await backend.append('moneyAccounts', [{ id: 'legacy', name: '舊銀行', type: '銀行', createdAt: 1, updatedAt: 1 }]);
+    const legacyStore = new MoneyStore(backend);
+    const legacySnap = await legacyStore.load();
+    const legacy = legacySnap.accounts.find((a) => a.id === 'legacy')!;
+    expect(monthlyReconcileRows(legacySnap, '2026-11')).toHaveLength(0);
+    expect(monthlyReconcileRows(snap, '2026-11').map(({ account }) => account.type).sort()).toEqual(['信用卡', '銀行']);
+    await legacyStore.saveAccount({ ...legacy, monthlyReconcile: true }, legacy);
+    expect(monthlyReconcileRows(await legacyStore.load(), '2026-11').map(({ account }) => account.id)).toEqual(['legacy']);
+    await legacyStore.saveAccount({ ...legacy, monthlyReconcile: false }, legacy);
+    expect(monthlyReconcileRows(await legacyStore.load(), '2026-11')).toHaveLength(0);
+  });
 
   it('交易對帳注記需有配對及完成期別，轉出與轉入帳戶分開判定', () => {
     const txn = { ...snap.txns[0], direction: '轉帳' as const, account: '大戶活存', toAccount: '大戶卡' };

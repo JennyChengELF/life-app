@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Account, AccountType, MoneySnapshot } from '@life/db';
-import { ACCOUNT_TYPES, ORG_KINDS } from '@life/db';
+import { ACCOUNT_TYPES, isMonthlyReconcileAccount, ORG_KINDS } from '@life/db';
 import type { MoneyApi } from '../useMoney';
 import { amountText, moneyPersonChoice, parseAmount } from './common';
 import { Icon } from '@life/ui/icon';
@@ -118,6 +118,10 @@ export function AccountForm({
         <input type="checkbox" checked={d.monthlyCheck} onChange={(e) => set({ monthlyCheck: e.target.checked })} />
         每月盤點（盤點功能之後做）
       </label>
+      {isMonthlyReconcileAccount(d) && <label className="check">
+        <input type="checkbox" checked={d.monthlyReconcile ?? !acc} onChange={(e) => set({ monthlyReconcile: e.target.checked })} />
+        列入每月對帳清單
+      </label>}
       {acc && (
         <label className="check">
           <input type="checkbox" checked={d.archived} onChange={(e) => set({ archived: e.target.checked })} />

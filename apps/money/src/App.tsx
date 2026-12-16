@@ -12,6 +12,7 @@ import { BudgetsView } from './components/BudgetsView';
 import { BudgetsAdmin } from './components/BudgetsAdmin';
 import { AccountDetail } from './components/AccountDetail';
 import { ReconcileView } from './components/ReconcileView';
+import { MonthlyReconcileView } from './components/MonthlyReconcileView';
 import { StocktakeView } from './components/Stocktake';
 import { Icon } from '@life/ui/icon';
 import { AppSwitcher } from '@life/ui/app-switcher';
@@ -26,7 +27,7 @@ import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
 const HOME_URL = import.meta.env.DEV ? `http://${location.hostname}:5172/` : '../';
 
 type MainTab = 'add' | 'calendar' | 'stats' | 'more';
-export type Tab = MainTab | 'budgets' | 'accounts' | 'settings' | 'categories' | 'budgetsAdmin' | 'issues';
+export type Tab = MainTab | 'budgets' | 'accounts' | 'monthlyReconcile' | 'settings' | 'categories' | 'budgetsAdmin' | 'issues';
 
 const TABS: AppTabItem<MainTab>[] = [
   { key: 'add', icon: 'plus', label: '新增' },
@@ -62,12 +63,17 @@ export interface Editing {
 }
 
 /** 帳戶頁裡的哪一頁：帳戶明細、對帳、月底盤點（2026-11-18 第 3 輪） */
-export type AccPage = { view: 'detail'; account: string } | { view: 'reconcile'; account: string; closeDate: string } | { view: 'stocktake' } | null;
+export type AccPage =
+  | { view: 'detail'; account: string; fromMonthly?: boolean }
+  | { view: 'reconcile'; account: string; closeDate: string; fromMonthly?: 'list' | 'detail' }
+  | { view: 'stocktake' }
+  | null;
 
 export function App() {
   const api = useMoney();
   const [tab, setTabState] = useState<Tab>('calendar');
   const [date, setDate] = useState(requestedDate);
+  const [reconcileMonth, setReconcileMonth] = useState(() => todayKey().slice(0, 7));
   const [editing, setEditing] = useState<Editing | null>(null);
   const [settingSection, setSettingSection] = useState<MoneySettingSection>('settings');
   const [accPage, setAccPageState] = useState<AccPage>(null);
@@ -129,7 +135,7 @@ export function App() {
   };
 
   const openMore = (key: MoreKey) => {
-    if (key === 'budgets' || key === 'accounts' || key === 'categories' || key === 'issues') return setTab(key);
+    if (key === 'budgets' || key === 'accounts' || key === 'monthlyReconcile' || key === 'categories' || key === 'issues') return setTab(key);
     setSettingSection(key);
     setTab('settings');
   };
@@ -208,7 +214,16 @@ export function App() {
               openInvestment={() => { location.href = investUrl({ fromMoney: '1', date }); }} />)}
             {tab === 'calendar' && <CalendarView snap={api.snap} date={date} setDate={setDate} onEdit={(value) => edit(value)} onAdd={() => setTab('add')} />}
             {tab === 'stats' && <StatsView snap={api.snap} initialMonth={date.slice(0, 7)} />}
-            {tab === 'accounts' && <AccountsTab api={api} snap={api.snap} page={accPage} setPage={setAccPage} onEdit={edit} onBack={() => setTab('more')} />}
+            {tab === 'accounts' && <AccountsTab api={api} snap={api.snap} page={accPage} setPage={setAccPage} onEdit={edit} onBack={() => setTab('more')} onMonthlyBack={() => setTab('monthlyReconcile')} />}
+            {tab === 'monthlyReconcile' && <>
+              <MoreBack onClick={() => setTab('more')} />
+              <MonthlyReconcileView snap={api.snap} month={reconcileMonth} setMonth={setReconcileMonth}
+                onAccounts={() => setTab('accounts')}
+                onOpen={(account, closeDate) => {
+                  setTab('accounts');
+                  setAccPage(closeDate ? { view: 'reconcile', account, closeDate, fromMonthly: 'list' } : { view: 'detail', account, fromMonthly: true });
+                }} />
+            </>}
             {tab === 'budgets' && (
               <><MoreBack onClick={() => setTab('more')} /><BudgetsView api={api} snap={api.snap} onEdit={edit} goAccounts={() => setTab('accounts')} goAdmin={() => setTab('budgetsAdmin')} /></>
             )}
@@ -254,6 +269,7 @@ function AccountsTab({
   setPage,
   onEdit,
   onBack,
+  onMonthlyBack,
 }: {
   api: ReturnType<typeof useMoney>;
   snap: NonNullable<ReturnType<typeof useMoney>['snap']>;
@@ -261,6 +277,7 @@ function AccountsTab({
   setPage: (p: AccPage) => void;
   onEdit: (e: Editing) => void;
   onBack: () => void;
+  onMonthlyBack: () => void;
 }) {
   const acc = page && page.view !== 'stocktake' ? snap.accounts.find((a) => a.name === page.account) : null;
   if (page?.view === 'stocktake') return <StocktakeView api={api} snap={snap} onBack={() => setPage(null)} onOpen={(name) => setPage({ view: 'detail', account: name })} />;
@@ -272,7 +289,8 @@ function AccountsTab({
         acc={acc}
         closeDate={page.closeDate}
         setCloseDate={(d) => setPage({ ...page, closeDate: d })}
-        onBack={() => setPage({ view: 'detail', account: acc.name })}
+        backLabel={page.fromMonthly === 'list' ? '每月對帳清單' : undefined}
+        onBack={page.fromMonthly === 'list' ? onMonthlyBack : () => setPage({ view: 'detail', account: acc.name, fromMonthly: page.fromMonthly === 'detail' })}
         onEdit={onEdit}
       />
     );
@@ -283,9 +301,10 @@ function AccountsTab({
         api={api}
         snap={snap}
         acc={acc}
-        onBack={() => setPage(null)}
+        backLabel={page.fromMonthly ? '每月對帳清單' : undefined}
+        onBack={page.fromMonthly ? onMonthlyBack : () => setPage(null)}
         onEdit={onEdit}
-        openReconcile={(closeDate) => setPage({ view: 'reconcile', account: acc.name, closeDate })}
+        openReconcile={(closeDate) => setPage({ view: 'reconcile', account: acc.name, closeDate, fromMonthly: page.fromMonthly ? 'detail' : undefined })}
       />
     );
   }

@@ -7,7 +7,7 @@
  * - 哪些交易已經對過帳，看帳單明細的 matched（不另外存在交易上）
  */
 import type { Account, BalanceCheck, EntryForm, MoneySnapshot, Statement, StatementItem, Txn } from './money';
-import { accountBalance, accountDelta, addMonthsToDate, emptyForm, lastCategoryOfStore, monthEnd, NO_MATCH, roundMoney } from './money';
+import { accountBalance, accountDelta, addMonthsToDate, emptyForm, isMonthlyReconcileAccount, lastCategoryOfStore, monthEnd, NO_MATCH, roundMoney } from './money';
 import { addDays, startOfDay } from './time';
 
 const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
@@ -16,6 +16,22 @@ const dayDiff = (a: string, b: string) => Math.round(Math.abs(startOfDay(a) - st
 /** 可以對帳的帳戶類型（現金、定存、禮券沒有帳單） */
 export const RECONCILE_TYPES = ['銀行', '信用卡', '電子支付', '儲值卡'];
 export const canReconcile = (acc: Pick<Account, 'type'>) => RECONCILE_TYPES.includes(acc.type);
+
+/** （2026-12-15 使用者確認：依結帳日月份列出帳單，沒有帳單的帳戶也留一列。） */
+export function monthlyReconcileRows({ accounts, statements }: Pick<MoneySnapshot, 'accounts' | 'statements'>, month: string): { account: Account; statement: Statement | null }[] {
+  const byAccount = new Map<string, Statement[]>();
+  for (const statement of statements) {
+    if (statement.closeDate.slice(0, 7) !== month) continue;
+    const list = byAccount.get(statement.account);
+    if (list) list.push(statement);
+    else byAccount.set(statement.account, [statement]);
+  }
+  return accounts.filter((account) => !account.archived && isMonthlyReconcileAccount(account) && account.monthlyReconcile)
+    .flatMap<{ account: Account; statement: Statement | null }>((account) => {
+      const bills = byAccount.get(account.name);
+      return bills?.length ? bills.map((statement) => ({ account, statement })) : [{ account, statement: null }];
+    });
+}
 
 /** 這筆交易在帳單上的金額（照帳單的正負）；和這個帳戶無關 → 0 */
 export function stmtAmount(t: Txn, acc: Pick<Account, 'name' | 'type' | 'currency'>): number {

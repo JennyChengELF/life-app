@@ -33,6 +33,7 @@ export function AccountDetail({
   snap,
   acc,
   onBack,
+  backLabel = '帳戶',
   onEdit,
   openReconcile,
 }: {
@@ -40,6 +41,7 @@ export function AccountDetail({
   snap: MoneySnapshot;
   acc: Account;
   onBack: () => void;
+  backLabel?: string;
   onEdit: (e: Editing) => void;
   openReconcile: (closeDate: string) => void;
 }) {
@@ -63,7 +65,7 @@ export function AccountDetail({
       <section className="card">
         <div className="page-head">
           <button className="link" onClick={onBack}>
-            ‹ 帳戶
+            ‹ {backLabel}
           </button>
           <h2>{accountLabel(acc)}</h2>
         </div>

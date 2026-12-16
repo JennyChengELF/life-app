@@ -17,6 +17,10 @@ import { addSharedOrganization } from './shared-organizations';
 
 export const ACCOUNT_TYPES = ['現金', '銀行', '定存', '信用卡', '電子支付', '儲值卡', '禮券', '回饋點數'] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
+
+export function isMonthlyReconcileAccount(account: { type: AccountType }): boolean {
+  return account.type === '銀行' || account.type === '信用卡';
+}
 export const DIRECTIONS = ['出', '入', '轉帳'] as const;
 export type Direction = (typeof DIRECTIONS)[number];
 export const LINE_KINDS = ['支出', '收入', '他欠我', '我欠他', '他還我', '我還他', '調整'] as const;
@@ -68,6 +72,7 @@ export interface Account extends RowRef {
   fxFeeRate: number | null;
   expiryDate: string | null;
   monthlyCheck: boolean;
+  monthlyReconcile?: boolean;
   archived: boolean;
   sort: number | null;
   note: string | null;
@@ -620,6 +625,7 @@ function toAccount(r: TableRow): Account {
     fxFeeRate: num(v.fxFeeRate),
     expiryDate: str(v.expiryDate),
     monthlyCheck: v.monthlyCheck !== false,
+    monthlyReconcile: v.monthlyReconcile === true,
     archived: v.archived === true,
     sort: num(v.sort),
     note: str(v.note),
@@ -2377,6 +2383,8 @@ export class MoneyStore {
       fxFeeRate: input.type === '信用卡' ? input.fxFeeRate : null,
       expiryDate: input.expiryDate,
       monthlyCheck: input.monthlyCheck ? null : false,
+      // （使用者決定：新銀行／信用卡帳戶預設列入，舊帳戶由使用者自行勾選。）
+      monthlyReconcile: isMonthlyReconcileAccount(input) && (input.monthlyReconcile ?? (existing ? existing.monthlyReconcile : true)) ? true : null,
       archived: input.archived || null,
       note: input.note?.trim() || null,
       updatedAt: now,

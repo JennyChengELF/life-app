@@ -29,6 +29,7 @@ export function ReconcileView({
   closeDate,
   setCloseDate,
   onBack,
+  backLabel,
   onEdit,
 }: {
   api: MoneyApi;
@@ -37,6 +38,7 @@ export function ReconcileView({
   closeDate: string;
   setCloseDate: (d: string) => void;
   onBack: () => void;
+  backLabel?: string;
   onEdit: (e: Editing) => void;
 }) {
   const card = acc.type === '信用卡';
@@ -62,7 +64,7 @@ export function ReconcileView({
     <section className="card">
       <div className="page-head">
         <button className="link" onClick={onBack}>
-          ‹ {accountLabel(acc)}
+          ‹ {backLabel ?? accountLabel(acc)}
         </button>
         <h2>🧾 帳單對帳</h2>
       </div>
