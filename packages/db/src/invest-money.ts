@@ -3,13 +3,25 @@ import {
   dividendEligibility, dividendEstimate, INVEST_KINDS, investFeeInCurrency, investIsPurchase, investIsSale,
   investOriginal, InvestStore, type InvestAsset, type InvestEvent,
 } from './invest';
-import { MoneyStore, roundMoney, type Budget, type CategoryKind, type LineInput, type Txn, type TxnInput } from './money';
+import { MoneyStore, roundMoney, type Budget, type CategoryKind, type LineInput, type MoneySnapshot, type Txn, type TxnInput } from './money';
 import { newId } from './ids';
 import { parseDateText, parseDateTimeText, startOfDay, toDateKey } from './time';
 
+const DIVIDEND_INCOME_CATEGORY = '投資收入 / 投資配息';
+const DIVIDEND_FEE_CATEGORY = '投資 / 投資手續費';
+
+export function dividendCategoryPaths({ settings, categories }: Pick<MoneySnapshot, 'settings' | 'categories'>) {
+  const activePath = (id: string | undefined, kind: CategoryKind) =>
+    categories.find((category) => category.id === id && category.kind === kind && !category.archived)?.path;
+  return {
+    income: activePath(settings.dividendIncomeCategoryId, '收入') ?? DIVIDEND_INCOME_CATEGORY,
+    fee: activePath(settings.dividendFeeCategoryId, '支出') ?? DIVIDEND_FEE_CATEGORY,
+  };
+}
+
 export function investCategory(e: InvestEvent, a: InvestAsset) {
   if (a.kind === 'pending') return '';
-  if (e.kind === 'dividend') return '投資收入 / 投資配息';
+  if (e.kind === 'dividend') return DIVIDEND_INCOME_CATEGORY;
   if (investIsSale(e)) return '投資收入 / 投資贖回';
   if (e.kind === 'switch') return '投資 / 投資手續費';
   return `投資 / ${a.kind === 'stock' ? '股票' : a.kind === 'policy' ? '投資型保單' : '基金'}`;
@@ -52,7 +64,13 @@ export function investmentCashInput(e: InvestEvent, a: InvestAsset): TxnInput {
   const round = (n: number) => roundMoney(n, cur);
   const lines: LineInput[] = [];
   const feeLabel = e.kind === 'redeem' ? '贖回手續費' : e.kind === 'switch' ? '換購手續費' : '交易手續費';
-  if (e.kind !== 'dividend' && e.kind !== 'switch') {
+  // （2026-12-16 使用者決定：股利和匯費分列，帳戶仍以實收淨額入帳。）
+  if (e.kind === 'dividend' && e.fee) {
+    const fee = investFeeInCurrency(e, a, cur);
+    if (fee == null) throw new Error('匯費需要匯率才能換成記帳帳戶幣別');
+    const amount = round(fee);
+    if (amount > 0) lines.push({ kind: '支出', amount, category: e.dividendFeeCategory || DIVIDEND_FEE_CATEGORY, note: `${label} 匯費` });
+  } else if (e.kind !== 'dividend' && e.kind !== 'switch') {
     for (const [raw, converted, category, note] of [
       [e.fee, investFeeInCurrency(e, a, cur), '投資 / 投資手續費', feeLabel],
       [e.tax, convert(e.tax), '投資 / 證券交易稅', '證券交易稅'],
@@ -73,7 +91,7 @@ export function investmentCashInput(e: InvestEvent, a: InvestAsset): TxnInput {
   if (base <= 0) throw new Error('扣款金額必須大於另列費用');
   lines.unshift({
     kind: income ? '收入' : '支出', amount: base, category: e.category || investCategory(e, a),
-    note: e.kind === 'switch' ? `${label} 換購手續費` : label,
+    note: e.kind === 'switch' ? `${label} 換購手續費` : e.kind === 'dividend' ? `${label} 股利` : label,
   });
   return {
     time: startOfDay(e.cashDate), dateOnly: true, direction: income ? '入' : '出',
@@ -97,6 +115,7 @@ export interface InvestmentCashBatchDetails {
   time?: string;
   store?: string | null;
   budgetIds?: Record<string, string>;
+  dividendFeeCategory?: string;
 }
 
 function readCashBatchDetails(raw: string): InvestmentCashBatchDetails {
@@ -155,7 +174,7 @@ export function prepareInvestmentCashBatch(
   const first = parts[0].input;
   const amount = roundMoney(parts.reduce((total, { input }) => total + (input.amount ?? 0), 0), cashCurrency);
   const lines = parts.flatMap(({ event, input }) => input.lines.map((line, index) => {
-    const key = JSON.stringify([event.id, index === 0 ? '本金' : line.category]);
+    const key = JSON.stringify([event.id, index === 0 ? '本金' : event.kind === 'dividend' ? '匯費' : line.category]);
     const budgetId = details.budgetIds?.[key];
     const budget = budgetId ? budgets.find((item) => item.id === budgetId) : undefined;
     if (budgetId && !budget) throw new Error('選取的預算已變更，請重新選擇');
@@ -203,13 +222,24 @@ export class InvestMoney {
       const ledger = await this.money.load();
       const account = ledger.accounts.find((a) => a.name === cashAccount && !a.archived);
       if (!account) throw new Error('請選擇可用的記帳帳戶');
+      const defaults = dividendCategoryPaths(ledger);
+      const activeCategory = (path: string, kind: CategoryKind) =>
+        ledger.categories.some((item) => item.path === path && item.kind === kind && !item.archived);
       const categorized = rows.map((row) => {
         const category = categories[row.id];
+        if (row.kind === 'dividend') {
+          const fee = details.dividendFeeCategory;
+          if ((category && category !== DIVIDEND_INCOME_CATEGORY && !activeCategory(category, '收入')) ||
+              (fee && fee !== DIVIDEND_FEE_CATEGORY && !activeCategory(fee, '支出'))) {
+            throw new Error('選取的記帳分類已變更，請重新選擇');
+          }
+          return { ...row, category: category || row.category || defaults.income, dividendFeeCategory: fee || defaults.fee };
+        }
         if (!category) return row;
         const asset = assets.find((item) => item.id === row.asset);
         if (!asset) throw new Error('找不到投資標的');
         const root = investCategory(row, asset);
-        const kind = investIsSale(row) || row.kind === 'dividend' ? '收入' : '支出';
+        const kind = investIsSale(row) ? '收入' : '支出';
         if (category !== root && (!category.startsWith(`${root} / `) ||
           !ledger.categories.some((item) => item.path === category && item.kind === kind && !item.archived))) {
           throw new Error('選取的記帳分類已變更，請重新選擇');
@@ -255,7 +285,7 @@ export class InvestMoney {
 
   private async finishCashBatch(rows: InvestEvent[], assets: InvestAsset[], input: TxnInput) {
     const categories = input.lines.flatMap((line) => line.category ? [{
-      path: line.category, kind: line.kind as CategoryKind, invested: !input.investmentDeferred,
+      path: line.category, kind: line.kind as CategoryKind, invested: !input.investmentDeferred || line.kind === '支出',
     }] : []);
     await this.money.ensureInvestmentCategories(categories);
     await this.money.saveTxn(input, undefined, rows[0].moneyId);
@@ -307,6 +337,11 @@ export class InvestMoney {
     }
     const ledger = await this.money.load();
     const existing = ledger.txns.find((txn) => txn.id === linked.moneyId);
+    if (linked.kind === 'dividend' && !existing) {
+      const defaults = dividendCategoryPaths(ledger);
+      linked.category ||= defaults.income;
+      linked.dividendFeeCategory ||= defaults.fee;
+    }
     const priorAsset = assets.find((a) => a.id === prior?.asset);
     const input = this.keepMoneyDetails(linked, asset, prior, priorAsset, existing);
     if (linked.kind !== 'switch') linked.cashAmount = input.amount;
@@ -353,7 +388,12 @@ export class InvestMoney {
       return { ...existing, time, note, lines };
     }
     const next = investmentCashInput(event, asset);
-    const standard = investmentCashInput(prior, priorAsset);
+    let standard = investmentCashInput(prior, priorAsset);
+    // 舊版產生的股利只有一筆淨額。仍可修改原投資並同步金額。
+    if (prior.kind === 'dividend' && !prior.dividendFeeCategory && existing.lines.length === 1) {
+      standard = investmentCashInput({ ...prior, fee: null }, priorAsset);
+      standard.lines[0].note = investLabel(priorAsset);
+    }
     if (existing.lines.length !== standard.lines.length || existing.lines.some((line, i) =>
       line.kind !== standard.lines[i].kind || line.amount !== standard.lines[i].amount)) {
       throw new Error('這筆已在記帳拆分或調整明細，請從一般記帳表單修改相關金額');
@@ -365,8 +405,9 @@ export class InvestMoney {
       origCurrency: existing.origCurrency, twdAmount: existing.twdAmount, twdStatus: existing.twdStatus,
       lines: next.lines.map((line, i) => {
         const previous = existing.lines[i];
-        if (!previous || previous.kind !== line.kind || (i > 0 && previous.category !== line.category)) return line;
-        return { ...line, budget: previous.budget, note: previous.note === standard.lines[i].note ? line.note : previous.note };
+        if (!previous || previous.kind !== line.kind || (i > 0 && event.kind !== 'dividend' && previous.category !== line.category)) return line;
+        return { ...line, category: i > 0 && event.kind === 'dividend' ? previous.category : line.category,
+          budget: previous.budget, note: previous.note === standard.lines[i].note ? line.note : previous.note };
       }),
     };
   }

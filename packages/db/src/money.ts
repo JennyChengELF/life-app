@@ -338,7 +338,12 @@ export interface BalanceCheck extends RowRef {
   note: string | null;
 }
 
-export interface MoneySettings {
+export interface DividendCategoryDefaults {
+  dividendIncomeCategoryId: string;
+  dividendFeeCategoryId: string;
+}
+
+export interface MoneySettings extends Partial<DividendCategoryDefaults> {
   /** 「超過收入」和哪個月的收入比（2026-11-18 確認是設定值） */
   incomeCompare: '上個月' | '本月';
   /** 借出超過幾天沒還，首頁提醒 */
@@ -717,6 +722,8 @@ function parseMoneySettings(rows: TableRow[]): MoneySettings {
   return {
     incomeCompare: cmp === '本月' ? '本月' : DEFAULT_MONEY_SETTINGS.incomeCompare,
     loanRemindDays: Number.isInteger(days) && days >= 1 && days <= 365 ? days : DEFAULT_MONEY_SETTINGS.loanRemindDays,
+    dividendIncomeCategoryId: str(kv.get('invest.dividendIncomeCategoryId')) ?? '',
+    dividendFeeCategoryId: str(kv.get('invest.dividendFeeCategoryId')) ?? '',
   };
 }
 
@@ -2820,8 +2827,24 @@ export class MoneyStore {
 
   async saveMoneySettings(s: MoneySettings) {
     if (!Number.isInteger(s.loanRemindDays) || s.loanRemindDays < 1 || s.loanRemindDays > 365) throw new Error('提醒天數請填 1–365');
+    await this.saveSettingsValues({ 'money.incomeCompare': s.incomeCompare, 'money.loanRemindDays': s.loanRemindDays });
+  }
+
+  async saveDividendCategoryDefaults(s: DividendCategoryDefaults) {
+    const { categories } = await this.fresh();
+    for (const [id, kind] of [[s.dividendIncomeCategoryId, '收入'], [s.dividendFeeCategoryId, '支出']] as const) {
+      if (id && !categories.some((category) => category.id === id && category.kind === kind && !category.archived)) {
+        throw new Error('選取的記帳分類已變更，請重新選擇');
+      }
+    }
+    await this.saveSettingsValues({
+      'invest.dividendIncomeCategoryId': s.dividendIncomeCategoryId,
+      'invest.dividendFeeCategoryId': s.dividendFeeCategoryId,
+    });
+  }
+
+  private async saveSettingsValues(want: Record<string, string | number>) {
     const rows = await this.b.read('moneySettings');
-    const want: Record<string, string | number> = { 'money.incomeCompare': s.incomeCompare, 'money.loanRemindDays': s.loanRemindDays };
     const updates: RowUpdate[] = [];
     const appends: RowValues[] = [];
     for (const [key, value] of Object.entries(want)) {

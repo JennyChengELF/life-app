@@ -292,9 +292,40 @@ describe('投資 APP', () => {
     expect((await bridge.generate(d)).error).toBeUndefined();
     const snap = await bridge.money.load();
     expect(snap.txns[0]).toMatchObject({ date: future, amount: 195, investmentDeferred: true });
-    expect(snap.txns[0].lines[0]).toMatchObject({ category: '投資收入 / 投資配息', amount: 195 });
-    expect(monthStats(snap.txns, snap.categories, snap.accounts, future.slice(0, 7))[0].income).toBe(195);
+    expect(snap.txns[0].lines.map(({ kind, category, amount }) => ({ kind, category, amount }))).toEqual([
+      { kind: '收入', category: '投資收入 / 投資配息', amount: 202 },
+      { kind: '支出', category: '投資 / 投資手續費', amount: 7 },
+    ]);
+    expect(monthStats(snap.txns, snap.categories, snap.accounts, future.slice(0, 7))[0].income).toBe(202);
     expect(accountBalance(snap.accounts[0], snap.txns)).toBe(2000);
+  });
+
+  it('股利批次產生記帳使用各自的預設分類，並保留當筆匯費分類供後續同步', async () => {
+    const { bridge, store } = await setup();
+    await bridge.money.ensureCategories(['股利測試'], '收入');
+    await bridge.money.ensureCategories(['匯費測試', '匯費另選'], '支出');
+    const { categories } = await bridge.money.load();
+    const idOf = (path: string) => categories.find((category) => category.path === path)!.id;
+    await bridge.money.saveDividendCategoryDefaults({ dividendIncomeCategoryId: idOf('股利測試'), dividendFeeCategoryId: idOf('匯費測試') });
+    const draft = event({ id: '', kind: 'dividend', tradeDate: '', cashDate: date, originalAmount: 450,
+      cashAmount: 443, fee: 7, cashAccount: '測試銀行' });
+    const first = await store.saveEvent(draft);
+    const second = await store.saveEvent(draft);
+    const firstMoney = await bridge.generateCashBatch([first], date, '測試銀行');
+    const secondMoney = await bridge.generateCashBatch([second], date, '測試銀行', {}, { dividendFeeCategory: '匯費另選' });
+    let ledger = await bridge.money.load();
+    expect(ledger.txns.find((txn) => txn.id === firstMoney)?.lines.map(({ category, amount }) => [category, amount]))
+      .toEqual([['股利測試', 450], ['匯費測試', 7]]);
+    expect(ledger.txns.find((txn) => txn.id === secondMoney)?.lines.map(({ category, amount }) => [category, amount]))
+      .toEqual([['股利測試', 450], ['匯費另選', 7]]);
+    expect(ledger.txns.map(({ amount }) => amount)).toEqual([443, 443]);
+    const saved = (await store.load()).events.find((row) => row.id === second)!;
+    expect(saved.dividendFeeCategory).toBe('匯費另選');
+    expect((await bridge.generate({ ...saved, fee: 8, cashAmount: 442 })).error).toBeUndefined();
+    ledger = await bridge.money.load();
+    expect(ledger.txns.find((txn) => txn.id === secondMoney)).toMatchObject({
+      amount: 442, lines: [{ amount: 450, category: '股利測試' }, { amount: 8, category: '匯費另選' }],
+    });
   });
 
   it('一般記帳表單可改已產生的投資記帳，之後改股數仍保留使用者填的欄位', async () => {

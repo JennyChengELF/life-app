@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import {
-  blankInvestEvent, canGenerateCash, dividendEligibility, dividendEstimate, impliedInvestPrice, INVEST_KINDS, investCategory,
+  blankInvestEvent, canGenerateCash, dividendCategoryPaths, dividendEligibility, dividendEstimate, impliedInvestPrice, INVEST_KINDS, investCategory,
   fmtMoney, investDate, investIsDividend, investIsPurchase, investIsSale, investPolicyCashEstimate, investPurchaseAmounts,
   investUnitAmount, investmentMemo, txnCurrency, type InvestEvent, type InvestKind,
   type InvestSnapshot, type MoneySnapshot,
@@ -128,8 +128,8 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
   const implied = a && (investIsPurchase(draft) || investIsSale(draft)) ? impliedInvestPrice(draft, a) : null;
   const checkedEligible = dividendInputs.eligible?.checked === false ? null : draft.eligible;
   const eligibleDiff = dividendDifference(checkedEligible, eligible);
-  const root = a ? investCategory(draft, a) : '';
-  const candidates = money?.categories.filter((cat) => !cat.archived && cat.path.startsWith(`${root} / `) &&
+  const root = a ? (isCashDividend && money && !draft.moneyId ? dividendCategoryPaths(money).income : investCategory(draft, a)) : '';
+  const candidates = money?.categories.filter((cat) => !cat.archived && cat.path !== root && (isCashDividend || cat.path.startsWith(`${root} / `)) &&
     cat.kind === (investIsSale(draft) || isCashDividend ? '收入' : '支出')) ?? [];
   const generated = draft.moneyMode === 'generated';
   const showCash = gen && (fromMoney || generated) && !typePending;
@@ -354,6 +354,8 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
         .map((x) => <option key={x.id} value={x.name}>{x.name}（{x.currency}）</option>)}</select></label>
       <label className="field">記帳分類<select value={draft.category || root} onChange={(e) => patch({ category: e.currentTarget.value })}>
         <option value={root}>{root.replaceAll(' / ', '／')}</option>
+        {isCashDividend && draft.category && draft.category !== root && !candidates.some((cat) => cat.path === draft.category) &&
+          <option value={draft.category}>{draft.category.replaceAll(' / ', '／')}</option>}
         {candidates.map((x) => <option key={x.id} value={x.path}>{x.path.replaceAll(' / ', '／')}</option>)}
       </select></label>
       {a && showCash && <label className="field">整筆自動備註<input readOnly value={investmentMemo(draft, a)} /></label>}

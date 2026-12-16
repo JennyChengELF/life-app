@@ -13,6 +13,7 @@ import { OrganizationPicker } from '@life/ui/organization-picker';
 import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import { CashBatch } from './CashBatch';
+import { DividendCategorySettings } from './DividendCategorySettings';
 import { dividendHint, Editor } from './Editor';
 import { format, formatInvestmentAmount } from './display';
 import { AssetDetail, AssetDirectory, assetKinds, DayInvestmentList, InvestmentAllocation, InvestmentCalendar, marketValueTwd } from './InvestmentViews';
@@ -57,7 +58,7 @@ export function App() {
   const [asset, setAsset] = useState<InvestAsset | null>(null);
   const [organizations, setOrganizations] = useState<SharedOrganization[]>([]);
   const [assetId, setAssetId] = useState('');
-  const [morePage, setMorePage] = useState<'assets' | 'data' | null>(null);
+  const [morePage, setMorePage] = useState<'assets' | 'categories' | 'data' | null>(null);
   const [status, setStatus] = useState<'loading' | 'connect' | 'ready' | 'error'>('loading');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -372,6 +373,10 @@ export function App() {
       {tab === 'more' && <>
         {!morePage && <nav className="app-menu-rows" aria-label="更多功能">
           <MoreMenuRow icon="trend" title="標的與保單" detail="股票、基金和保單持有紀錄" onClick={() => setMorePage('assets')} />
+          <MoreMenuRow icon="settings" title="記帳分類設定" detail="股利收入與匯費支出的預設分類" onClick={() => {
+            setMorePage('categories');
+            if (!money) void run(loadMoney);
+          }} />
           <MoreMenuRow icon="clipboard" title="資料與試算表" detail="查看投資資料和估值來源" onClick={() => setMorePage('data')} />
           <VersionMenuRow />
         </nav>}
@@ -382,6 +387,18 @@ export function App() {
           ? <AssetDetail key={selectedAsset.id} asset={selectedAsset} position={positions.positions.get(selectedAsset.id)} day={day}
             snap={snap} shortages={positions.shortages} onOpen={open} onEdit={() => setAsset(selectedAsset)} onBack={() => setAssetId('')} />
           : <AssetDirectory assets={snap.assets} positions={positions.positions} onOpen={openAsset} onNew={() => setAsset({ ...blankAsset })} />)}
+        {morePage === 'categories' && (money
+          ? <DividendCategorySettings money={money} busy={busy} onSave={async (defaults) => {
+            await run(async () => {
+              await bridge.money.saveDividendCategoryDefaults(defaults);
+              setMoney((current) => current ? { ...current, settings: { ...current.settings, ...defaults } } : current);
+              setNotice('已儲存記帳分類設定。');
+            });
+          }} />
+          : <section className="card"><h2>記帳分類設定</h2>
+            {busy ? <p className="hint">讀取記帳分類中…</p>
+              : <button type="button" onClick={() => void run(loadMoney)}>重試讀取記帳分類</button>}
+          </section>)}
         {morePage === 'data' && <section className="card"><h2>資料與試算表</h2>
           {backend.fileUrl('invest') && <a className="invest-link" target="_blank" rel="noreferrer" href={backend.fileUrl('invest')!}>開啟投資試算表</a>}
           {backend.fileUrl('invest') && <p className="hint">補登舊交易請將資料貼成純值到 investEvents，填交易種類、investAssets 的標的編號與成交日或入帳日，再回 APP 重新整理。</p>}

@@ -33,7 +33,8 @@
  */
 // 31：生活隨記獨立試算表（2026-12-13）
 // 32：記帳帳戶新增是否列入每月對帳清單（2026-12-16）
-export const SCHEMA_VERSION = 32;
+// 33：投資現金股利保存產生記帳時的匯費分類（2026-12-16）
+export const SCHEMA_VERSION = 33;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -182,6 +183,7 @@ export const TABLES = {
       { name: 'fxSource', type: 'text', label: '交易匯率來源（空白為手填）' },
       { name: 'fxDate', type: 'date', label: '參考匯率報價日期' },
       { name: 'cashBatchDetails', type: 'text', label: '合併記帳待同步資料（APP 管理）' },
+      { name: 'dividendFeeCategory', type: 'text', label: '產生現金股利記帳時的匯費分類（APP 管理）' },
     ],
   },
   investMarketQuotes: {
