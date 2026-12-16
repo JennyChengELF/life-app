@@ -13,7 +13,8 @@ type Page = 'data' | 'settings' | 'order' | 'people';
 const PAGES: Record<Page, { label: string; icon: IconName }> = {
   settings: { label: '首頁設定', icon: 'settings' },
   order: { label: '功能排序', icon: 'more' },
-  people: { label: '人物資料表', icon: 'user' },
+  // （2026-12-14 使用者決定：入口及頁面標題使用「人際關係清單」。）
+  people: { label: '人際關係清單', icon: 'user' },
   data: { label: '資料與試算表', icon: 'clipboard' },
 };
 
