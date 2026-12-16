@@ -843,7 +843,7 @@ export const TABLES = {
       { name: 'investmentDeferred', type: 'bool', label: '配息發放日前不計帳戶餘額（APP 管理）' },
       { name: 'feeFor', type: 'text', label: '國外交易手續費所對應的原消費交易 id（APP 自動填）' },
       { name: 'agreedRate', type: 'number', label: '外幣代付約定匯率：1 單位原幣值多少台幣（選填）' },
-      { name: 'settles', type: 'text', label: '還款結清的原代付交易 id 與各筆匯率（APP 自動填）' },
+      { name: 'settles', type: 'text', label: '還款與欠款的結清明細、當次匯率及約定匯率（APP 自動填）' },
       { name: 'manualFxRate', type: 'number', label: '外幣收支手動輸入的匯率（選填；不影響實際台幣金額）' },
     ],
   },

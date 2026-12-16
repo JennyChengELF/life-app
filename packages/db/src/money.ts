@@ -12,6 +12,8 @@ import { startOfDay, todayKey, toDateKey } from './time';
 import { addSharedTag, loadSharedTags, readTagIds, writeTagIds, type SharedTag } from './shared-tags';
 import { addSharedPerson } from './shared-people';
 import { addSharedOrganization } from './shared-organizations';
+import { debtAllocatedAmounts, openRepaymentDebts, parseDebtDetails, repaymentInput,
+  type DebtRates, type DebtRepayment, type DebtRepaymentDraft } from './debt-repayment';
 
 // ───────────── 選項 ─────────────
 
@@ -186,6 +188,8 @@ export interface TxnInput {
   /** 約定 1 單位原幣值多少台幣，只用於朋友先付。 */
   agreedRate?: number | null;
   settles?: AdvanceSettlement[];
+  debtRepayment?: DebtRepayment;
+  debtRates?: DebtRates;
   payments?: PaymentInput[];
   /** 同一家發卡機構的多卡／多期繳款分配；有值時不用 toAccount。 */
   cardPayments?: CardPaymentInput[];
@@ -194,6 +198,7 @@ export interface TxnInput {
 }
 
 export interface Txn extends RowRef, Omit<TxnInput, 'lines' | 'statement' | 'cardPayments' | 'payments'> {
+  createdAt?: number;
   date: string;
   /** 還款時確認的匯率，載入時從還款紀錄帶入。 */
   settledRate?: number | null;
@@ -344,6 +349,8 @@ export interface DividendCategoryDefaults {
 }
 
 export interface MoneySettings extends Partial<DividendCategoryDefaults> {
+  giftIncomeCategoryId?: string;
+  giftExpenseCategoryId?: string;
   /** 「超過收入」和哪個月的收入比（2026-11-18 確認是設定值） */
   incomeCompare: '上個月' | '本月';
   /** 借出超過幾天沒還，首頁提醒 */
@@ -724,6 +731,8 @@ function parseMoneySettings(rows: TableRow[]): MoneySettings {
     loanRemindDays: Number.isInteger(days) && days >= 1 && days <= 365 ? days : DEFAULT_MONEY_SETTINGS.loanRemindDays,
     dividendIncomeCategoryId: str(kv.get('invest.dividendIncomeCategoryId')) ?? '',
     dividendFeeCategoryId: str(kv.get('invest.dividendFeeCategoryId')) ?? '',
+    giftIncomeCategoryId: str(kv.get('money.giftIncomeCategoryId')) ?? '',
+    giftExpenseCategoryId: str(kv.get('money.giftExpenseCategoryId')) ?? '',
   };
 }
 
@@ -775,6 +784,7 @@ function toTxn(r: TableRow, date: string, lines: Line[], cardPayments: CardPayme
   return {
     rowNumber: r.rowNumber,
     id: String(v.id),
+    createdAt: num(v.createdAt) ?? undefined,
     time: time ?? startOfDay(date),
     date,
     dateOnly: time == null,
@@ -804,6 +814,8 @@ function toTxn(r: TableRow, date: string, lines: Line[], cardPayments: CardPayme
     investmentDeferred: v.investmentDeferred === true,
     agreedRate: num(v.agreedRate),
     settles: parseAdvanceSettlements(v.settles) ?? [],
+    debtRepayment: parseDebtDetails(v.settles)?.repayment,
+    debtRates: parseDebtDetails(v.settles)?.rates,
     lines,
     cardPayments,
     payments,
@@ -1093,9 +1105,10 @@ export function settlementsByAdvance(txns: Txn[], exceptPayment?: string) {
 
 export function pendingAdvances(txns: Txn[], person: string, exceptPayment?: string) {
   const linked = settlementsByAdvance(txns, exceptPayment);
+  const allocated = debtAllocatedAmounts(txns, exceptPayment);
   return txns.flatMap((txn) => {
     const debt = advanceDebt(txn);
-    return debt && txn.paidBy === person && !linked.has(txn.id)
+    return debt && txn.paidBy === person && !linked.has(txn.id) && !allocated.has(debt.id)
       ? [{ txn, amount: debt.amount, currency: txn.currency ?? 'TWD', rate: txn.agreedRate ?? null }]
       : [];
   });
@@ -1129,19 +1142,23 @@ function settlementProblem(settles: AdvanceSettlement[], person: string | null |
 export function personBalances(txns: Txn[], accounts: Pick<Account, 'name' | 'currency'>[]): PersonBalance[] {
   const map = new Map<string, PersonBalance>();
   const linked = settlementsByAdvance(txns);
+  const allocated = debtAllocatedAmounts(txns);
   for (const t of txns) {
     if (t.settles?.length) continue;
     const original = txnCurrency(t, accounts);
     const debt = advanceDebt(t);
     for (const l of t.lines) {
       if (!l.person || !PERSON_KINDS.includes(l.kind)) continue;
+      if (t.debtRepayment && (l.kind === '我還他' || l.kind === '他還我')) continue;
       if (l === debt && linked.has(t.id)) continue;
-      const converted = l === debt ? advancePaymentAmount(l.amount, original, 'TWD', t.agreedRate ?? null) : null;
+      const remaining = Math.max(0, l.amount - (allocated.get(l.id) ?? 0));
+      if (!remaining) continue;
+      const converted = l === debt && !allocated.has(l.id) ? advancePaymentAmount(remaining, original, 'TWD', t.agreedRate ?? null) : null;
       const cur = converted != null ? 'TWD' : original;
       const key = `${l.person}\u0000${cur}`;
       const b = map.get(key) ?? { person: l.person, currency: cur, net: 0 };
       const sign = l.kind === '他欠我' || l.kind === '我還他' ? 1 : -1;
-      b.net += sign * (converted ?? l.amount);
+      b.net += sign * (converted ?? remaining);
       map.set(key, b);
     }
   }
@@ -1254,6 +1271,7 @@ export interface EntryForm {
   dateOnly?: boolean;
   agreedRate?: number | null;
   settles?: AdvanceSettlement[];
+  debtDraft?: DebtRepaymentDraft;
   /** 支出 / 收入 / 還款的帳戶；轉帳的轉出帳戶 */
   account: string | null;
   /** 支出：朋友先幫我付（有值時沒有帳戶） */
@@ -1528,6 +1546,14 @@ export function txnToForm(t: Txn): EntryForm {
   f.manualFxRate = t.manualFxRate;
   f.rewardFor = t.rewardFor;
   f.payments = t.payments?.map(({ account, amount }) => ({ account, amount }));
+  if (t.debtRepayment) return { ...f, mode: '還款', sub: t.debtRepayment.side,
+    person: t.lines.find((line) => line.person)?.person ?? null, amount: t.amount ?? 0,
+    debtDraft: {
+      selected: t.debtRepayment.allocations.map(({ line, rate }) => ({ line, rate })),
+      currency: t.debtRepayment.currency, difference: t.debtRepayment.difference,
+      differenceCategory: t.lines.find((line) => line.kind === '收入' || line.kind === '支出')?.category ?? null,
+    },
+  };
   const L = t.lines;
   const only = (...kinds: LineKind[]) => L.length > 0 && L.every((l) => kinds.includes(l.kind));
   const has = (kind: LineKind) => L.some((l) => l.kind === kind);
@@ -1608,7 +1634,7 @@ export function copyTxnForm(t: Txn, time: number): EntryForm {
   const f = txnToForm(t);
   // 多筆外幣付款金額取自原入帳，複製時回到單一帳戶、等待新的台幣金額。
   // （2026-11-26 使用者決定：複製交易仍帶入現在時間。）
-  return { ...f, time, dateOnly: false, settles: [], statement: null, statementText: null, tagIds: [], rewardFor: null,
+  return { ...f, time, dateOnly: false, settles: [], debtDraft: undefined, statement: null, statementText: null, tagIds: [], rewardFor: null,
     ...(f.origCurrency ? { twdAmount: null, twdStatus: 'pending' as const, manualFxRate: null, payments: [] } : {}) };
 }
 
@@ -1848,7 +1874,7 @@ export class MoneyStore {
         continue;
       }
       const bad = ['amount', 'toAmount', 'postedDate', 'twdAmount', 'paymentCount', 'agreedRate', 'manualFxRate'].filter((k) => r.errors.includes(k));
-      if (parseAdvanceSettlements(r.values.settles) == null) bad.push('settles');
+      if (parseAdvanceSettlements(r.values.settles) == null && !parseDebtDetails(r.values.settles)) bad.push('settles');
       if (bad.length) {
         issue('moneyTransactions', r, bad.map((k) => `${k} 格式看不懂`));
         continue;
@@ -2133,11 +2159,29 @@ export class MoneyStore {
     return this.load();
   }
 
+  /** 重新以最新餘額計算並提交。付款、結清關聯與約定匯率在同一批保存。 */
+  async saveDebtRepayment(form: EntryForm, existing?: Txn, preview?: TxnInput) {
+    const save = async () => {
+      const snap = await this.fresh();
+      const input = repaymentInput(form, snap, existing?.id);
+      if (!input?.debtRepayment) throw new Error('請勾選要結清的欠款');
+      if (preview && (input.amount !== preview.amount || input.direction !== preview.direction ||
+        JSON.stringify(input.debtRepayment) !== JSON.stringify(preview.debtRepayment))) {
+        throw new Error('這些欠款的金額或匯率已更新，請重新確認還款明細');
+      }
+      return this.saveTxnWithSnapshot(input, snap, existing);
+    };
+    return globalThis.navigator?.locks ? globalThis.navigator.locks.request('life-money-debt-repayment', save) : save();
+  }
+
   // ── 交易 ──
 
   /** 新增或修改一筆交易（含明細）。修改時：明細依順序覆蓋，多的標記刪除 */
   async saveTxn(input: TxnInput, existing?: Txn, investmentTransactionId?: string): Promise<string> {
-    const snap = await this.fresh();
+    return this.saveTxnWithSnapshot(input, await this.fresh(), existing, investmentTransactionId);
+  }
+
+  private async saveTxnWithSnapshot(input: TxnInput, snap: MoneySnapshot, existing?: Txn, investmentTransactionId?: string): Promise<string> {
     if (investmentTransactionId) {
       existing = snap.txns.find((t) => t.id === investmentTransactionId);
       if (existing && (existing.investmentId !== input.investmentId || !existing.investmentGenerated)) throw new Error('這筆記帳已連到其他投資紀錄');
@@ -2146,6 +2190,39 @@ export class MoneyStore {
     if (p.length) throw new Error(p.join('；'));
     const linked = settlementsByAdvance(snap.txns, existing?.id);
     const current = existing && snap.txns.find((t) => t.id === existing.id);
+    if (input.debtRepayment && existing && !current) throw new Error('這筆記帳已變更，請重新整理');
+    if (current?.debtRepayment && !input.debtRepayment) throw new Error('請保留結清明細，或刪除這筆還款來取消結清');
+    const allocated = debtAllocatedAmounts(snap.txns, existing?.id);
+    if (current && txnDebtLines(current).some((line) => allocated.has(line.id))) {
+      const sameCurrency = txnCurrency(input, snap.accounts) === txnCurrency(current, snap.accounts);
+      const sameDebts = current.lines.every((line, index) => {
+        const next = input.lines[index];
+        return !allocated.has(line.id) || (next && line.kind === next.kind && line.person === next.person && line.amount === next.amount);
+      });
+      if (!sameCurrency || !sameDebts) throw new Error('這筆欠款已有還款，請先調整相關還款再修改人物、幣別或欠款金額');
+    }
+    const sameCurrency = current && txnCurrency(input, snap.accounts) === txnCurrency(current, snap.accounts);
+    const savedRates = sameCurrency && current?.debtRates ? Object.fromEntries(current.lines.flatMap((line, index) => {
+      const next = input.lines[index];
+      const rates = current.debtRates?.[line.id];
+      return rates && next && next.kind === line.kind && next.person === line.person ? [[line.id, rates]] : [];
+    })) : {};
+    const originals = new Map<string, { txn: Txn; rates: DebtRates }>();
+    if (input.debtRepayment) {
+      if (!this.b.writeBatch) throw new Error('資料來源不支援一次儲存結清明細');
+      const person = input.lines.find((line) => line.person)?.person;
+      const open = new Map(openRepaymentDebts(snap, person ?? '', existing?.id).map((debt) => [debt.line.id, debt]));
+      for (const allocation of input.debtRepayment.allocations) {
+        const debt = open.get(allocation.line);
+        if (!debt || debt.txn.id !== allocation.transaction || debt.currency !== allocation.originalCurrency ||
+          allocation.originalAmount > debt.remaining) throw new Error('所選欠款已變更，請重新確認');
+        if (!allocation.updateRate || !validAgreedRate(allocation.rate) || debt.currency === input.debtRepayment.currency) continue;
+        if (!originals.has(debt.txn.id)) originals.set(debt.txn.id, { txn: debt.txn, rates: { ...debt.txn.debtRates } });
+        const { rates } = originals.get(debt.txn.id)!;
+        const currency = input.debtRepayment.currency;
+        rates[debt.line.id] = { ...rates[debt.line.id], [currency]: allocation.rate };
+      }
+    }
     if (current && linked.has(current.id)) {
       const prior = advanceDebt(current)!;
       const next = input.lines.find((x) => x.kind === '我欠他' && x.person === input.paidBy);
@@ -2155,6 +2232,9 @@ export class MoneyStore {
     }
     if (input.settles?.length) {
       const byId = new Map(snap.txns.map((t) => [t.id, t]));
+      if (input.settles.some((item) => byId.get(item.transaction)?.lines.some((line) => allocated.has(line.id)))) {
+        throw new Error('選取的代付已有還款紀錄，請重新確認');
+      }
       const problem = settlementProblem(input.settles, input.lines[0]?.person, txnCurrency(input, snap.accounts), byId, new Set(linked.keys()));
       if (problem) throw new Error(problem);
     }
@@ -2195,7 +2275,8 @@ export class MoneyStore {
         investmentDeferred: input.investmentDeferred === true,
       } : {}),
       agreedRate: input.agreedRate ?? null,
-      settles: input.settles?.length ? JSON.stringify(input.settles) : null,
+      settles: input.debtRepayment || Object.keys(savedRates).length ? JSON.stringify({ repayment: input.debtRepayment, rates: savedRates })
+        : input.settles?.length ? JSON.stringify(input.settles) : null,
       paymentCount: input.payments?.length || null,
       updatedAt: now,
     };
@@ -2227,15 +2308,18 @@ export class MoneyStore {
     const fundingValues = (x: PaymentInput, i: number): RowValues => ({ account: x.account, amount: x.amount, sort: i + 1, updatedAt: now });
     const appendFunding = (id: string, start: number) => funding.slice(start).map((x, i) => ({ ...fundingValues(x, start + i), transaction: id, id: newId(now), createdAt: now }));
 
-    if (investmentTransactionId && this.b.writeBatch) {
+    if ((investmentTransactionId || input.debtRepayment) && this.b.writeBatch) {
       // （2026-11-27 使用者決定：同步重試使用同一個記帳編號，不重複入帳。）
-      const id = investmentTransactionId;
+      const id = investmentTransactionId ?? existing?.id ?? newId(now);
       const old = existing?.lines ?? [];
       const oldFunding = existing?.payments ?? [];
       await this.b.writeBatch([
-        { table: 'moneyTransactions', ...(existing
-          ? { update: [{ rowNumber: existing.rowNumber, expectId: id, values: txValues }] }
-          : { append: [{ ...txValues, id, createdVia: this.via, createdAt: now }] }) },
+        { table: 'moneyTransactions', append: existing ? undefined : [{ ...txValues, id, createdVia: this.via, createdAt: now }],
+          update: [...(existing ? [{ rowNumber: existing.rowNumber, expectId: id, values: txValues }] : []),
+            ...[...originals.values()].map(({ txn, rates }) => ({
+              rowNumber: txn.rowNumber, expectId: txn.id,
+              values: { settles: JSON.stringify({ repayment: txn.debtRepayment, rates }), updatedAt: now },
+            }))] },
         { table: 'moneyLines', update: old.map((row, i) => ({
           rowNumber: row.rowNumber, expectId: row.id,
           values: input.lines[i] ? lineValues(input.lines[i], i) : { deletedAt: now, updatedAt: now },
@@ -2334,8 +2418,23 @@ export class MoneyStore {
 
   /** 刪除只做標記（交易和明細一起） */
   async deleteTxn(t: Txn) {
-    if (advanceDebt(t) && settlementsByAdvance((await this.fresh()).txns).has(t.id)) throw new Error('請先取消還款中的這筆結清，再刪除代付紀錄');
+    if (txnDebtLines(t).length) {
+      const { txns } = await this.fresh();
+      const allocated = debtAllocatedAmounts(txns);
+      if (settlementsByAdvance(txns).has(t.id) || txnDebtLines(t).some((line) => allocated.has(line.id))) {
+        throw new Error('請先取消還款中的這筆結清，再刪除欠款紀錄');
+      }
+    }
     const now = Date.now();
+    if (t.debtRepayment && this.b.writeBatch) {
+      await this.b.writeBatch([
+        { table: 'moneyTransactions', update: [{ rowNumber: t.rowNumber, expectId: t.id, values: { deletedAt: now, updatedAt: now } }] },
+        { table: 'moneyLines', update: t.lines.map((line) => ({
+          rowNumber: line.rowNumber, expectId: line.id, values: { deletedAt: now, updatedAt: now },
+        })) },
+      ]);
+      return;
+    }
     await this.b.update('moneyTransactions', [{ rowNumber: t.rowNumber, values: { deletedAt: now, updatedAt: now }, expectId: t.id }]);
     if (t.payments?.length) await this.b.update('moneyPayments', t.payments.map((x) => ({ rowNumber: x.rowNumber, values: { deletedAt: now, updatedAt: now }, expectId: x.id })));
     if (t.lines.length) {
@@ -2828,6 +2927,13 @@ export class MoneyStore {
   async saveMoneySettings(s: MoneySettings) {
     if (!Number.isInteger(s.loanRemindDays) || s.loanRemindDays < 1 || s.loanRemindDays > 365) throw new Error('提醒天數請填 1–365');
     await this.saveSettingsValues({ 'money.incomeCompare': s.incomeCompare, 'money.loanRemindDays': s.loanRemindDays });
+  }
+
+  async saveGiftCategories(income: string, expense: string) {
+    const { categories } = await this.fresh();
+    if ((income && !categories.some((c) => c.id === income && c.kind === '收入' && !c.archived)) ||
+      (expense && !categories.some((c) => c.id === expense && c.kind === '支出' && !c.archived))) throw new Error('選取的分類已變更');
+    await this.saveSettingsValues({ 'money.giftIncomeCategoryId': income, 'money.giftExpenseCategoryId': expense });
   }
 
   async saveDividendCategoryDefaults(s: DividendCategoryDefaults) {

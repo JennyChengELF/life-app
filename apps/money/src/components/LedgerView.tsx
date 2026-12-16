@@ -131,7 +131,7 @@ export function TxList({ list, snap, onEdit, calendarRows = false, reconciled }:
           <TxIcon t={t} snap={snap} />
           <div className={calendarRows ? 'tx-main app-row-main' : 'tx-main'}>
             <div className="tx-title">
-              {repayment ? repaymentLabel(repayment) : txnTitle(t)} <TxBadges t={t} showPeople={!calendarRows} />
+              {t.debtRepayment && !t.direction ? '欠款結清' : repayment ? repaymentLabel(repayment) : txnTitle(t)} <TxBadges t={t} showPeople={!calendarRows} />
             </div>
             <div className="tx-sub">{[t.dateOnly ? '' : toHHmm(t.time), subText(t, snap.sharedTags, false)].filter(Boolean).join('・')}</div>
             {/* 2026-12-04 使用者決定：在日曆明細下方顯示已建立的 APP 串接。 */}

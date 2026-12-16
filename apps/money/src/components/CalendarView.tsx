@@ -11,7 +11,7 @@ const hasIncome = (txn: Txn) => txn.lines.some((line) => line.kind === '收入')
 // 2026-12-04 使用者決定：沒有收支的借款與代墊也要列在當日日曆。
 const isDebtOnly = (txn: Txn) => txn.direction !== '轉帳' && txnDebtLines(txn).length > 0 && !hasExpense(txn) && !hasIncome(txn);
 // （2026-12-11 使用者決定：日曆列出實際還款。已在收支或欠款分組的交易在同一列顯示還款明細。）
-const hasRepayment = (txn: Txn) => txnRepaymentLines(txn).length > 0;
+const hasRepayment = (txn: Txn) => !!txn.debtRepayment || txnRepaymentLines(txn).length > 0;
 const isRepaymentOnly = (txn: Txn) => hasRepayment(txn) && !hasExpense(txn) && !hasIncome(txn) && !isDebtOnly(txn);
 
 /** 2026-11-22 使用者決定：記帳日曆依支出、收入、轉帳顯示小點，下方列所選日期記錄。 */

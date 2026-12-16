@@ -13,6 +13,9 @@ import {
   cardPaymentTotal,
   personBalances,
   pendingAdvances,
+  openRepaymentDebts,
+  repaymentQuote,
+  repaymentInput,
   settlementsByAdvance,
   advancePaymentAmount,
   splitEven,
@@ -47,6 +50,7 @@ import { WeekDateStrip } from '@life/ui/week-date-strip';
 import { TagPicker } from '@life/ui/tag-picker';
 import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
 import { AdvanceRepayment, RateInput, repaymentTotal } from './AdvanceRepayment';
+import { DebtRepayment } from './DebtRepayment';
 
 /** 金額輸入：自己記住打到一半的文字（例：「12.」） */
 export function AmountInput({
@@ -210,8 +214,17 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
 
   const editable = ENTRY_MODES.includes(f.mode as (typeof ENTRY_MODES)[number]) || f.mode === '不用還了';
   const currency = txnCurrency({ account: firstAccount, currency: f.currency, origCurrency: paidByMode ? null : f.origCurrency }, snap.accounts);
-  const repaymentCurrency = snap.accounts.find((a) => a.name === f.account)?.currency ?? 'TWD';
-  const advances = f.mode === '還款' && f.sub === '我還他' && f.person ? pendingAdvances(snap.txns, f.person, txn?.id) : [];
+  const repaymentCurrency = snap.accounts.find((a) => a.name === f.account)?.currency ?? f.debtDraft?.currency ?? 'TWD';
+  const legacyRepayment = !!txn?.settles?.length;
+  const advances = legacyRepayment && f.mode === '還款' && f.sub === '我還他' && f.person ? pendingAdvances(snap.txns, f.person, txn?.id) : [];
+  const debts = !legacyRepayment && f.mode === '還款' && f.person ? openRepaymentDebts(snap, f.person, txn?.id) : [];
+  const debtDraft = f.debtDraft ?? { selected: [] };
+  let debtQuote: ReturnType<typeof repaymentQuote> | undefined;
+  if (debtDraft.selected.length) {
+    try { debtQuote = repaymentQuote(debts, debtDraft.selected, repaymentCurrency); }
+    catch { /* 還款區顯示需要補齊的欄位。 */ }
+  }
+  const actualSide = debtQuote?.side ?? f.sub;
   const settlements = f.settles ?? [];
   const expectedRepayment = repaymentTotal(advances, settlements, repaymentCurrency);
   const settledLink = txn?.paidBy ? settlementsByAdvance(snap.txns).get(txn.id) : undefined;
@@ -226,13 +239,16 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
     resetRate();
     setAutoStoreCategory(null);
     setSplitPayment(false);
-    set({ mode, sub: mode === '還款' ? '他還我' : null, cats: [{ category: null, amount: null }], counterCats: [], shares: [], paidBy: null, agreedRate: null, settles: [], origCurrency: null, twdAmount: null, twdStatus: null, manualFxRate: null, payments: [] });
+    set({ mode, sub: mode === '還款' ? '他還我' : null, cats: [{ category: null, amount: null }], counterCats: [], shares: [], paidBy: null, agreedRate: null, settles: [], debtDraft: undefined, origCurrency: null, twdAmount: null, twdStatus: null, manualFxRate: null, payments: [] });
   };
 
   const save = async () => {
     let tx;
     try {
-      tx = formToTxn(paidByMode ? f : { ...f, paidBy: null });
+      if (f.mode === '還款' && (txn?.debtRepayment || (debts.length && !debtDraft.totalOnly)) && !debtDraft.selected.length) {
+        throw new Error('請勾選要結清的欠款');
+      }
+      tx = repaymentInput(f, snap, txn?.id) ?? formToTxn(paidByMode ? f : { ...f, paidBy: null });
     } catch (e) {
       return setProblems([e instanceof Error ? e.message : String(e)]);
     }
@@ -278,6 +294,8 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
         }
       } else if (txn?.investmentGenerated) {
         purchaseId = await api.saveInvestmentCash(tx, txn);
+      } else if (tx.debtRepayment) {
+        purchaseId = await s.saveDebtRepayment(f, txn, tx);
       } else {
         purchaseId = await s.saveTxn(tx, txn ?? (editing.target ? ({ ...editing.target, lines: [] } as unknown as Txn) : undefined));
       }
@@ -916,18 +934,25 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
             <>
               <div className="seg modes">
                 {(['他還我', '我還他'] as const).map((s) => (
-                  <button key={s} className={f.sub === s ? 'active' : ''} onClick={() => { if (f.sub !== s) set({ sub: s, settles: [], ...(settlements.length ? { amount: null } : {}) }); }}>
+                  <button key={s} className={actualSide === s ? 'active' : ''} disabled={!!debtQuote?.expected}
+                    onClick={() => { if (f.sub !== s) set({ sub: s, settles: [], ...(settlements.length ? { amount: null } : {}) }); }}>
                     {f.mode === '不用還了' ? (s === '他還我' ? '他欠我的不收了' : '我欠他的不用還了') : s}
                   </button>
                 ))}
               </div>
               <PersonSelect label="誰" people={snap.people} value={f.person}
-                onChange={(v) => set({ person: v, settles: [], ...(settlements.length ? { amount: null } : {}) })} onAdd={addPerson} busy={api.busy} />
-              {!settlements.length && balanceHint()}
+                onChange={(v) => set({ person: v, settles: [], debtDraft: undefined, ...(settlements.length || debtDraft.selected.length ? { amount: null } : {}) })} onAdd={addPerson} busy={api.busy} />
+              {!settlements.length && !debtDraft.selected.length && balanceHint()}
               {f.mode !== '不用還了' ? (
                 <label className="field">
-                  {f.sub === '我還他' ? '從哪個帳戶出' : '存入哪個帳戶'}
-                  <AccountSelect snap={snap} value={f.account} onChange={(v) => settlements.length ? updateSettlements(settlements, v) : set({ account: v })} />
+                  {actualSide === '我還他' ? '從哪個帳戶出' : '存入哪個帳戶'}
+                  <AccountSelect snap={snap} value={f.account} onChange={(v) => {
+                    if (settlements.length) return updateSettlements(settlements, v);
+                    const nextCurrency = snap.accounts.find((a) => a.name === v)?.currency ?? debtDraft.currency ?? 'TWD';
+                    if (nextCurrency === repaymentCurrency || !debtDraft.selected.length) return set({ account: v });
+                    set({ account: v, amount: null, debtDraft: { ...debtDraft, difference: null, differenceCategory: null,
+                      selected: debtDraft.selected.map(({ line }) => ({ line, rate: null })) } });
+                  }} />
                 </label>
               ) : (
                 <>
@@ -946,9 +971,18 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                 </>
               )}
               {!!advances.length && <AdvanceRepayment key={f.person} advances={advances} selections={settlements} currency={repaymentCurrency} onChange={updateSettlements} />}
+              {f.mode === '還款' && !legacyRepayment && f.person && <>
+                {!f.account && debts.length > 0 && <CurrencySelect label="抵銷換算幣別" value={repaymentCurrency} currencies={currencies}
+                  onChange={(code) => set({ amount: null, debtDraft: { ...debtDraft, currency: code, difference: null, differenceCategory: null,
+                    selected: debtDraft.selected.map(({ line }) => ({ line, rate: null })) } })} />}
+                {debts.length > 0 || txn?.debtRepayment
+                  ? <DebtRepayment snap={snap} form={f} debts={debts} currency={repaymentCurrency} editing={txn?.id}
+                      onChange={(next) => set({ debtDraft: next, ...(next.selected.length && !debtDraft.selected.length ? { amount: null } : {}) })} />
+                  : <p className="hint">目前沒有可選的個別欠款。這筆還款只會記錄總額。</p>}
+              </>}
               <label className="field">
-                {settlements.length ? '實付金額' : '金額'}
-                <AmountInput value={f.amount} onChange={(n) => set({ amount: n })} />
+                {debtDraft.selected.length ? '實際收付金額' : settlements.length ? '實付金額' : '金額'}
+                <AmountInput value={f.amount} placeholder={debtQuote ? String(debtQuote.expected) : undefined} onChange={(n) => set({ amount: n, ...(f.debtDraft ? { debtDraft: { ...f.debtDraft, differenceCategory: null } } : {}) })} />
               </label>
             </>
           )}
@@ -1007,7 +1041,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
       <div className="sticky-form-actions">
         {editable && (
           <button className="primary" onClick={save} disabled={api.busy}>
-            儲存
+            {debtQuote?.expected === 0 && (f.amount == null || f.amount === 0) ? '確認抵銷' : '儲存'}
           </button>
         )}
         <button onClick={onClose}>取消</button>

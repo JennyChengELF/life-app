@@ -13,6 +13,8 @@ import {
   monthlyTotals,
   parseEditHash,
   pendingAdvances,
+  openRepaymentDebts,
+  repaymentInput,
   categoryTree,
   checkTxn,
   copyTxnForm,
@@ -562,6 +564,68 @@ describe('MoneyStore', () => {
     snap = await store.load();
     expect(pendingAdvances(snap.txns, '小明')).toHaveLength(3);
     expect(accountBalance(snap.accounts[0], snap.txns)).toBe(500);
+  });
+
+  it('跨幣別相抵與部分還款依記帳時間分配，匯率及原幣餘額可重新讀取', async () => {
+    await store.saveAccount({ name: '錢包', type: '現金', currency: 'TWD', org: null, openingDate: '2026-11-01', openingBalance: 500,
+      closingDay: null, dueDay: null, fxFeeRate: null, expiryDate: null, monthlyCheck: false, archived: false, note: null });
+    await store.addPerson('小明');
+    const advance = (hour: string) => store.saveTxn(formToTxn(form({ time: at(`2026-11-18 ${hour}:00`), paidBy: '小明', currency: 'JPY',
+      cats: [{ category: '食 / 三餐', amount: 100 }] })));
+    const later = await advance('14');
+    const earlier = await advance('09');
+    await store.saveTxn(formToTxn(form({ account: '錢包', cats: [], shares: [{ person: '小明', amount: 10 }] })));
+    snap = await store.load();
+    const debts = openRepaymentDebts(snap, '小明');
+    const draft = form({ mode: '還款', sub: '我還他', account: '錢包', person: '小明', amount: 15,
+      debtDraft: { selected: debts.map((row) => ({ line: row.line.id, rate: row.currency === 'JPY' ? 0.2 : null })), difference: 'debt' } });
+    const input = repaymentInput(draft, snap)!;
+    expect(input.debtRepayment?.allocations.filter((item) => item.originalCurrency === 'JPY')
+      .map(({ transaction, originalAmount }) => [transaction, originalAmount]))
+      .toEqual([[earlier, 100], [later, 25]]);
+    const id = await store.saveDebtRepayment(draft, undefined, input);
+    snap = await store.load();
+    expect(snap.issues).toEqual([]);
+    const saved = snap.txns.find((txn) => txn.id === id)!;
+    expect(saved.debtRepayment?.allocations).toHaveLength(3);
+    expect(snap.txns.find((txn) => txn.id === later)?.debtRates).toEqual({ [debts.find((row) => row.txn.id === later)!.line.id]: { TWD: 0.2 } });
+    expect(openRepaymentDebts(snap, '小明').map(({ remaining, currency }) => [remaining, currency])).toEqual([[75, 'JPY']]);
+    expect(accountBalance(snap.accounts[0], snap.txns)).toBe(475);
+    await expect(store.deleteTxn(snap.txns.find((txn) => txn.id === earlier)!)).rejects.toThrow('先取消還款');
+    const edit = txnToForm(saved);
+    await store.saveDebtRepayment({ ...edit, note: '只補備註' }, saved);
+    expect(openRepaymentDebts(await store.load(), '小明').map(({ remaining }) => remaining)).toEqual([75]);
+    await store.deleteTxn(saved);
+    expect(openRepaymentDebts(await store.load(), '小明')).toHaveLength(3);
+  });
+
+  it('相抵為零不動帳戶，人情差額及溢付借款依實際收付處理', async () => {
+    await store.saveAccount({ name: '錢包', type: '現金', currency: 'TWD', org: null, openingDate: '2026-11-01', openingBalance: 500,
+      closingDay: null, dueDay: null, fxFeeRate: null, expiryDate: null, monthlyCheck: false, archived: false, note: null });
+    await store.addPerson('小明');
+    const owe = () => store.saveTxn(formToTxn(form({ paidBy: '小明', currency: 'TWD', cats: [{ category: '食 / 三餐', amount: 50 }] })));
+    await owe();
+    await store.saveTxn(formToTxn(form({ account: '錢包', cats: [], shares: [{ person: '小明', amount: 50 }] })));
+    const select = (ledger: MoneySnapshot) => openRepaymentDebts(ledger, '小明').map((row) => ({ line: row.line.id, rate: null }));
+    const base = form({ mode: '還款', person: '小明', sub: '我還他' });
+    const offset = await store.saveDebtRepayment({ ...base, debtDraft: { selected: select(await store.load()) } });
+    snap = await store.load();
+    expect(snap.txns.find((txn) => txn.id === offset)).toMatchObject({ account: null, direction: null, amount: null });
+    expect(openRepaymentDebts(snap, '小明')).toHaveLength(0);
+    expect(accountBalance(snap.accounts[0], snap.txns)).toBe(450);
+    const giftIncome = snap.categories.find((category) => category.path === '獎金')!;
+    await store.saveGiftCategories(giftIncome.id, '');
+    await owe();
+    const gift = await store.saveDebtRepayment({ ...base, account: '錢包', amount: 40, debtDraft: { selected: select(await store.load()), difference: 'gift' } });
+    snap = await store.load();
+    expect(snap.txns.find((txn) => txn.id === gift)?.lines).toContainEqual(expect.objectContaining({ kind: '收入', amount: 10, category: '獎金' }));
+    expect(openRepaymentDebts(snap, '小明')).toHaveLength(0);
+    await owe();
+    await store.saveDebtRepayment({ ...base, account: '錢包', amount: 60, debtDraft: { selected: select(await store.load()), difference: 'debt' } });
+    snap = await store.load();
+    expect(snap.issues).toEqual([]);
+    expect(openRepaymentDebts(snap, '小明').map(({ line, remaining }) => [line.kind, remaining])).toEqual([['他欠我', 10]]);
+    expect(accountBalance(snap.accounts[0], snap.txns)).toBe(350);
   });
 
   it('改名：帳戶、人物、分類（含底下的分類）用到的紀錄一起改', async () => {

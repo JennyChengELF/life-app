@@ -34,6 +34,7 @@ export * from './life-notes';
 export { loadSharedPeople } from './shared-people';
 export * from './conditions';
 export * from './money';
+export * from './debt-repayment';
 export * from './exchange-rates';
 export * from './budget';
 export * from './timeline';

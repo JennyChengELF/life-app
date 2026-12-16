@@ -172,13 +172,43 @@ function MoneySettingsCard({ api, snap }: { api: MoneyApi; snap: MoneySnapshot }
   );
 }
 
+function GiftCategorySettings({ api, snap }: { api: MoneyApi; snap: MoneySnapshot }) {
+  const [income, setIncome] = useState(snap.settings.giftIncomeCategoryId ?? '');
+  const [expense, setExpense] = useState(snap.settings.giftExpenseCategoryId ?? '');
+  const fields = [
+    { kind: '收入', value: income, set: setIncome },
+    { kind: '支出', value: expense, set: setExpense },
+  ] as const;
+  return <section className="card">
+    <h2>還款人情帳分類</h2>
+    {fields.map(({ kind, value, set }) => <label key={kind} className="field">預設人情{kind}
+      <select value={value} onChange={(event) => set(event.target.value)}>
+        <option value="">當次選擇</option>
+        {snap.categories.filter((item) => item.kind === kind && !item.archived).map((item) =>
+          <option key={item.id} value={item.id}>{item.path.replaceAll(' / ', '／')}</option>)}
+      </select>
+    </label>)}
+    <div className="sticky-form-actions">
+      <button className="primary" disabled={api.busy || (income === (snap.settings.giftIncomeCategoryId ?? '') &&
+        expense === (snap.settings.giftExpenseCategoryId ?? ''))} onClick={async () => {
+        if (await api.run(async (store) => { await store.saveGiftCategories(income, expense); return true; })) {
+          api.showToast({ kind: 'info', text: '已儲存人情帳分類' });
+        }
+      }}>儲存人情帳分類</button>
+    </div>
+  </section>;
+}
+
 export type MoneySettingSection = 'people' | 'stores' | 'settings' | 'data';
 export function SettingsView({ api, snap, section, onBack }: { api: MoneyApi; snap: MoneySnapshot; section: MoneySettingSection; onBack: () => void }) {
   const url = api.fileUrl();
   return (
     <div className="settings">
       <button type="button" className="link more-back" onClick={onBack}><Icon name="left" size={18} /> 返回更多</button>
-      {section === 'settings' && <MoneySettingsCard api={api} snap={snap} />}
+      {section === 'settings' && <>
+        <MoneySettingsCard api={api} snap={snap} />
+        <GiftCategorySettings api={api} snap={snap} />
+      </>}
 
       {section === 'people' && <section className="card">
         <h2>人物</h2>
