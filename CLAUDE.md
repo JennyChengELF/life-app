@@ -1,10 +1,10 @@
 # 生活APP 專案說明（給 Claude）
 
-> 最後更新：2026-11-28。舊版說明改名為 `CLAUDE_舊.md`（規劃階段寫的，已過時，只留紀錄）。
+> 最後更新：2026-12-17。舊版說明改名為 `CLAUDE_舊.md`（規劃階段寫的，已過時，只留紀錄）。
 > 2026-11-19 起主要改用 Codex 開發，Codex 讀 `AGENTS.md`；兩份規則相同，改規則時**兩份一起改**。
 > **開工前先讀 `docs/交接清單.md`**（目前狀況、待辦、系統怎麼運作、開發注意事項）。
 
-一系列生活小 APP（網頁版），都已上線：🏠 綜合首頁、💧 喝水、🩺 健康、🚽 排便、💰 記帳（<https://jennychengelf.github.io/life-app/>）。專案位置 `D:\Project\life-app`。資料存在使用者自己的 Google 試算表；程式碼放**公開** GitHub，推送到 main 自動部署到 GitHub Pages。
+一系列生活小 APP（網頁版），已上線：🏠 綜合首頁、💧 喝水、🩺 健康、🚽 廁所大事、💰 記帳、📅 行事曆、🌸 生理期、💊 用藥記錄、📓 子彈筆記、📈 投資、📝 生活隨記（⌛ 效期追蹤已確認需求、尚未實作；APP 一覽見 `規劃.md` 第 2 節）（<https://jennychengelf.github.io/life-app/>）。專案位置 `D:\Project\life-app`。資料存在使用者自己的 Google 試算表；程式碼放**公開** GitHub，推送到 main 自動部署到 GitHub Pages。
 
 ## 絕對不可以
 
@@ -24,8 +24,10 @@
 
 ## 文件
 
-- `規劃.md`：總覽、決策狀態、各 APP 功能；第 0 節是進度
+- `規劃.md`：總覽（APP 一覽、全域決定、跨 APP 待討論）
 - `docs/交接清單.md`：現況整理（從這裡開始）
+- [待調整清單](docs/待調整清單.md)：使用者說過要調整、尚未上線的項目。✅ 2026-12-17 使用者確認：使用者提出要調整時，當下加入並在回覆中告知編號；實作上線後從清單移除並記到 `docs/變更紀錄.md`；順序以使用者排定為準
+- `docs/apps/`：各 APP 目前有效的完整規則（每個 APP 一份，以這裡為準）；`docs/共用規則.md`：所有 APP 共同遵守的介面與資料規則；`docs/變更紀錄.md`：決定與修改的過程、被取代的舊規則
 - [共用功能索引](docs/共用功能索引.md)：新增功能前先查可沿用的畫面、資料與規則；新增或調整共用入口後同步更新索引
 - `docs/架構.md`、`docs/資料庫.md`（資料表欄位）、`docs/連動.md`（APP 之間的連動）
 - `docs/參考_APP_SPEC_v0.3.md`：參考用，不是正式決定
@@ -54,8 +56,8 @@
 
 ## 開發
 
-- pnpm monorepo：`apps/{hub,water,health,bowel,money}`、`packages/db`（資料、規則、測試）、`packages/ui`（共用樣式、圖示、時間軸）
+- pnpm monorepo：`apps/{hub,water,health,bowel,money,calendar,period,meds,bujo,invest,notes}`、`packages/db`（資料、規則、測試）、`packages/ui`（共用樣式與元件）
 - `pnpm test`、`pnpm typecheck`、`pnpm build`；改完三個都要過（部署前也會跑測試）
-- 本機：`pnpm dev:hub|dev|dev:health|dev:bowel|dev:money`（port 5172 / 5173 / 5174 / 5175 / 5176），網址加 `?local` = 本機測試模式
+- 本機：`pnpm dev:hub|dev|dev:health|dev:bowel|dev:money|dev:calendar|dev:period|dev:meds|dev:bujo|dev:invest|dev:notes`（port 依序 5172 / 5173 / 5174 / 5175 / 5176 / 5177 / 5178 / 5179 / 5180 / 5181 / 5182；喝水是 `pnpm dev`），網址加 `?local` = 本機測試模式
 - Windows 環境：Python 用 `py -X utf8 <檔案>`（`python` 是商店空殼）；沒有 `gh`
 - commit 訊息用中文，一行說清楚改了什麼
