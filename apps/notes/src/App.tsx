@@ -104,7 +104,13 @@ export function App() {
       return;
     }
     if (await api.save(() => api.store.save(draft, original), '已儲存隨記')) {
-      if (!original) setDate(draft.date);
+      if (!original) {
+        // （2026-12-17 使用者決定：新增成功後顯示這筆隨記日期的清單。）
+        setDate(draft.date);
+        setAll(false);
+        setTab('notes');
+        window.scrollTo(0, 0);
+      }
       finish();
     }
   };
