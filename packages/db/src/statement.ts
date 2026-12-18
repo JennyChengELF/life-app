@@ -7,7 +7,7 @@
  * - 哪些交易已經對過帳，看帳單明細的 matched（不另外存在交易上）
  */
 import type { Account, BalanceCheck, EntryForm, MoneySnapshot, Statement, StatementItem, Txn } from './money';
-import { accountBalance, accountDelta, addMonthsToDate, emptyForm, isMonthlyReconcileAccount, lastCategoryOfStore, monthEnd, NO_MATCH, roundMoney } from './money';
+import { accountBalance, accountDelta, addMonthsToDate, dayOfMonth, emptyForm, isMonthlyReconcileAccount, lastCategoryOfStore, monthEnd, NO_MATCH, roundMoney } from './money';
 import { addDays, startOfDay } from './time';
 
 const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
@@ -17,20 +17,84 @@ const dayDiff = (a: string, b: string) => Math.round(Math.abs(startOfDay(a) - st
 export const RECONCILE_TYPES = ['銀行', '信用卡', '電子支付', '儲值卡'];
 export const canReconcile = (acc: Pick<Account, 'type'>) => RECONCILE_TYPES.includes(acc.type);
 
-/** （2026-12-15 使用者確認：依結帳日月份列出帳單，沒有帳單的帳戶也留一列。） */
-export function monthlyReconcileRows({ accounts, statements }: Pick<MoneySnapshot, 'accounts' | 'statements'>, month: string): { account: Account; statement: Statement | null }[] {
+export type MonthlyReconcileStatus = '未對帳' | '已對帳' | '本期無記帳';
+export interface MonthlyReconcileRow {
+  account: Account;
+  statement: Statement | null;
+  closeDate: string;
+  status: MonthlyReconcileStatus;
+}
+
+/** 所選月份的預計結帳日；信用卡沒有設定結帳日時先以月底判斷。 */
+export function monthlyCloseDate(account: Pick<Account, 'type' | 'closingDay'>, month: string): string {
+  const [year, number] = month.split('-').map(Number);
+  return dayOfMonth(year, number, account.type === '信用卡' && account.closingDay ? account.closingDay : 31);
+}
+
+/** （2026-12-17 使用者確認：先依對帳狀態、再依帳戶類型排序；當期無異動也無帳單明細另列。） */
+export function monthlyReconcileRows({ accounts, statements, statementItems, txns }: Pick<MoneySnapshot, 'accounts' | 'statements' | 'statementItems' | 'txns'>, month: string): MonthlyReconcileRow[] {
+  const included = accounts.filter((account) => !account.archived && isMonthlyReconcileAccount(account) && account.monthlyReconcile);
+  const byName = new Map(included.map((account) => [account.name, account]));
   const byAccount = new Map<string, Statement[]>();
   for (const statement of statements) {
-    if (statement.closeDate.slice(0, 7) !== month) continue;
     const list = byAccount.get(statement.account);
     if (list) list.push(statement);
     else byAccount.set(statement.account, [statement]);
   }
-  return accounts.filter((account) => !account.archived && isMonthlyReconcileAccount(account) && account.monthlyReconcile)
-    .flatMap<{ account: Account; statement: Statement | null }>((account) => {
-      const bills = byAccount.get(account.name);
-      return bills?.length ? bills.map((statement) => ({ account, statement })) : [{ account, statement: null }];
+  const itemPeriods = new Map<string, Set<string>>();
+  const matchedPeriods = new Map<string, Map<string, string>>();
+  for (const item of statementItems) {
+    const account = byName.get(item.account);
+    if (!account) continue;
+    let periods = itemPeriods.get(item.account);
+    if (!periods) itemPeriods.set(item.account, periods = new Set());
+    periods.add(item.closeDate);
+    if (account.type !== '信用卡' || item.matched.includes(NO_MATCH)) continue;
+    let matched = matchedPeriods.get(item.account);
+    if (!matched) matchedPeriods.set(item.account, matched = new Map());
+    for (const id of item.matched) matched.set(id, item.closeDate);
+  }
+  // 一次掃描交易，索引實際涉及的帳戶；不為每個帳戶重複掃整份記帳，也不讀試算表。
+  const dates = new Map<string, Set<string>>();
+  for (const txn of txns) {
+    const names = new Set([txn.account, txn.toAccount, ...(txn.payments ?? []).map((p) => p.account), ...txn.cardPayments.map((p) => p.account)]);
+    for (const name of names) {
+      const account = name && byName.get(name);
+      if (!account) continue;
+      const pendingFx = txn.account === account.name && !txn.payments?.length && txn.origCurrency && account.currency === 'TWD' && txn.twdAmount == null && !!txn.amount;
+      if (stmtAmount(txn, account) === 0 && !pendingFx) continue;
+      const date = account.type === '信用卡' ? matchedPeriods.get(account.name)?.get(txn.id) ?? txn.postedDate ?? txn.date : txn.date;
+      let activity = dates.get(account.name);
+      if (!activity) dates.set(account.name, activity = new Set());
+      activity.add(date);
+    }
+  }
+  const previousMonth = addMonthsToDate(`${month}-01`, -1).slice(0, 7);
+  const rows = included.flatMap<MonthlyReconcileRow>((account) => {
+    const bills = byAccount.get(account.name) ?? [];
+    const activity = [...(dates.get(account.name) ?? [])];
+    const periods = itemPeriods.get(account.name);
+    const closeDates = bills.filter((bill) => bill.closeDate.startsWith(month));
+    const selected: (Statement | null)[] = closeDates.length ? closeDates : [null];
+    return selected.map((statement) => {
+      const closeDate = statement?.closeDate ?? monthlyCloseDate(account, month);
+      let hasActivity: boolean;
+      if (account.type === '銀行') {
+        hasActivity = activity.some((date) => date.startsWith(month));
+      } else {
+        // 有實際前一期結帳日就用它；跨過沒有帳單的月份時依固定結帳日推估當期起日。
+        const previous = bills.filter((bill) => bill.closeDate < closeDate && bill.closeDate >= `${previousMonth}-01`)
+          .map((bill) => bill.closeDate).sort().at(-1);
+        const start = previous ?? (account.closingDay || !statement ? monthlyCloseDate(account, previousMonth) : addMonthsToDate(closeDate, -1));
+        hasActivity = activity.some((date) => date > start && date <= closeDate);
+      }
+      const hasItems = statement ? periods?.has(closeDate) : [...(periods ?? [])].some((date) => date.startsWith(month));
+      const status = statement?.doneAt != null ? '已對帳' : hasActivity || hasItems ? '未對帳' : '本期無記帳';
+      return { account, statement, closeDate, status };
     });
+  });
+  const order: MonthlyReconcileStatus[] = ['未對帳', '已對帳', '本期無記帳'];
+  return rows.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || Number(a.account.type === '信用卡') - Number(b.account.type === '信用卡'));
 }
 
 /** 這筆交易在帳單上的金額（照帳單的正負）；和這個帳戶無關 → 0 */

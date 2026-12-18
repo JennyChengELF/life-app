@@ -64,8 +64,8 @@ export interface Editing {
 
 /** 帳戶頁裡的哪一頁：帳戶明細、對帳、月底盤點（2026-11-18 第 3 輪） */
 export type AccPage =
-  | { view: 'detail'; account: string; fromMonthly?: boolean }
-  | { view: 'reconcile'; account: string; closeDate: string; fromMonthly?: 'list' | 'detail' }
+  | { view: 'detail'; account: string; fromMonthly?: boolean; month?: string; reconcileCloseDate?: string }
+  | { view: 'reconcile'; account: string; closeDate: string; fromMonthly?: 'list' | 'detail'; month?: string }
   | { view: 'stocktake' }
   | null;
 
@@ -219,9 +219,10 @@ export function App() {
               <MoreBack onClick={() => setTab('more')} />
               <MonthlyReconcileView snap={api.snap} month={reconcileMonth} setMonth={setReconcileMonth}
                 onAccounts={() => setTab('accounts')}
-                onOpen={(account, closeDate) => {
+                onOpen={(account, closeDate, completed) => {
                   setTab('accounts');
-                  setAccPage(closeDate ? { view: 'reconcile', account, closeDate, fromMonthly: 'list' } : { view: 'detail', account, fromMonthly: true });
+                  setAccPage(completed ? { view: 'reconcile', account, closeDate, fromMonthly: 'list' } :
+                    { view: 'detail', account, fromMonthly: true, month: reconcileMonth, reconcileCloseDate: closeDate });
                 }} />
             </>}
             {tab === 'budgets' && (
@@ -290,7 +291,8 @@ function AccountsTab({
         closeDate={page.closeDate}
         setCloseDate={(d) => setPage({ ...page, closeDate: d })}
         backLabel={page.fromMonthly === 'list' ? '每月對帳清單' : undefined}
-        onBack={page.fromMonthly === 'list' ? onMonthlyBack : () => setPage({ view: 'detail', account: acc.name, fromMonthly: page.fromMonthly === 'detail' })}
+        onBack={page.fromMonthly === 'list' ? onMonthlyBack : () => setPage({ view: 'detail', account: acc.name,
+          fromMonthly: page.fromMonthly === 'detail', month: page.month, reconcileCloseDate: page.closeDate })}
         onEdit={onEdit}
       />
     );
@@ -304,7 +306,12 @@ function AccountsTab({
         backLabel={page.fromMonthly ? '每月對帳清單' : undefined}
         onBack={page.fromMonthly ? onMonthlyBack : () => setPage(null)}
         onEdit={onEdit}
-        openReconcile={(closeDate) => setPage({ view: 'reconcile', account: acc.name, closeDate, fromMonthly: page.fromMonthly ? 'detail' : undefined })}
+        month={page.month ?? todayKey().slice(0, 7)}
+        setMonth={(month) => setPage({ ...page, month, reconcileCloseDate: undefined })}
+        reconcileCloseDate={page.fromMonthly ? page.reconcileCloseDate : undefined}
+        fromMonthly={page.fromMonthly}
+        openReconcile={(closeDate) => setPage({ view: 'reconcile', account: acc.name, closeDate,
+          fromMonthly: page.fromMonthly ? 'detail' : undefined, month: page.month ?? todayKey().slice(0, 7) })}
       />
     );
   }

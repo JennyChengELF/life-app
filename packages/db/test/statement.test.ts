@@ -152,6 +152,52 @@ describe('對帳', () => {
     expect(monthlyReconcileRows(snap, '2026-10').find(({ account }) => account.name === '大戶活存')?.statement?.closeDate).toBe('2026-10-31');
   });
 
+  it('每月清單依狀態、帳戶類型排序，銀行收支、轉帳及帳單明細皆算當期紀錄', () => {
+    const bank = snap.accounts.find((account) => account.type === '銀行')!;
+    const account = (name: string, type: '銀行' | '信用卡') => ({ ...(type === '銀行' ? bank : card()), id: name, name });
+    const accounts = [account('無記錄卡', '信用卡'), account('已對卡', '信用卡'), account('未對卡', '信用卡'),
+      account('未對銀行甲', '銀行'), account('已對銀行', '銀行'), account('無記錄銀行', '銀行'), account('未對銀行乙', '銀行')];
+    const txn = snap.txns[0];
+    const statement = (name: string, closeDate: string, doneAt: number | null) => ({ ...stmt(), account: name, id: name, closeDate, doneAt });
+    const rows = monthlyReconcileRows({ accounts,
+      statements: [statement('已對卡', '2026-11-15', 1), statement('已對銀行', '2026-11-30', 1), statement('無記錄銀行', '2026-11-30', null)],
+      statementItems: [{ ...snap.statementItems[0], account: '未對銀行乙', closeDate: '2026-11-30', matched: [] }],
+      txns: [
+        { ...txn, id: 'income', account: '未對銀行甲', direction: '入', date: '2026-11-30', postedDate: null },
+        { ...txn, id: 'transfer', account: '未對銀行甲', direction: '轉帳', toAccount: '未對卡', date: '2026-11-01', postedDate: null },
+        { ...txn, id: 'next', account: '無記錄卡', date: '2026-11-16', postedDate: null },
+      ],
+    }, '2026-11');
+    expect(rows.map(({ account, status }) => [account.name, status])).toEqual([
+      ['未對銀行甲', '未對帳'], ['未對銀行乙', '未對帳'], ['未對卡', '未對帳'],
+      ['已對銀行', '已對帳'], ['已對卡', '已對帳'], ['無記錄銀行', '本期無記帳'], ['無記錄卡', '本期無記帳'],
+    ]);
+  });
+
+  it('信用卡依結帳日及入帳日判斷，月底短月、缺期、已配對其他期和拆付款皆正確', () => {
+    const bank = snap.accounts.find((account) => account.type === '銀行')!;
+    const accounts = [{ ...card(), name: '月底卡', closingDay: 31 }, { ...card(), name: '十五卡' },
+      { ...card(), name: '另一張卡' }, { ...card(), name: '缺期卡' }, { ...bank, name: '拆付款銀行' }].map((a) => ({ ...a, id: a.name }));
+    const old = { ...stmt(), id: 'old', account: '缺期卡', closeDate: '2025-12-15' };
+    const txn = snap.txns[0];
+    const activity = monthlyReconcileRows({ accounts, statements: [old],
+      statementItems: [{ ...snap.statementItems[0], account: '另一張卡', closeDate: '2026-03-15', matched: ['matched'] }],
+      txns: [
+        { ...txn, account: '月底卡', date: '2026-01-31', postedDate: null },
+        { ...txn, account: '十五卡', date: '2026-02-16', postedDate: '2026-02-17' },
+        { ...txn, account: '十五卡', date: '2026-01-14', postedDate: '2026-01-16' },
+        { ...txn, account: '缺期卡', date: '2026-01-01', postedDate: null },
+        { ...txn, id: 'matched', account: '另一張卡', date: '2026-02-12', postedDate: null },
+        { ...txn, account: null, date: '2026-02-28', postedDate: null, payments: [{ id: 'split', rowNumber: 2, account: '拆付款銀行', amount: 30, sort: 1 }] },
+      ],
+    }, '2026-02');
+    const statuses = Object.fromEntries(activity.map(({ account, status, closeDate }) => [account.name, [status, closeDate]]));
+    expect(statuses).toEqual({
+      月底卡: ['本期無記帳', '2026-02-28'], 十五卡: ['未對帳', '2026-02-15'], 另一張卡: ['本期無記帳', '2026-02-15'],
+      缺期卡: ['本期無記帳', '2026-02-15'], 拆付款銀行: ['未對帳', '2026-02-28'],
+    });
+  });
+
   it('新建銀行與信用卡預設列入，既有空白的帳戶需自行開啟', async () => {
     const backend = new LocalBackend(memoryStorage());
     await backend.append('moneyAccounts', [{ id: 'legacy', name: '舊銀行', type: '銀行', createdAt: 1, updatedAt: 1 }]);

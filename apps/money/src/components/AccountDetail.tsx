@@ -10,6 +10,7 @@ import {
   emptyForm,
   fmtMoney,
   isStatementPaid,
+  monthlyCloseDate,
   reconciledAccountsByTxn,
   statementPaid,
   stmtAmount,
@@ -36,6 +37,10 @@ export function AccountDetail({
   backLabel = '帳戶',
   onEdit,
   openReconcile,
+  month,
+  setMonth,
+  fromMonthly,
+  reconcileCloseDate,
 }: {
   api: MoneyApi;
   snap: MoneySnapshot;
@@ -44,15 +49,23 @@ export function AccountDetail({
   backLabel?: string;
   onEdit: (e: Editing) => void;
   openReconcile: (closeDate: string) => void;
+  month: string;
+  setMonth: (month: string) => void;
+  fromMonthly?: boolean;
+  reconcileCloseDate?: string;
 }) {
   const [panel, setPanel] = useState<'edit' | 'check' | null>(null);
   const [checkDate, setCheckDate] = useState(() => defaultCheckDate(snap));
-  const [month, setMonth] = useState(() => todayKey().slice(0, 7));
   const card = acc.type === '信用卡';
   const showReconcileStatus = card || acc.type === '銀行';
   const reconciled = useMemo(() => showReconcileStatus ? reconciledAccountsByTxn(snap) : null, [showReconcileStatus, snap]);
   const bal = accountBalance(acc, snap.txns);
   const statements = snap.statements.filter((s) => s.account === acc.name).reverse();
+  const monthStatements = statements.filter((s) => s.closeDate.startsWith(month));
+  // （2026-12-17 使用者決定：從每月清單進來沿用所選月份。）
+  const closeDate = fromMonthly
+    ? (reconcileCloseDate?.startsWith(month) ? reconcileCloseDate : monthStatements.find((s) => s.doneAt == null)?.closeDate ?? monthStatements[0]?.closeDate ?? monthlyCloseDate(acc, month))
+    : statements[0] && !statements[0].doneAt ? statements[0].closeDate : defaultCloseDate(acc, todayKey());
   const checks = snap.balanceChecks.filter((c) => c.account === acc.name).reverse();
   const txns = snap.txns.filter((t) => t.date.startsWith(month) && stmtAmount(t, acc) !== 0);
   const back: Editing['back'] = { tab: 'accounts' };
@@ -90,7 +103,7 @@ export function AccountDetail({
           <button className={panel === 'edit' ? 'active' : ''} onClick={() => toggle('edit')}>
             ✏️ 修改帳戶
           </button>
-          {canReconcile(acc) && <button onClick={() => openReconcile(statements[0] && !statements[0].doneAt ? statements[0].closeDate : defaultCloseDate(acc, todayKey()))}>🧾 帳單對帳</button>}
+          {canReconcile(acc) && <button onClick={() => openReconcile(closeDate)}>🧾 帳單對帳</button>}
           <button className={panel === 'check' ? 'active' : ''} onClick={() => toggle('check')}>
             🧮 盤點
           </button>

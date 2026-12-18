@@ -5,7 +5,7 @@ export function MonthlyReconcileView({ snap, month, setMonth, onOpen, onAccounts
   snap: MoneySnapshot;
   month: string;
   setMonth: (month: string) => void;
-  onOpen: (account: string, completedCloseDate?: string) => void;
+  onOpen: (account: string, closeDate: string, completed: boolean) => void;
   onAccounts: () => void;
 }) {
   const rows = monthlyReconcileRows(snap, month);
@@ -15,17 +15,17 @@ export function MonthlyReconcileView({ snap, month, setMonth, onOpen, onAccounts
       <MonthNav month={month} setMonth={setMonth} />
       {rows.length ? (
         <ul className="app-row-list">
-          {rows.map(({ account, statement }) => {
-            const completed = statement != null && statement.doneAt != null;
+          {rows.map(({ account, statement, closeDate, status }) => {
+            const color = status === '已對帳' ? 'ok' : status === '未對帳' ? 'warn' : 'dim';
             return (
               <li key={statement?.id ?? account.id}>
-                <button type="button" className="app-row" onClick={() => onOpen(account.name, completed ? statement.closeDate : undefined)}>
+                <button type="button" className="app-row" onClick={() => onOpen(account.name, closeDate, status === '已對帳')}>
                   <span className="app-row-main">
                     <strong>{accountLabel(account)}</strong>
                     <small>{statement?.closeDate.replaceAll('-', '/') ?? '—'}</small>
                   </span>
-                  <span className={`app-row-value tag ${completed ? 'ok' : 'warn'}`}>
-                    {completed ? '已對帳' : '未對帳'}
+                  <span className={`app-row-value tag ${color}`}>
+                    {status}
                   </span>
                 </button>
               </li>
