@@ -151,6 +151,7 @@ function readyNotesSheet() {
   const headers = new Map(tables.map((table) => [table, TABLES[table].columns.map(({ name }) => name)]));
   const checkedRanges: string[] = [];
   const writes: any[] = [];
+  const atomicWrites: any[] = [];
   let failure: number | 'network' | null = null;
   vi.stubGlobal('fetch', vi.fn(async (input: string, init: RequestInit) => {
     const url = new URL(input);
@@ -174,9 +175,10 @@ function readyNotesSheet() {
     if (failure === 'network') throw new TypeError('offline');
     if (failure) return Response.json({ error: { message: failure === 413 ? 'Request payload too large' : 'Quota exceeded' } }, { status: failure });
     if (operation === '/values:batchUpdate') writes.push(JSON.parse(String(init.body)));
+    if (operation === ':batchUpdate') atomicWrites.push(JSON.parse(String(init.body)));
     return Response.json({});
   }));
-  return { backend: new SheetsBackend({ getToken: () => 'test-token' } as GoogleAuth), checkedRanges, writes,
+  return { backend: new SheetsBackend({ getToken: () => 'test-token' } as GoogleAuth), checkedRanges, writes, atomicWrites,
     fail: (value: typeof failure) => { failure = value; } };
 }
 
@@ -190,6 +192,20 @@ it('大量更新只用連續 id 區間核對，並依共用上限分批寫入', 
   expect(checkedRanges[0]).toMatch(/'lifeNotes'![A-Z]+2:[A-Z]+1201$/);
   expect(writes).toHaveLength(3);
   expect(writes.flatMap(({ data }) => data)).toHaveLength(1200);
+});
+
+it('需一次完成的批次寫入超過共用上限時，在寫入前停止，避免部分資料更新', async () => {
+  const { backend, atomicWrites } = readyNotesSheet();
+  await backend.init(['notes']);
+  const before = atomicWrites.length;
+  await expect(backend.writeBatch([{ table: 'lifeNotes', update: Array.from({ length: 501 }, (_, index) => ({
+    rowNumber: index + 2, expectId: `id-${index + 2}`, values: { updatedAt: 1_800_000_000_000 + index },
+  })) }], { atomic: true })).rejects.toThrow('無法一次安全更新');
+  expect(atomicWrites).toHaveLength(before);
+  await backend.writeBatch([{ table: 'lifeNotes', update: [{ rowNumber: 2, expectId: 'id-2', values: { updatedAt: 1_800_000_000_000 } }],
+    append: [{ date: '2026-12-18', content: '測試' }] }], { atomic: true });
+  expect(atomicWrites).toHaveLength(before + 1);
+  expect(atomicWrites.at(-1).requests).toHaveLength(2);
 });
 
 it('Google Sheets 錯誤會區分網路、配額與請求過大', async () => {

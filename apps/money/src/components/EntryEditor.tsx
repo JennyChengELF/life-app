@@ -32,6 +32,7 @@ import {
   estimateFee,
   feeTxnFrom,
   installmentTxns,
+  installmentConversionIssue,
   findFeeTxn,
   isFeeTxn,
   lastCategoryOfStore,
@@ -187,7 +188,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
   /** 新的店家（還不在機構清單）先記在這裡，存檔時一起建立 */
   const [newForeign, setNewForeign] = useState(false);
   const [feeEdit, setFeeEdit] = useState<number | null>(null);
-  /** 分期（只有新增、用帳戶付的支出） */
+  /** 分期（新增及可轉換的既有單一帳戶支出） */
   const [installOn, setInstallOn] = useState(false);
   const [installN, setInstallN] = useState(6);
   /** 修改前的金額：改了金額要提醒手續費那筆也要改 */
@@ -239,10 +240,12 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
     resetRate();
     setAutoStoreCategory(null);
     setSplitPayment(false);
+    if (mode !== '支出') setInstallOn(false);
     set({ mode, sub: mode === '還款' ? '他還我' : null, cats: [{ category: null, amount: null }], counterCats: [], shares: [], paidBy: null, agreedRate: null, settles: [], debtDraft: undefined, origCurrency: null, twdAmount: null, twdStatus: null, manualFxRate: null, payments: [] });
   };
 
   const save = async () => {
+    if (installOn && !canInstall) return setProblems([installmentIssue ?? '請選可分期的單一帳戶支出，或取消分期付款']);
     let tx;
     try {
       if (f.mode === '還款' && (txn?.debtRepayment || (debts.length && !debtDraft.totalOnly)) && !debtDraft.selected.length) {
@@ -287,7 +290,10 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
     const ok = await api.run(async (s) => {
       if (tx.store && newForeign && !storeOrg) await s.addOrg(tx.store, null, true);
       let purchaseId: string | undefined;
-      if (parts) {
+      if (parts && txn) {
+        if (feeTx) await s.ensureCategories(feeTx.lines.map((l) => l.category ?? ''), '支出');
+        purchaseId = await s.convertToInstallments(tx, installN, txn, feeTx ?? undefined);
+      } else if (parts) {
         for (const part of parts) {
           const id = await s.saveTxn(part);
           purchaseId ??= id;
@@ -299,7 +305,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
       } else {
         purchaseId = await s.saveTxn(tx, txn ?? (editing.target ? ({ ...editing.target, lines: [] } as unknown as Txn) : undefined));
       }
-      if (feeTx) {
+      if (feeTx && !(parts && txn)) {
         await s.ensureCategories(feeTx.lines.map((l) => l.category ?? ''), '支出');
         await s.saveTxn({ ...feeTx, feeFor: purchaseId });
       }
@@ -550,7 +556,10 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
   const allNoteChips = useMemo(() => noteSuggestions(snap.txns, noteCats ? noteCats.split(' ') : []), [snap.txns, noteCats]);
   const noteChips = allNoteChips.filter((x) => !(f.note ?? '').split('、').map((y) => y.trim()).includes(x));
 
-  const canInstall = !txn && !editing.target && f.mode === '支出' && !paidByMode && !f.origCurrency && !splitPayment && !!from;
+  const originalInstallmentIssue = useMemo(() => txn ? installmentConversionIssue(txn, snap) : null, [txn, snap]);
+  const installmentIssue = originalInstallmentIssue ??
+    (txn && f.shares.some((share) => share.person || share.amount) ? '含借貸明細的交易暫時不能改為分期' : null);
+  const canInstall = !editing.target && !installmentIssue && f.mode === '支出' && !paidByMode && !f.origCurrency && !splitPayment && !!from;
   const feeCard = f.mode === '支出' && !paidByMode && !splitPayment && from?.type === '信用卡' && !(txn && isFeeTxn(txn)) ? from : null;
   // 修改舊資料：已經記過手續費的不再重複記（2026-11-18 確認）
   const existingFee = txn ? findFeeTxn(snap.txns, txn) : null;
@@ -648,7 +657,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
           {/* （2026-11-23 使用者決定：新增與編輯都可用週日期列改成未來日期，儲存後才生效。） */}
           <WeekDateStrip selected={toDateKey(f.time)} setDate={setEntryDate} />
           <div className="entry-when">
-            <label className="field">記帳日期
+            <label className="field">{installOn && canInstall ? '第一期日期' : '記帳日期'}
               <input type="date" value={toDateKey(f.time)} onChange={(event) => setEntryDate(event.target.value)} />
             </label>
             <TimeField allowEmpty value={f.dateOnly ? '' : toHHmm(f.time)} onChange={(value) => {
@@ -809,7 +818,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                   <p className="hint">除不盡的零頭由付錢的人負擔；平分後每個人的金額還可以再改。</p>
                 </div>
               )}
-              {canInstall && (
+              {(canInstall || installOn) && (
                 <div className="subbox">
                   <label className="check">
                     <input type="checkbox" checked={installOn} onChange={(e) => setInstallOn(e.target.checked)} />
@@ -817,6 +826,8 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                   </label>
                   {installOn && (
                     <>
+                      {txn && <p className="field-help">第一期日期：{entryDate}（可在上方修改）。原交易會更新為第 1 期，後續期別依第一期日期推算。</p>}
+                      {!canInstall && <p className="hint warn">{installmentIssue ?? '請選單一帳戶支出，或取消分期付款。'}</p>}
                       <div className="row">
                         <input
                           className="narrow"
@@ -838,6 +849,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                   )}
                 </div>
               )}
+              {txn && !installOn && installmentIssue && <small className="field-help">{installmentIssue}</small>}
               {feeCard && existingFee && (
                 <div className="subbox">
                   <p className="small">已記國外交易手續費 {fmtMoney(existingFee.amount ?? 0, feeCard.currency)}</p>

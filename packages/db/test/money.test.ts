@@ -31,11 +31,13 @@ import {
   fmtMoney,
   formToTxn,
   installmentTxns,
+  installmentConversionIssue,
   lastCategoryOfStore,
   recentStores,
   LocalBackend,
   memoryStorage,
   MoneyStore,
+  NO_MATCH,
   monthStats,
   parseDateTimeText,
   personBalances,
@@ -960,6 +962,73 @@ describe('試算表快速輸入、在 APP 裡補完', () => {
 });
 
 describe('分期', () => {
+  async function setupConversion() {
+    const backend = new LocalBackend(memoryStorage());
+    const store = new MoneyStore(backend);
+    await store.load();
+    await addTestCategories(store);
+    await store.saveAccount({ name: '大戶信用卡', type: '信用卡', currency: 'TWD', org: null, openingDate: null,
+      openingBalance: null, closingDay: 15, dueDay: null, fxFeeRate: null, expiryDate: null, monthlyCheck: true, archived: false, note: null });
+    const input = formToTxn(form({ account: '大戶信用卡', time: at('2026-01-10 12:00'), note: '用品',
+      cats: [{ category: '食 / 三餐', amount: 1000 }, { category: '住 / 日用品', amount: 500 }] }));
+    const id = await store.saveTxn(input);
+    const original = (await store.load()).txns.find((txn) => txn.id === id)!;
+    return { backend, store, input, original };
+  }
+
+  it('既有支出按修改後的第一期日期轉分期，原交易與原明細編號保留，總金額不重複', async () => {
+    const { store, input, original } = await setupConversion();
+    const firstDate = at('2026-01-31 12:00');
+    expect(await store.convertToInstallments({ ...input, time: firstDate }, 3, original)).toBe(original.id);
+    const rows = (await store.load()).txns.sort((a, b) => a.date.localeCompare(b.date));
+    expect(rows.map((row) => [row.date, row.amount, row.note])).toEqual([
+      ['2026-01-31', 502, '1/3 期：用品'], ['2026-02-28', 499, '2/3 期：用品'], ['2026-03-31', 499, '3/3 期：用品'],
+    ]);
+    expect(rows[0].id).toBe(original.id);
+    expect(rows[0].lines.map((line) => line.id)).toEqual(original.lines.map((line) => line.id));
+    expect(new Set(rows.flatMap((row) => row.lines.map((line) => line.id))).size).toBe(6);
+    expect(rows.reduce((total, row) => total + (row.amount ?? 0), 0)).toBe(1500);
+    await expect(store.convertToInstallments(input, 3, original)).rejects.toThrow('不能再次改為分期');
+  });
+
+  it('轉分期須先解除帳單配對，取消配對後清除原入帳日且保留原交易編號', async () => {
+    const { store, input, original } = await setupConversion();
+    await store.addStatementItems(original.account!, '2026-01-15', [{ date: original.date, postedDate: '2026-01-11',
+      description: '用品', amount: original.amount!, origCurrency: null, origAmount: null }]);
+    let snap = await store.load();
+    await store.finishReconcile(snap.statements[0], [{ item: snap.statementItems[0], txnIds: [original.id] }]);
+    snap = await store.load();
+    expect(installmentConversionIssue(snap.txns[0], snap)).toContain('取消這筆配對');
+    await expect(store.convertToInstallments(input, 3, snap.txns[0])).rejects.toThrow('取消這筆配對');
+    await store.setItemMatch(snap.statementItems[0], [NO_MATCH]);
+    snap = await store.load();
+    expect(await store.convertToInstallments(input, 3, snap.txns[0])).toBe(original.id);
+    expect((await store.load()).txns.find((row) => row.id === original.id)?.postedDate).toBeNull();
+  });
+
+  it('投資、欠款限制與批次失敗重試不造成部分分期或重複入帳', async () => {
+    const { backend, store, input, original } = await setupConversion();
+    let snap = await store.load();
+    expect(installmentConversionIssue({ ...original, investmentId: 'invest-event' }, snap)).toContain('投資');
+    expect(installmentConversionIssue({ ...original, lines: [...original.lines, { ...original.lines[0], kind: '他欠我', person: '小明' }] }, snap)).toContain('借還款');
+    const write = backend.writeBatch.bind(backend);
+    let failBefore = true;
+    backend.writeBatch = async (writes) => {
+      if (failBefore) throw new Error('網路中斷');
+      await write(writes);
+      throw new Error('回應中斷');
+    };
+    await expect(store.convertToInstallments(input, 3, original)).rejects.toThrow('網路中斷');
+    snap = await store.load();
+    expect(snap.txns).toHaveLength(1);
+    expect(snap.txns[0].amount).toBe(original.amount);
+    failBefore = false;
+    await expect(store.convertToInstallments(input, 3, original)).rejects.toThrow('回應中斷');
+    expect((await store.load()).txns).toHaveLength(3);
+    await expect(store.convertToInstallments(input, 3, original)).rejects.toThrow('不能再次改為分期');
+    expect((await store.load()).txns).toHaveLength(3);
+  });
+
   it('6 期：每月同一天、零頭在第 1 期、每個明細各自平分、備註加期數', () => {
     const tx = formToTxn({
       ...form({ account: '大戶信用卡', store: '東南旅行社', note: '員旅', cats: [{ category: '食 / 三餐', amount: 31000 }, { category: '住 / 日用品', amount: 497 }] }),

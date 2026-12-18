@@ -618,8 +618,9 @@ export class SheetsBackend implements Backend {
     }
   }
 
-  private async sendBatchRequests(id: string, requests: object[]) {
+  private async sendBatchRequests(id: string, requests: object[], atomic = false) {
     const groups = sizedChunks(requests, MAX_WRITE_ITEMS, MAX_WRITE_BODY_CHARS);
+    if (atomic && groups.length > 1) throw new Error('資料量太大，無法一次安全更新全部分期，請減少明細或期數');
     for (const [index, group] of groups.entries()) {
       await this.api(`${SHEETS}/${id}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: group }) });
       if (index < groups.length - 1) await this.pause();
@@ -697,7 +698,7 @@ export class SheetsBackend implements Backend {
   }
 
   /** 同份試算表的補貨、批次與服用紀錄一次寫入。 */
-  async writeBatch(writes: TableWrite[]) {
+  async writeBatch(writes: TableWrite[], options?: { atomic?: boolean }) {
     if (!writes.length) return;
     const file = TABLES[writes[0].table].file;
     if (writes.some(({ table }) => TABLES[table].file !== file)) throw new Error('批次寫入需要使用同一份試算表');
@@ -743,7 +744,7 @@ export class SheetsBackend implements Backend {
         }
       }
     }
-    if (requests.length) await this.sendBatchRequests(id, requests);
+    if (requests.length) await this.sendBatchRequests(id, requests, options?.atomic);
   }
 }
 

@@ -1640,6 +1640,21 @@ export function canCopyTxn(t: Txn): boolean {
   return !SYSTEM_TXN_NOTE.test(t.note?.trim() ?? '');
 }
 
+/** （2026-12-18 使用者決定：既有一般支出可改成分期，原帳成為第一期。） */
+export function installmentConversionIssue(t: Txn, snap: Pick<MoneySnapshot, 'txns' | 'statementItems'>): string | null {
+  if (t.investmentId || t.investmentGenerated) return '已連結投資的交易暫時不能改為分期';
+  if (txnDebtLines(t).length || txnRepaymentLines(t).length || t.debtRepayment || t.settles?.length || t.paidBy ||
+    snap.txns.some((other) => other.settles?.some((item) => item.transaction === t.id) ||
+      other.debtRepayment?.allocations.some((item) => item.transaction === t.id))) return '含借還款或欠款明細的交易暫時不能改為分期';
+  if (snap.statementItems.some((item) => item.matched.includes(t.id) && !item.matched.includes(NO_MATCH))) {
+    return '這筆已配對帳單，請先到帳單對帳取消這筆配對，再改為分期';
+  }
+  if (SYSTEM_TXN_NOTE.test(t.note?.trim() ?? '') || isFeeTxn(t) || t.feeFor) return '已分期或系統產生的交易不能再次改為分期';
+  if (t.direction !== '出' || !t.amount || !t.account || txnToForm(t).mode !== '支出') return '只有已付款的支出可以改為分期';
+  if (t.origCurrency || t.payments?.length) return '分期請使用單一帳戶幣別與付款帳戶';
+  return null;
+}
+
 /**
  * 既有交易 → 尚未儲存的新交易草稿。
  * 保留使用者輸入內容；清除交易編號（由新存檔產生）、帳單／對帳狀態、標籤及系統附屬關係。
@@ -1714,6 +1729,66 @@ export function txnRepaymentLines(t: Pick<Txn, 'direction' | 'lines'>) {
 // ───────────── 資料存取 ─────────────
 
 const SEEDED_KEY = 'money.seeded';
+
+function transactionRowValues(input: TxnInput, snap: MoneySnapshot, now: number, existing?: Txn, savedRates: DebtRates = {}): RowValues {
+  const cur = txnCurrency(input, snap.accounts);
+  const r = (n: number | null) => (n == null ? null : roundMoney(n, cur));
+  const multiCard = (input.cardPayments?.length ?? 0) > 0;
+  const toCur = input.toAccount ? txnCurrency({ account: input.toAccount, currency: null }, snap.accounts) : cur;
+  const txValues: RowValues = {
+    time: input.dateOnly ? null : input.time,
+    date: toDateKey(input.time),
+    direction: input.direction,
+    account: input.account,
+    amount: r(input.amount),
+    paidBy: input.paidBy,
+    currency: input.account ? null : input.currency && input.currency !== 'TWD' ? input.currency : null,
+    toAccount: multiCard ? null : input.toAccount,
+    toAmount: multiCard || input.toAmount == null ? null : roundMoney(input.toAmount, toCur),
+    store: input.store,
+    branch: input.branch,
+    statementText: input.statementText,
+    note: input.note,
+    tagIds: writeTagIds(input.tagIds),
+    origCurrency: input.origCurrency ?? null,
+    twdAmount: input.twdAmount ?? null,
+    twdStatus: input.origCurrency ? input.twdStatus ?? 'pending' : null,
+    manualFxRate: input.origCurrency && input.manualFxRate === undefined && input.origCurrency === existing?.origCurrency
+      ? existing?.manualFxRate ?? null : input.manualFxRate ?? null,
+    rewardFor: input.rewardFor ?? null,
+    ...(input.feeFor !== undefined ? { feeFor: input.feeFor } : {}),
+    ...(input.investmentId !== undefined ? {
+      investmentId: input.investmentId,
+      investmentGenerated: input.investmentGenerated === true,
+      investmentDeferred: input.investmentDeferred === true,
+    } : {}),
+    agreedRate: input.agreedRate ?? null,
+    settles: input.debtRepayment || Object.keys(savedRates).length ? JSON.stringify({ repayment: input.debtRepayment, rates: savedRates })
+      : input.settles?.length ? JSON.stringify(input.settles) : null,
+    paymentCount: input.payments?.length || null,
+    updatedAt: now,
+  };
+  // 繳哪一期：只有轉到信用卡才留
+  if (multiCard) txValues.statement = null;
+  else if (input.statement !== undefined) {
+    const ok = input.direction === '轉帳' && snap.statements.some((s) => s.id === input.statement && s.account === input.toAccount);
+    txValues.statement = ok ? input.statement : null;
+  }
+  return txValues;
+}
+
+function transactionLineValues(l: LineInput, i: number, cur: string, now: number): RowValues {
+  return {
+    kind: l.kind,
+    amount: roundMoney(l.amount, cur),
+    category: l.category ? normPath(l.category) : null,
+    person: l.person ?? null,
+    budget: l.budget ?? null,
+    note: l.note ?? null,
+    sort: i + 1,
+    updatedAt: now,
+  };
+}
 
 export class MoneyStore {
   /** 讀取會順便寫入（補齊），一次只跑一個 */
@@ -2196,6 +2271,53 @@ export class MoneyStore {
     return this.saveTxnWithSnapshot(input, await this.fresh(), existing, investmentTransactionId);
   }
 
+  /** 將原交易及各期明細一次保存，避免重試或中途失敗造成重複入帳。 */
+  async convertToInstallments(input: TxnInput, count: number, existing: Txn, fee?: TxnInput): Promise<string> {
+    const convert = async () => {
+      const snap = await this.fresh();
+      const current = snap.txns.find((txn) => txn.id === existing.id);
+      if (!current) throw new Error('找不到原記帳，請重新整理');
+      const issue = installmentConversionIssue(current, snap);
+      if (issue) throw new Error(issue);
+      if (JSON.stringify(current) !== JSON.stringify(existing)) throw new Error('原交易已變更，請重新整理後再試');
+      if (input.direction !== '出' || !input.account || !input.amount || input.origCurrency || input.payments?.length || input.paidBy ||
+        input.investmentId || input.investmentGenerated || input.debtRepayment || input.settles?.length ||
+        input.lines.some((line) => line.kind !== '支出' && line.kind !== '收入')) throw new Error('分期請使用一般單一帳戶支出');
+      if (!this.b.writeBatch) throw new Error('資料來源不支援一次儲存全部分期');
+      const periods = installmentTxns(input, count, snap.accounts);
+      const first = periods[0];
+      const next = periods.slice(1);
+      const additional = fee ? [...next, { ...fee, feeFor: current.id }] : next;
+      for (const period of [first, ...additional]) {
+        const problems = checkTxn(period, { ...snap, statements: snap.statements });
+        if (problems.length) throw new Error(`分期明細：${problems.join('；')}`);
+      }
+      if (input.store && !snap.orgs.some((org) => org.name === input.store)) await this.addOrg(input.store);
+      const now = Date.now();
+      const firstCurrency = txnCurrency(first, snap.accounts);
+      const transactions: RowValues[] = [];
+      const lines: RowValues[] = [];
+      const firstLines = first.lines.map((line, index) => transactionLineValues(line, index, firstCurrency, now));
+      for (let index = current.lines.length; index < firstLines.length; index++) {
+        lines.push({ ...firstLines[index], transaction: current.id, id: newId(now), createdAt: now });
+      }
+      for (const period of additional) {
+        const id = newId(now);
+        transactions.push({ ...transactionRowValues(period, snap, now), id, createdVia: this.via, createdAt: now });
+        const currency = txnCurrency(period, snap.accounts);
+        lines.push(...period.lines.map((line, index) => ({ ...transactionLineValues(line, index, currency, now), transaction: id, id: newId(now), createdAt: now })));
+      }
+      await this.b.writeBatch([
+        { table: 'moneyTransactions', update: [{ rowNumber: current.rowNumber, expectId: current.id,
+          values: { ...transactionRowValues(first, snap, now, current), postedDate: null } }], append: transactions },
+        { table: 'moneyLines', update: current.lines.map((line, index) => ({ rowNumber: line.rowNumber, expectId: line.id,
+          values: firstLines[index] ?? { deletedAt: now, updatedAt: now } })), append: lines },
+      ], { atomic: true });
+      return current.id;
+    };
+    return globalThis.navigator?.locks ? globalThis.navigator.locks.request(`life-money-installments-${existing.id}`, convert) : convert();
+  }
+
   private async saveTxnWithSnapshot(input: TxnInput, snap: MoneySnapshot, existing?: Txn, investmentTransactionId?: string): Promise<string> {
     if (investmentTransactionId) {
       existing = snap.txns.find((t) => t.id === investmentTransactionId);
@@ -2259,58 +2381,8 @@ export class MoneyStore {
     if (input.store && !snap.orgs.some((o) => o.name === input.store)) await this.addOrg(input.store);
     const now = Date.now();
     const cur = txnCurrency(input, snap.accounts);
-    const r = (n: number | null) => (n == null ? null : roundMoney(n, cur));
-    const multiCard = (input.cardPayments?.length ?? 0) > 0;
-    const toCur = input.toAccount ? txnCurrency({ account: input.toAccount, currency: null }, snap.accounts) : cur;
-    const txValues: RowValues = {
-      time: input.dateOnly ? null : input.time,
-      date: toDateKey(input.time),
-      direction: input.direction,
-      account: input.account,
-      amount: r(input.amount),
-      paidBy: input.paidBy,
-      currency: input.account ? null : input.currency && input.currency !== 'TWD' ? input.currency : null,
-      toAccount: multiCard ? null : input.toAccount,
-      toAmount: multiCard || input.toAmount == null ? null : roundMoney(input.toAmount, toCur),
-      store: input.store,
-      branch: input.branch,
-      statementText: input.statementText,
-      note: input.note,
-      tagIds: writeTagIds(input.tagIds),
-      origCurrency: input.origCurrency ?? null,
-      twdAmount: input.twdAmount ?? null,
-      twdStatus: input.origCurrency ? input.twdStatus ?? 'pending' : null,
-      manualFxRate: input.origCurrency && input.manualFxRate === undefined && input.origCurrency === existing?.origCurrency
-        ? existing?.manualFxRate ?? null : input.manualFxRate ?? null,
-      rewardFor: input.rewardFor ?? null,
-      ...(input.feeFor !== undefined ? { feeFor: input.feeFor } : {}),
-      ...(input.investmentId !== undefined ? {
-        investmentId: input.investmentId,
-        investmentGenerated: input.investmentGenerated === true,
-        investmentDeferred: input.investmentDeferred === true,
-      } : {}),
-      agreedRate: input.agreedRate ?? null,
-      settles: input.debtRepayment || Object.keys(savedRates).length ? JSON.stringify({ repayment: input.debtRepayment, rates: savedRates })
-        : input.settles?.length ? JSON.stringify(input.settles) : null,
-      paymentCount: input.payments?.length || null,
-      updatedAt: now,
-    };
-    // 繳哪一期：只有轉到信用卡才留
-    if (multiCard) txValues.statement = null;
-    else if (input.statement !== undefined) {
-      const ok = input.direction === '轉帳' && snap.statements.some((s) => s.id === input.statement && s.account === input.toAccount);
-      txValues.statement = ok ? input.statement : null;
-    }
-    const lineValues = (l: LineInput, i: number): RowValues => ({
-      kind: l.kind,
-      amount: roundMoney(l.amount, cur),
-      category: l.category ? normPath(l.category) : null,
-      person: l.person ?? null,
-      budget: l.budget ?? null,
-      note: l.note ?? null,
-      sort: i + 1,
-      updatedAt: now,
-    });
+    const txValues = transactionRowValues(input, snap, now, existing, savedRates);
+    const lineValues = (line: LineInput, i: number) => transactionLineValues(line, i, cur, now);
     const paymentValues = (x: CardPaymentInput, i: number): RowValues => ({
       account: x.account,
       statement: x.statement,
