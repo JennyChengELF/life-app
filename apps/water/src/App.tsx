@@ -42,6 +42,7 @@ export function App() {
     if (tab === 'add' && addDirty && !confirm('目前有尚未儲存的內容，確定要離開新增頁嗎？')) return;
     if (next !== 'add') setEditId(null);
     setTab(next);
+    window.scrollTo(0, 0);
   };
 
   useEffect(() => {
@@ -95,7 +96,7 @@ export function App() {
               if (editFromHome) location.href = HOME_URL + location.search;
               else setTab('calendar');
             }} />}
-            {tab === 'calendar' && <CalendarView snap={api.snap} date={date} setDate={setDate} onAdd={() => { setEditId(null); setTab('add'); }} onEdit={(id) => { setEditId(id); setTab('add'); }} />}
+            {tab === 'calendar' && <CalendarView snap={api.snap} date={date} setDate={setDate} onEdit={(id) => { setEditId(id); setTab('add'); }} />}
             {tab === 'stats' && (
               <StatsView
                 snap={api.snap}

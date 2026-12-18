@@ -212,7 +212,7 @@ export function App() {
               } : undefined}
             /></> : <AddMenu date={date} setDate={setDate} open={(mode) => edit({ form: emptyForm(mode, startOfDay(date)) })}
               openInvestment={() => { location.href = investUrl({ fromMoney: '1', date }); }} />)}
-            {tab === 'calendar' && <CalendarView snap={api.snap} date={date} setDate={setDate} onEdit={(value) => edit(value)} onAdd={() => setTab('add')} />}
+            {tab === 'calendar' && <CalendarView snap={api.snap} date={date} setDate={setDate} onEdit={(value) => edit(value)} />}
             {tab === 'stats' && <StatsView snap={api.snap} initialMonth={date.slice(0, 7)} />}
             {tab === 'accounts' && <AccountsTab api={api} snap={api.snap} page={accPage} setPage={setAccPage} onEdit={edit} onBack={() => setTab('more')} onMonthlyBack={() => setTab('monthlyReconcile')} />}
             {tab === 'monthlyReconcile' && <>

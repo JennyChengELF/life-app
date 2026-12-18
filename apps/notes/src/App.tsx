@@ -89,10 +89,12 @@ export function App() {
 
   const changeTab = (next: Tab) => {
     if (next === tab || !leave()) return;
-    reset(next === 'add' ? todayKey() : date);
+    // （2026-12-17 使用者決定：從日曆／隨記切到新增時，沿用所選日期。）
+    reset(next === 'add' && tab !== 'notes' ? todayKey() : date);
     setMissing(false);
     setDataPage(false);
     setTab(next);
+    window.scrollTo(0, 0);
   };
   const finish = () => {
     reset(original ? date : draft.date);
@@ -160,10 +162,6 @@ export function App() {
             notes.some((note) => note.date === day) ? { marks: [{ kind: 'dot' }], label: '有隨記' } : null} />}
           {api.snapshot ? <NoteList heading={all ? '全部隨記' : `${date} 的隨記`} notes={all ? notes : notes.filter((note) => note.date === date)}
             api={api} open={(note) => open(note)} group={all} /> : <LoadState api={api} />}
-          <button type="button" className="calendar-add-button" aria-label="新增隨記" onClick={() => {
-            reset(date);
-            setTab('add');
-          }}><Icon name="plus" /></button>
         </>}
         {tab === 'people' && <>
           <section className="card notes-people">

@@ -41,11 +41,6 @@ export function App() {
     setTab(next);
     window.scrollTo(0, 0);
   };
-  const editDate = (value: string) => {
-    setDate(value);
-    setTab('add');
-    window.scrollTo(0, 0);
-  };
   const openMore = (key: PeriodMoreKey) => {
     setSettingSection(key);
     setTab('settings');
@@ -66,7 +61,7 @@ export function App() {
         : api.status === 'error' ? <div className="center"><p className="error-text">{api.error}</p><button className="primary" onClick={() => location.reload()}>重新載入</button></div>
         : api.snap && api.conditions ? <>
           {tab === 'add' && <TodayView api={api} snap={api.snap} conditions={api.conditions} date={date} setDate={setDate} goSettings={() => openMore('cycle')} onDirtyChange={setAddDirty} onDone={() => { setAddDirty(false); setTab('calendar'); window.scrollTo(0, 0); }} />}
-          {tab === 'calendar' && <CalendarView snap={api.snap} selected={date} setDate={setDate} conditions={api.conditions} editDate={editDate} />}
+          {tab === 'calendar' && <CalendarView snap={api.snap} selected={date} setDate={setDate} conditions={api.conditions} />}
           {tab === 'stats' && <StatsView api={api} snap={api.snap} openDate={(value) => { setDate(value); setTab('calendar'); }} />}
           {tab === 'more' && <MoreMenu issues={api.snap.issues.length + api.conditions.issues.length} open={openMore} />}
           {tab === 'settings' && <SettingsView api={api} snap={api.snap} conditions={api.conditions} section={settingSection} onBack={() => setTab('more')} />}

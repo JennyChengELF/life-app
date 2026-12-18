@@ -15,7 +15,6 @@
 .notes-editor fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .notes-editor textarea { width: 100%; }
 .notes-people .people-choices { max-height: 15rem; overflow-y: auto; }
-.notes-app .calendar-add-button { z-index: 4; }
 @media (max-width: 380px) {
   .note-dates { grid-template-columns: 1fr; }
 }

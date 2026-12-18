@@ -247,6 +247,7 @@ export function App() {
     setAsset(null);
     if (next !== 'add') { setEvent(null); setAddMode(null); }
     if (next === 'more') { setMorePage(null); setAssetId(''); }
+    if (next !== tab) window.scrollTo(0, 0);
   };
   return <div className="app invest-app">
     <header className="topbar">
@@ -355,9 +356,6 @@ export function App() {
       {tab === 'calendar' && <>
         <InvestmentCalendar day={day} setDate={setDay} events={active} />
         {positions && <DayInvestmentList day={day} snap={snap} shortages={positions.shortages} onOpen={open} />}
-        <button type="button" className="calendar-add-button" aria-label={`新增 ${day} 投資紀錄`} onClick={() => {
-          setEvent(null); setAddMode(null); setTab('add');
-        }}><Icon name="plus" size={28} /></button>
       </>}
       {tab === 'stats' && positions && <>
         <div className="invest-actions"><button className="btn" disabled={busy} onClick={() => void run(async () => {

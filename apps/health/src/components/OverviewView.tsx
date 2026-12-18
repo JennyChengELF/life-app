@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
 import type { ConditionLog, HealthSnapshot, TimelineEntry } from '@life/db';
-import { Icon } from '@life/ui/icon';
 import { conditionGroupKey, conditionTimelineTime, healthDayCounts, healthEntries, healthForPerson, mismatchFields, sortEntries, todayKey } from '@life/db';
 import { MonthCalendar } from '@life/ui/month-calendar';
 import { dateLabel, Timeline } from '@life/ui/timeline';
@@ -113,7 +112,6 @@ export function OverviewView(props: {
           }} />
         </section>
       ))}
-      <button type="button" className="calendar-add-button" onClick={() => nav.go('add')} aria-label={`新增 ${date} 健康紀錄`}><Icon name="plus" size={28} /></button>
       {api.busy && <p className="muted small center-text">更新中⋯⋯</p>}
       <p className="muted small center-text">數值僅供記錄參考，不能取代醫療建議。</p>
     </div>

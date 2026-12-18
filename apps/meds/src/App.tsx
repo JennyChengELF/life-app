@@ -44,8 +44,7 @@ function LogList({ snap, date, open }: { snap: MedSnapshot; date: string; open: 
   })}</ul>;
   return <>
     <section className="card">
-      <div className="med-row"><h2>{date} 的服用紀錄</h2>
-        <button className="primary" onClick={() => open('new')}><Icon name="plus" size={17} /> 記一筆</button></div>
+      <h2>{date} 的服用紀錄</h2>
       {entries.length ? rows(entries) : <p className="day-record-empty">這天還沒有服用紀錄。</p>}
     </section>
     {!!pending.length && <section className="card"><h2>其他日期待補批次</h2>{rows(pending)}</section>}
@@ -81,7 +80,7 @@ export function App() {
   const snap = api.snap;
   // （2026-11-26 使用者決定：日曆依歸屬日期標記有服用紀錄的日子。）
   const recordedDates = new Set(snap?.logs.map((log) => log.date));
-  const openLog = (id: string) => id === 'new' ? changeTab('add') : edit('log', id);
+  const openLog = (id: string) => edit('log', id);
 
   return <div className="app meds-app">
     <header className="topbar">

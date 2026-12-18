@@ -1,4 +1,3 @@
-import { Icon } from '@life/ui/icon';
 import { MonthCalendar } from '@life/ui/month-calendar';
 import { dateLabel } from '@life/ui/timeline';
 import type { WaterSnapshot } from '@life/db';
@@ -6,7 +5,7 @@ import { computeGoal, drinkOf, goalWeight, todayKey, toHHmm } from '@life/db';
 import { drinkColor, totalsByDrink } from '../drinkColors';
 import { ProgressRing } from './ProgressRing';
 
-export function CalendarView({ snap, date, setDate, onAdd, onEdit }: { snap: WaterSnapshot; date: string; setDate: (date: string) => void; onAdd: () => void; onEdit: (id: string) => void }) {
+export function CalendarView({ snap, date, setDate, onEdit }: { snap: WaterSnapshot; date: string; setDate: (date: string) => void; onEdit: (id: string) => void }) {
   const logs = snap.logs.filter((item) => item.date === date).sort((a, b) => b.time - a.time);
   const total = logs.reduce((sum, item) => sum + item.ml, 0);
   const day = snap.days.get(date);
@@ -54,7 +53,6 @@ export function CalendarView({ snap, date, setDate, onAdd, onEdit }: { snap: Wat
           </ul>
         )}
       </section>
-      <button type="button" className="calendar-add-button" onClick={onAdd} aria-label={`新增 ${date} 喝水紀錄`}><Icon name="plus" size={28} /></button>
     </div>
   );
 }

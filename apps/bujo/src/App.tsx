@@ -74,13 +74,12 @@ function dates(entry: BujoOccurrence) {
   return entry.startDate === entry.dueDate ? entry.startDate : `${entry.startDate} ～ ${entry.dueDate}`;
 }
 
-function DayList({ entries, day, now, api, onDetails, onAdd }: {
+function DayList({ entries, day, now, api, onDetails }: {
   entries: BujoOccurrence[];
   day: string;
   now: number;
   api: BujoApi;
   onDetails: (id: string) => void;
-  onAdd: () => void;
 }) {
   const data = bujoDayEntries(entries, day, now);
   const today = toDateKey(now);
@@ -91,7 +90,7 @@ function DayList({ entries, day, now, api, onDetails, onAdd }: {
     { title: '已取消', rows: data.cancelled, quick: false },
   ].filter(({ rows }) => rows.length);
   return <section className="card">
-    <div className="bujo-row"><h2>{day} 的待辦</h2><button className="primary" type="button" disabled={api.busy} onClick={onAdd}>新增待辦</button></div>
+    <h2>{day} 的待辦</h2>
     {!sections.length && <p className="day-record-empty">這天沒有待辦紀錄。</p>}
     {sections.map(({ title, rows, quick }) => <section key={title} className="bujo-section">
       <h3>{title}</h3>
@@ -257,7 +256,7 @@ export function App() {
               const mark = dailyMarks.get(day);
               return mark ? { label: mark, marks: [{ color: mark === '已完成' ? 'var(--ok)' : 'var(--warn)' }] } : null;
             }} />
-            <DayList entries={entries} day={date} now={now} api={api} onAdd={() => changeTab('add')}
+            <DayList entries={entries} day={date} now={now} api={api}
               onDetails={(id) => { setEditor({ kind: 'details', id }); window.scrollTo(0, 0); }} />
           </>)}
         {tab === 'stats' && <section className="card">

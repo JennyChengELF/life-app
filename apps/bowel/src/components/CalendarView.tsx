@@ -2,7 +2,6 @@ import type { BowelLog, BowelSnapshot, ConditionLog, SingleField } from '@life/d
 import { bowelMonth, bowelNoSpecialObservation, bowelSummary, diarrhea, judgeBowel, legacyBowelObservationNames, SINGLE_FIELDS, todayKey, toHHmm } from '@life/db';
 import { MonthCalendar } from '@life/ui/month-calendar';
 import { dateLabel } from '@life/ui/timeline';
-import { Icon } from '@life/ui/icon';
 import type { BowelApi } from '../useBowel';
 import { ConditionList } from '@life/ui/conditions';
 
@@ -10,12 +9,11 @@ const DETAIL_FIELDS: SingleField[] = ['amount', 'color', 'afterFeeling', 'ease',
 const colorOf = (level: 'ok' | 'warn' | 'bad' | null) => level === 'bad' ? 'var(--danger)' : level === 'warn' ? 'var(--warn)' : level === 'ok' ? 'var(--ok)' : 'var(--muted)';
 
 /** 排便日曆：月曆下方僅顯示所選日期的唯讀內容。 */
-export function CalendarView({ api, snap, date, setDate, onAdd, onEdit, onIssues }: {
+export function CalendarView({ api, snap, date, setDate, onEdit, onIssues }: {
   api: BowelApi;
   snap: BowelSnapshot;
   date: string;
   setDate: (date: string) => void;
-  onAdd: () => void;
   onEdit: (log: BowelLog) => void;
   onIssues: () => void;
 }) {
@@ -38,7 +36,6 @@ export function CalendarView({ api, snap, date, setDate, onAdd, onEdit, onIssues
       <h2>{dateLabel(date)}排便紀錄</h2>
       {logs.length === 0 ? <section className="card"><p className="day-record-empty">這天沒有紀錄</p></section> : logs.map((log) => <ReadonlyLog key={log.id} log={log}
         conditions={api.conditions?.logs.filter((row) => row.bowelId === log.id) ?? []} onEdit={() => onEdit(log)} />)}
-      <button type="button" className="calendar-add-button" onClick={onAdd} aria-label={`新增 ${date} 排便紀錄`}><Icon name="plus" size={28} /></button>
       {api.busy && <p className="muted small center-text">更新中⋯</p>}
       <p className="muted small center-text">顏色標示僅供紀錄參考，不能取代醫療建議。</p>
     </div>

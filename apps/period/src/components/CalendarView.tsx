@@ -8,7 +8,7 @@ const FLOW_COLORS: Record<string, string> = {
 };
 
 /** 2026-11-22 使用者決定：生理期改用共用月曆，實際經期以紅色粗色條表示。 */
-export function CalendarView({ snap, selected, setDate, conditions, editDate }: { snap: PeriodSnapshot; selected: string; setDate: (date: string) => void; conditions: ConditionSnapshot; editDate: (date: string) => void }) {
+export function CalendarView({ snap, selected, setDate, conditions }: { snap: PeriodSnapshot; selected: string; setDate: (date: string) => void; conditions: ConditionSnapshot }) {
   const sorted = [...snap.cycles].sort((a, b) => a.startDate.localeCompare(b.startDate));
   const projections = projectPeriods(snap, `${Number(selected.slice(0, 4)) + 2}-12-31`);
   const info = (date: string) => {
@@ -35,6 +35,6 @@ export function CalendarView({ snap, selected, setDate, conditions, editDate }: 
     <MonthCalendar selected={selected} setDate={setDate} dayInfo={info} />
     <div className="cal-legend"><span><i className="legend-bar actual" />實際經期（深淺代表經血量）</span><span><i className="legend-bar predicted" />預測經期</span><span><i className="bleed-dot" />非經期出血</span><span><i className="legend-ring" />估計排卵日</span><span><i className="legend-line" />估計易孕期</span></div>
     {snap.settings.ovulationEnabled && <p className="muted small disclaimer">估計排卵日與易孕期僅依週期推算，不能確認實際排卵，也不適合作為避孕依據。</p>}
-    <div className="calendar-day-details"><DaySummary conditions={conditions} date={selected} cycle={context.cycle} predictionLabel={context.predictionLabel} day={day} onEdit={() => editDate(selected)} /></div>
+    <div className="calendar-day-details"><DaySummary conditions={conditions} date={selected} cycle={context.cycle} predictionLabel={context.predictionLabel} day={day} /></div>
   </div>;
 }

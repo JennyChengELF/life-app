@@ -27,7 +27,7 @@ export function AppTabs<T extends string>({
         <button
           type="button"
           key={item.key}
-          className={current === item.key ? 'active' : ''}
+          className={[current === item.key && 'active', item.key === 'add' && 'tab-add'].filter(Boolean).join(' ')}
           aria-current={current === item.key ? 'page' : undefined}
           onClick={() => onChange(item.key)}
         >

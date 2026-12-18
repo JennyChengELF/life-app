@@ -1,5 +1,5 @@
 import type { MoneySnapshot, SharedTag, Txn } from '@life/db';
-import { emptyForm, fmtMoney, isRecordOnlyTxn, monthStats, startOfDay, todayKey, toHHmm, topCategory, txnCurrency, txnDebtLines, txnMissingCategory, txnMyNet, txnReconcileStatus, txnRepaymentLines, txnTitle } from '@life/db';
+import { emptyForm, fmtMoney, isRecordOnlyTxn, monthStats, todayKey, toHHmm, topCategory, txnCurrency, txnDebtLines, txnMissingCategory, txnMyNet, txnReconcileStatus, txnRepaymentLines, txnTitle } from '@life/db';
 import { MonthCalendar } from '@life/ui/month-calendar';
 import { tagLabel } from '@life/ui/tag-picker';
 import { Icon, type IconName } from '@life/ui/icon';
@@ -195,7 +195,6 @@ export function LedgerView({
   view,
   setView,
   onEdit,
-  editing,
 }: {
   snap: MoneySnapshot;
   date: string;
@@ -203,10 +202,8 @@ export function LedgerView({
   view: 'day' | 'month';
   setView: (v: 'day' | 'month') => void;
   onEdit: (e: Editing) => void;
-  editing: boolean;
 }) {
   const month = date.slice(0, 7);
-  const newEntry = (mode: '支出' | '收入' | '轉帳') => onEdit({ form: emptyForm(mode, view === 'day' ? startOfDay(date) : Date.now()) });
   const calendarInfo = (calendarDate: string) => {
     const count = snap.txns.filter((txn) => txn.date === calendarDate).length;
     return count ? { marks: [{ color: 'var(--accent)', kind: 'dot' as const }], label: `${count} 筆記帳紀錄` } : null;
@@ -214,12 +211,6 @@ export function LedgerView({
 
   return (
     <>
-      {/* 2026-11-19 改版：右下角「＋」記一筆，進去再選支出 / 收入 / 轉帳 / 還款 */}
-      {!editing && (
-        <button className="calendar-add-button" onClick={() => newEntry('支出')} aria-label="記一筆" title="記一筆">
-          <Icon name="plus" size={28} strokeWidth={2.2} />
-        </button>
-      )}
       {!snap.accounts.length && <p className="hint warn">還沒有帳戶：請先到「帳戶」新增帳戶（例：台幣現金、信用卡）。</p>}
 
       <MonthCalendar selected={date} setDate={setDate} dayInfo={calendarInfo} maxDate={todayKey()} />

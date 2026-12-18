@@ -96,7 +96,7 @@ export function App() {
         : api.status === 'error' ? <div className="center"><p className="error-text">{api.error}</p><button className="primary" onClick={() => location.reload()}>重新載入</button></div>
         : api.snap ? <>
           {tab === 'add' && <AddView api={api} snap={api.snap} date={date} setDate={setDate} openId={openId} setOpenId={setOpenId} onDone={() => fromHome ? goHome() : setTab('calendar')} />}
-          {tab === 'calendar' && <CalendarView api={api} snap={api.snap} date={date} setDate={setDate} onAdd={() => setTab('add')} onEdit={(log) => { setDate(log.date); setOpenId(log.id); setFromHome(false); setTabState('add'); }} onIssues={() => setTab('issues')} />}
+          {tab === 'calendar' && <CalendarView api={api} snap={api.snap} date={date} setDate={setDate} onEdit={(log) => { setDate(log.date); setOpenId(log.id); setFromHome(false); setTabState('add'); }} onIssues={() => setTab('issues')} />}
           {tab === 'stats' && <StatsView snap={api.snap} />}
           {tab === 'more' && <MoreView issueCount={api.snap.issues.length} open={openMore}
             hasLegacy={api.snap.logs.some((log) => log.symptoms.length > 0) || api.snap.issues.some((issue) => !!issue.raw.symptoms)} />}

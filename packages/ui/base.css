@@ -94,6 +94,8 @@ body:has(.app-switcher-layer) .topbar { z-index: 30; }
 .tabs-top { display: none; gap: 4px; }
 .tabs-top button { border: 0; background: none; padding: 6px 12px; border-radius: 999px; cursor: pointer; color: var(--muted); }
 .tabs-top button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+/* （2026-12-17 使用者決定：新增入口固定醒目藍底白字，手機只為＋圖示上色。） */
+.tabs-top button.tab-add { background: #1f6fd1; color: #fff; font-weight: 650; }
 
 /* ── 手機下方分頁 ── */
 .tabs-bottom {
@@ -104,6 +106,7 @@ body:has(.app-switcher-layer) .topbar { z-index: 30; }
 .tabs-bottom button.active { color: var(--accent-strong); font-weight: 700; }
 .tab-icon { font-size: 1.3rem; line-height: 1.3; width: 52px; height: 28px; border-radius: 999px; display: flex; align-items: center; justify-content: center; }
 .tabs-bottom button.active .tab-icon { background: var(--accent-soft); }
+.tabs-bottom button.tab-add .tab-icon { background: #1f6fd1; color: #fff; }
 .tabs-top button .icon { vertical-align: -5px; margin-right: 2px; }
 
 @media (min-width: 760px) {
@@ -468,21 +471,10 @@ button.app-menu-row:hover { background: var(--accent-soft); }
 .mention-options { display: grid; gap: 4px; max-height: 10rem; overflow-y: auto; }
 .mention-options button { text-align: left; }
 .mention-options button[aria-selected="true"] { outline: 2px solid var(--accent); outline-offset: -2px; }
-.app-corner-action, .calendar-add-button {
-  position: fixed;
-  right: calc(max(0px, 50% - var(--app-max-width) / 2) + var(--app-gutter));
-  bottom: calc(var(--app-corner-offset, 28px) + env(safe-area-inset-bottom));
-  z-index: 9;
-}
 @media (width < 760px) {
   .app:has(> .tabs-bottom) {
-    --app-corner-offset: 86px;
     --form-actions-offset: 64px;
   }
-}
-.calendar-add-button {
-  width: 60px; height: 60px; border: 0; border-radius: 20px;
-  background: var(--accent); color: #fff; box-shadow: 0 6px 18px rgba(31, 111, 209, .35); padding: 0;
 }
 /* （2026-12-03 使用者決定：日曆下方的當日紀錄共用列間距、分隔線和文字換行。） */
 .app-row-list { list-style: none; padding: 0; margin: 0; }
