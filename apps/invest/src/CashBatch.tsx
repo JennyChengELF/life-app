@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { canGenerateCash, canLinkInvestmentCash, dividendCategoryPaths, INVEST_KINDS, investCategory, investDate, prepareInvestmentCashBatch,
+import { canGenerateCash, canLinkInvestmentCash, investmentCategoryChoices, INVEST_KINDS, investDate, prepareInvestmentCashBatch,
   recentStores, toHHmm, txnCurrency, type InvestmentCashBatchDetails, type InvestSnapshot, type MoneySnapshot } from '@life/db';
 import { BudgetSelect } from '@life/ui/budget-select';
 import { OrganizationPicker } from '@life/ui/organization-picker';
@@ -19,8 +19,7 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
   const [accountOverride, setAccountOverride] = useState<string>();
   const [mode, setMode] = useState<'new' | 'existing'>('new');
   const [moneyId, setMoneyId] = useState('');
-  const [categories, setCategories] = useState<Record<string, string>>({});
-  const [dividendFeeCategories, setDividendFeeCategories] = useState<Record<string, string>>({});
+  const [lineCategories, setLineCategories] = useState<Record<string, string>>({});
   const [time, setTime] = useState('');
   const [store, setStore] = useState<string | null>(null);
   const [budgetIds, setBudgetIds] = useState<Record<string, string>>({});
@@ -29,11 +28,7 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
   const rows = candidates.filter((row) => selected.includes(row.id));
   const first = rows[0];
   const dividend = rows.length === 1 && first.kind === 'dividend' ? first : undefined;
-  const defaults = money ? dividendCategoryPaths(money) : undefined;
-  const dividendFeeCategory = dividend ? dividendFeeCategories[dividend.id] ?? defaults?.fee : undefined;
-  const selectedCategories = dividend && defaults
-    ? { ...categories, [dividend.id]: categories[dividend.id] ?? (dividend.category || defaults.income) } : categories;
-  const details: InvestmentCashBatchDetails = { time, store, dividendFeeCategory,
+  const details: InvestmentCashBatchDetails = { time, store, lineCategories,
     budgetIds: Object.fromEntries(Object.entries(budgetIds).filter(([, id]) => budgets.some((budget) => budget.id === id))) };
   const date = dateOverride ?? rows.find((row) => row.cashDate)?.cashDate ?? (mode === 'existing' && first ? investDate(first) : '');
   const accountName = accountOverride ?? rows.find((row) => row.cashAccount)?.cashAccount ?? '';
@@ -46,11 +41,7 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
   let problem = '';
   if (rows.length && mode === 'new') {
     try {
-      preview = prepareInvestmentCashBatch(rows.map((row) => ({
-        ...row, category: selectedCategories[row.id] ?? row.category,
-        dividendFeeCategory: dividendFeeCategory ?? row.dividendFeeCategory,
-      })),
-        snap.assets, date, accountName, account?.currency ?? '', details, budgets);
+      preview = prepareInvestmentCashBatch(rows, snap.assets, date, accountName, account?.currency ?? '', details, budgets, money ?? undefined);
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
     }
@@ -113,24 +104,16 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
           {' · '}{[date, time, accountName, store].filter(Boolean).join(' · ')}</p>
         <p>{preview.input.note}</p>
         <ul className="invest-cash-lines">{preview.input.lines.map((line, i) => {
-          const id = preview.lineEvents[i];
           const key = preview.lineKeys[i];
-          const row = id ? rows.find((item) => item.id === id) : undefined;
-          const asset = row ? snap.assets.find((item) => item.id === row.asset) : undefined;
-          const fee = dividend && line.kind === '支出';
-          const root = fee ? defaults?.fee ?? '' : dividend ? defaults?.income ?? '' : row && asset ? investCategory(row, asset) : '';
-          const choices = root ? money?.categories.filter((item) => !item.archived && item.kind === line.kind &&
-            item.path !== root && (dividend || (item.path.startsWith(`${root} / `) && item.path.split(' / ').length === 3))) ?? [] : [];
+          const root = preview.lineCategoryRoots[i];
+          const choices = money && (line.kind === '收入' || line.kind === '支出') ? investmentCategoryChoices(money, root, line.kind) : [];
           return <li key={key}>
-            <span>{line.note}{(id || fee) && root ? <select aria-label={`${line.note} 的記帳分類`} value={line.category ?? root} disabled={busy}
+            <span>{line.note}{root ? <select aria-label={`${line.note} 的記帳分類`} value={line.category ?? root} disabled={busy}
               onChange={(e) => {
                 const category = e.currentTarget.value;
-                if (fee) setDividendFeeCategories((previous) => ({ ...previous, [dividend.id]: category }));
-                else if (id) setCategories((previous) => ({ ...previous, [id]: category }));
+                setLineCategories((previous) => ({ ...previous, [key]: category }));
               }}>
               <option value={root}>{root.replaceAll(' / ', '／')}</option>
-              {line.category && line.category !== root && !choices.some((item) => item.path === line.category) &&
-                <option value={line.category}>{line.category.replaceAll(' / ', '／')}</option>}
               {choices.map((item) => <option value={item.path} key={item.id}>{item.path.replaceAll(' / ', '／')}</option>)}
             </select> : <small>{line.category?.replaceAll(' / ', '／')}</small>}
             {money && (line.kind === '支出' || line.kind === '收入') && <BudgetSelect snap={money} kind={line.kind}
@@ -143,7 +126,11 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
       </section>}
       <div className="sticky-form-actions">
         {mode === 'new' ? <button className="btn primary" type="button" disabled={busy || !preview}
-          onClick={() => onConfirm(rows.map((row) => row.id), date, accountName, selectedCategories, details)}>確認產生一筆記帳</button>
+          onClick={() => {
+            if (!preview) return;
+            const confirmed = Object.fromEntries(preview.input.lines.map((line, index) => [preview.lineKeys[index], line.category ?? '']));
+            onConfirm(rows.map((row) => row.id), date, accountName, {}, { ...details, lineCategories: confirmed });
+          }}>確認產生一筆記帳</button>
           : <button className="btn primary" type="button" disabled={busy || !existing}
             onClick={() => { if (existing) onLink(rows.map((row) => row.id), date, existing.id); }}>確認連結</button>}
         <button className="btn" type="button" onClick={onCancel} disabled={busy}>取消</button>

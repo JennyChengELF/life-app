@@ -3,28 +3,49 @@ import {
   dividendEligibility, dividendEstimate, INVEST_KINDS, investFeeInCurrency, investIsPurchase, investIsSale,
   investOriginal, InvestStore, type InvestAsset, type InvestEvent,
 } from './invest';
-import { MoneyStore, roundMoney, type Budget, type CategoryKind, type LineInput, type MoneySnapshot, type Txn, type TxnInput } from './money';
+import { INVESTMENT_CATEGORY_FIELDS, MoneyStore, roundMoney, type Budget, type CategoryKind, type InvestmentCategoryKey, type LineInput, type MoneySnapshot, type Txn, type TxnInput } from './money';
 import { newId } from './ids';
 import { parseDateText, parseDateTimeText, startOfDay, toDateKey } from './time';
 
-const DIVIDEND_INCOME_CATEGORY = '投資收入 / 投資配息';
 const DIVIDEND_FEE_CATEGORY = '投資 / 投資手續費';
 
-export function dividendCategoryPaths({ settings, categories }: Pick<MoneySnapshot, 'settings' | 'categories'>) {
-  const activePath = (id: string | undefined, kind: CategoryKind) =>
-    categories.find((category) => category.id === id && category.kind === kind && !category.archived)?.path;
-  return {
-    income: activePath(settings.dividendIncomeCategoryId, '收入') ?? DIVIDEND_INCOME_CATEGORY,
-    fee: activePath(settings.dividendFeeCategoryId, '支出') ?? DIVIDEND_FEE_CATEGORY,
-  };
+type CategoryConfig = Pick<MoneySnapshot, 'settings' | 'categories'>;
+
+export function investmentCategoryRoot(key: InvestmentCategoryKey, ledger?: CategoryConfig): string {
+  const field = INVESTMENT_CATEGORY_FIELDS.find((item) => item.key === key)!;
+  const id = ledger?.settings[key];
+  return ledger?.categories.find((category) => category.id === id && category.kind === field.kind && !category.archived)?.path ?? field.fallback;
 }
 
-export function investCategory(e: InvestEvent, a: InvestAsset) {
+export function dividendCategoryPaths(ledger: CategoryConfig) {
+  return { income: investmentCategoryRoot('dividendIncomeCategoryId', ledger), fee: investmentCategoryRoot('dividendFeeCategoryId', ledger) };
+}
+
+function principalCategoryKey(e: InvestEvent, a: InvestAsset): InvestmentCategoryKey {
+  if (e.kind === 'dividend') return 'dividendIncomeCategoryId';
+  if (investIsSale(e)) return e.kind === 'sell' && a.kind === 'stock' ? 'stockSaleCategoryId' : 'redemptionCategoryId';
+  if (e.kind === 'switch') return 'switchFeeCategoryId';
+  return a.kind === 'stock' ? 'stockBuyCategoryId' : a.kind === 'policy' ? 'policyPremiumCategoryId' : 'fundBuyCategoryId';
+}
+
+export function investCategory(e: InvestEvent, a: InvestAsset, ledger?: CategoryConfig) {
   if (a.kind === 'pending') return '';
-  if (e.kind === 'dividend') return DIVIDEND_INCOME_CATEGORY;
-  if (investIsSale(e)) return '投資收入 / 投資贖回';
-  if (e.kind === 'switch') return '投資 / 投資手續費';
-  return `投資 / ${a.kind === 'stock' ? '股票' : a.kind === 'policy' ? '投資型保單' : '基金'}`;
+  return investmentCategoryRoot(principalCategoryKey(e, a), ledger);
+}
+
+export function investmentCategoryChoices(ledger: Pick<MoneySnapshot, 'categories'>, root: string, kind: CategoryKind) {
+  return ledger.categories.filter((item) => !item.archived && item.kind === kind && item.path.startsWith(`${root} / `))
+    .sort((a, b) => a.path.localeCompare(b.path, 'zh-Hant'));
+}
+
+function isCategoryChoice(ledger: CategoryConfig, root: string, kind: CategoryKind, path: string) {
+  return path === root || (path.startsWith(`${root} / `) && ledger.categories.some((c) => c.path === path && c.kind === kind && !c.archived));
+}
+
+function lineCategoryKey(event: InvestEvent, asset: InvestAsset, line: LineInput, index: number): InvestmentCategoryKey {
+  if (index === 0) return principalCategoryKey(event, asset);
+  if (event.kind === 'dividend') return 'dividendFeeCategoryId';
+  return line.category === '投資 / 證券交易稅' ? 'securitiesTaxCategoryId' : 'tradeFeeCategoryId';
 }
 
 export function investLabel(a: InvestAsset) {
@@ -116,6 +137,7 @@ export interface InvestmentCashBatchDetails {
   store?: string | null;
   budgetIds?: Record<string, string>;
   dividendFeeCategory?: string;
+  lineCategories?: Record<string, string>;
 }
 
 function readCashBatchDetails(raw: string): InvestmentCashBatchDetails {
@@ -126,7 +148,9 @@ function readCashBatchDetails(raw: string): InvestmentCashBatchDetails {
       (details.time != null && typeof details.time !== 'string') ||
       (details.store != null && typeof details.store !== 'string') ||
       (details.budgetIds != null && (typeof details.budgetIds !== 'object' || Array.isArray(details.budgetIds) ||
-        Object.values(details.budgetIds).some((id) => typeof id !== 'string')))) throw new Error();
+        Object.values(details.budgetIds).some((id) => typeof id !== 'string'))) ||
+      (details.lineCategories != null && (typeof details.lineCategories !== 'object' || Array.isArray(details.lineCategories) ||
+        Object.values(details.lineCategories).some((path) => typeof path !== 'string')))) throw new Error();
     return details;
   } catch {
     throw new Error('找不到有效的待同步記帳欄位');
@@ -136,6 +160,7 @@ function readCashBatchDetails(raw: string): InvestmentCashBatchDetails {
 export function prepareInvestmentCashBatch(
   rows: InvestEvent[], assets: InvestAsset[], cashDate: string, cashAccount: string, cashCurrency: string,
   details: InvestmentCashBatchDetails = {}, budgets: Pick<Budget, 'id' | 'name'>[] = [],
+  ledger?: CategoryConfig,
 ) {
   if (!rows.length) throw new Error('請先勾選要產生記帳的投資');
   if (!cashDate || parseDateText(cashDate) !== cashDate || !cashAccount || !cashCurrency) throw new Error('請選擇扣款／入帳日和記帳帳戶');
@@ -166,24 +191,39 @@ export function prepareInvestmentCashBatch(
           line.note = `${asset.symbol}：${line.category === '投資 / 投資手續費' ? '手續費' : '證券交易稅'}`;
         }
       }
-      return { event: { ...event, cashAmount: row.kind === 'switch' ? row.cashAmount : input.amount }, input };
+      return { event: { ...event, cashAmount: row.kind === 'switch' ? row.cashAmount : input.amount }, input, asset };
     } catch (error) {
       throw new Error(`${asset.symbol}：${error instanceof Error ? error.message : String(error)}`);
     }
   });
   const first = parts[0].input;
   const amount = roundMoney(parts.reduce((total, { input }) => total + (input.amount ?? 0), 0), cashCurrency);
-  const lines = parts.flatMap(({ event, input }) => input.lines.map((line, index) => {
+  const confirmedCategories: Record<string, string> = {};
+  const lines = parts.flatMap(({ event, input, asset }) => input.lines.map((line, index) => {
     const key = JSON.stringify([event.id, index === 0 ? '本金' : event.kind === 'dividend' ? '匯費' : line.category]);
+    const field = lineCategoryKey(event, asset, line, index);
+    const root = investmentCategoryRoot(field, ledger);
+    const selected = details.lineCategories?.[key] || (event.kind === 'dividend' && index > 0 ? details.dividendFeeCategory : undefined);
+    if (ledger && selected && !isCategoryChoice(ledger, root, line.kind as CategoryKind, selected)) {
+      throw new Error('選取的記帳分類已變更，請重新選擇');
+    }
+    const preferred = index === 0 ? event.category : event.kind === 'dividend' ? event.dividendFeeCategory : '';
+    const category = selected || (ledger
+      ? isCategoryChoice(ledger, root, line.kind as CategoryKind, preferred) ? preferred : root
+      : line.category || root);
+    if (index === 0) event.category = category;
+    else if (event.kind === 'dividend') event.dividendFeeCategory = category;
+    else if (category !== line.category) confirmedCategories[key] = category;
     const budgetId = details.budgetIds?.[key];
     const budget = budgetId ? budgets.find((item) => item.id === budgetId) : undefined;
     if (budgetId && !budget) throw new Error('選取的預算已變更，請重新選擇');
-    return { key, eventId: index === 0 ? event.id : null, input: { ...line, budget: budget?.name ?? null } };
+    return { key, root, eventId: index === 0 ? event.id : null, input: { ...line, category, budget: budget?.name ?? null } };
   }));
   const input: TxnInput = { ...first, amount, time, dateOnly: !details.time, store: details.store?.trim() || null,
     lines: lines.map((line) => line.input),
     note: rows[0].kind === 'buy' ? `${[...symbols].join(', ')} 扣款` : first.note };
-  return { input, events: parts.map((part) => part.event), lineEvents: lines.map((line) => line.eventId), lineKeys: lines.map((line) => line.key) };
+  return { input, events: parts.map((part) => part.event), lineEvents: lines.map((line) => line.eventId), lineKeys: lines.map((line) => line.key),
+    lineCategoryRoots: lines.map((line) => line.root), confirmedCategories };
 }
 
 export class InvestMoney {
@@ -222,36 +262,25 @@ export class InvestMoney {
       const ledger = await this.money.load();
       const account = ledger.accounts.find((a) => a.name === cashAccount && !a.archived);
       if (!account) throw new Error('請選擇可用的記帳帳戶');
-      const defaults = dividendCategoryPaths(ledger);
-      const activeCategory = (path: string, kind: CategoryKind) =>
-        ledger.categories.some((item) => item.path === path && item.kind === kind && !item.archived);
       const categorized = rows.map((row) => {
         const category = categories[row.id];
-        if (row.kind === 'dividend') {
-          const fee = details.dividendFeeCategory;
-          if ((category && category !== DIVIDEND_INCOME_CATEGORY && !activeCategory(category, '收入')) ||
-              (fee && fee !== DIVIDEND_FEE_CATEGORY && !activeCategory(fee, '支出'))) {
-            throw new Error('選取的記帳分類已變更，請重新選擇');
-          }
-          return { ...row, category: category || row.category || defaults.income, dividendFeeCategory: fee || defaults.fee };
-        }
         if (!category) return row;
         const asset = assets.find((item) => item.id === row.asset);
         if (!asset) throw new Error('找不到投資標的');
-        const root = investCategory(row, asset);
-        const kind = investIsSale(row) ? '收入' : '支出';
-        if (category !== root && (!category.startsWith(`${root} / `) ||
-          !ledger.categories.some((item) => item.path === category && item.kind === kind && !item.archived))) {
+        const root = investCategory(row, asset, ledger);
+        const kind = investIsSale(row) || row.kind === 'dividend' ? '收入' : '支出';
+        if (!isCategoryChoice(ledger, root, kind, category)) {
           throw new Error('選取的記帳分類已變更，請重新選擇');
         }
         return { ...row, category };
       });
       const batch = prepareInvestmentCashBatch(categorized, assets, cashDate, account.name, account.currency,
-        details, ledger.budgets.filter((budget) => !budget.archived));
+        details, ledger.budgets.filter((budget) => !budget.archived), ledger);
       const moneyId = `${batchMoneyPrefix}${newId()}~${batch.events[0].id}`;
       // （2026-12-11 使用者決定：新記帳可帶時間、店家及逐筆預算，同步中斷時沿用確認過的欄位。）
       const cashBatchDetails = JSON.stringify({ time: details.time, store: batch.input.store,
-        budgetIds: Object.fromEntries(batch.lineKeys.flatMap((key) => details.budgetIds?.[key] ? [[key, details.budgetIds[key]]] : [])) });
+        budgetIds: Object.fromEntries(batch.lineKeys.flatMap((key) => details.budgetIds?.[key] ? [[key, details.budgetIds[key]]] : [])),
+        lineCategories: Object.keys(batch.confirmedCategories).length ? batch.confirmedCategories : undefined });
       const pending = batch.events.map((row, index) => ({ ...row, moneyId, moneyMode: 'generated' as const, pending: true,
         cashBatchDetails: index === 0 ? cashBatchDetails : '' }));
       await this.investments.saveCashLinks(pending, assets);
@@ -337,13 +366,27 @@ export class InvestMoney {
     }
     const ledger = await this.money.load();
     const existing = ledger.txns.find((txn) => txn.id === linked.moneyId);
-    if (linked.kind === 'dividend' && !existing) {
-      const defaults = dividendCategoryPaths(ledger);
-      linked.category ||= defaults.income;
-      linked.dividendFeeCategory ||= defaults.fee;
+    if (!existing && !linked.cashBatchDetails) {
+      const root = investCategory(linked, asset, ledger);
+      const kind = investIsSale(linked) || linked.kind === 'dividend' ? '收入' : '支出';
+      if (!isCategoryChoice(ledger, root, kind, linked.category)) linked.category = root;
+      if (linked.kind === 'dividend') {
+        const feeRoot = investmentCategoryRoot('dividendFeeCategoryId', ledger);
+        if (!isCategoryChoice(ledger, feeRoot, '支出', linked.dividendFeeCategory)) linked.dividendFeeCategory = feeRoot;
+      }
     }
     const priorAsset = assets.find((a) => a.id === prior?.asset);
-    const input = this.keepMoneyDetails(linked, asset, prior, priorAsset, existing);
+    const input = this.keepMoneyDetails(linked, asset, prior, priorAsset, existing, ledger);
+    if (!existing) {
+      const confirmed = readCashBatchDetails(linked.cashBatchDetails).lineCategories ?? {};
+      for (const [index, line] of input.lines.entries()) {
+        if (!index || linked.kind === 'dividend') continue;
+        const field = lineCategoryKey(linked, asset, line, index);
+        line.category = confirmed[field] ?? investmentCategoryRoot(field, ledger);
+        confirmed[field] = line.category;
+      }
+      linked.cashBatchDetails = JSON.stringify({ lineCategories: confirmed });
+    }
     if (linked.kind !== 'switch') linked.cashAmount = input.amount;
     await this.investments.saveEvent(linked);
     try {
@@ -355,14 +398,14 @@ export class InvestMoney {
       }] : []);
       await this.money.ensureInvestmentCategories(categories);
       await this.money.saveTxn(input, undefined, linked.moneyId);
-      await this.investments.saveEvent({ ...linked, pending: false });
+      await this.investments.saveEvent({ ...linked, pending: false, cashBatchDetails: '' });
       return { id };
     } catch (err) {
       return { id, error: err instanceof Error ? err.message : String(err) };
     }
   }
 
-  private keepMoneyDetails(event: InvestEvent, asset: InvestAsset, prior?: InvestEvent, priorAsset?: InvestAsset, existing?: Txn): TxnInput {
+  private keepMoneyDetails(event: InvestEvent, asset: InvestAsset, prior?: InvestEvent, priorAsset?: InvestAsset, existing?: Txn, ledger?: CategoryConfig): TxnInput {
     if (!existing || !prior || !priorAsset) return investmentCashInput(event, asset);
     if (!event.cashDate) throw new Error('請填扣款／入帳日');
     const matchCash = event.cashAccount === prior.cashAccount && event.cashCurrency === prior.cashCurrency &&
@@ -382,7 +425,7 @@ export class InvestMoney {
       const label = investLabel(asset);
       const lines = existing.lines.map((line, i) => ({
         ...line,
-        category: i === 0 && event.category !== prior.category ? event.category || investCategory(event, asset) : line.category,
+        category: i === 0 && event.category !== prior.category ? event.category || investCategory(event, asset, ledger) : line.category,
         note: line.note === oldLabel || line.note?.startsWith(`${oldLabel} `) ? label + line.note.slice(oldLabel.length) : line.note,
       }));
       return { ...existing, time, note, lines };
@@ -404,10 +447,12 @@ export class InvestMoney {
       rewardFor: existing.rewardFor, feeFor: existing.feeFor, payments: existing.payments,
       origCurrency: existing.origCurrency, twdAmount: existing.twdAmount, twdStatus: existing.twdStatus,
       lines: next.lines.map((line, i) => {
-        const previous = existing.lines[i];
-        if (!previous || previous.kind !== line.kind || (i > 0 && event.kind !== 'dividend' && previous.category !== line.category)) return line;
-        return { ...line, category: i > 0 && event.kind === 'dividend' ? previous.category : line.category,
-          budget: previous.budget, note: previous.note === standard.lines[i].note ? line.note : previous.note };
+        const field = lineCategoryKey(event, asset, line, i);
+        const previousIndex = i === 0 ? 0 : standard.lines.findIndex((old, index) => index > 0 && lineCategoryKey(prior, priorAsset, old, index) === field);
+        const previous = existing.lines[previousIndex];
+        if (!previous || previous.kind !== line.kind) return { ...line, category: i > 0 ? investmentCategoryRoot(field, ledger) : line.category };
+        return { ...line, category: i > 0 ? previous.category : line.category,
+          budget: previous.budget, note: previous.note === standard.lines[previousIndex].note ? line.note : previous.note };
       }),
     };
   }

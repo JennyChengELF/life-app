@@ -348,7 +348,23 @@ export interface DividendCategoryDefaults {
   dividendFeeCategoryId: string;
 }
 
-export interface MoneySettings extends Partial<DividendCategoryDefaults> {
+// （2026-12-18 使用者決定：10 種投資記帳用途各自設定，沿用原系統預設。）
+export const INVESTMENT_CATEGORY_FIELDS = [
+  { key: 'stockSaleCategoryId', label: '股票賣出', kind: '收入', fallback: '投資收入 / 投資贖回' },
+  { key: 'redemptionCategoryId', label: '基金／保單贖回', kind: '收入', fallback: '投資收入 / 投資贖回' },
+  { key: 'dividendIncomeCategoryId', label: '現金股利／配息', kind: '收入', fallback: '投資收入 / 投資配息' },
+  { key: 'stockBuyCategoryId', label: '股票買進', kind: '支出', fallback: '投資 / 股票' },
+  { key: 'fundBuyCategoryId', label: '基金買進', kind: '支出', fallback: '投資 / 基金' },
+  { key: 'policyPremiumCategoryId', label: '投資型保單保費（含續期保費）', kind: '支出', fallback: '投資 / 投資型保單' },
+  { key: 'tradeFeeCategoryId', label: '交易／贖回手續費', kind: '支出', fallback: '投資 / 投資手續費' },
+  { key: 'switchFeeCategoryId', label: '基金換購手續費', kind: '支出', fallback: '投資 / 投資手續費' },
+  { key: 'securitiesTaxCategoryId', label: '證券交易稅', kind: '支出', fallback: '投資 / 證券交易稅' },
+  { key: 'dividendFeeCategoryId', label: '股利匯費', kind: '支出', fallback: '投資 / 投資手續費' },
+] as const;
+export type InvestmentCategoryKey = (typeof INVESTMENT_CATEGORY_FIELDS)[number]['key'];
+export type InvestmentCategoryDefaults = Record<InvestmentCategoryKey, string>;
+
+export interface MoneySettings extends Partial<InvestmentCategoryDefaults> {
   giftIncomeCategoryId?: string;
   giftExpenseCategoryId?: string;
   /** 「超過收入」和哪個月的收入比（2026-11-18 確認是設定值） */
@@ -729,8 +745,7 @@ function parseMoneySettings(rows: TableRow[]): MoneySettings {
   return {
     incomeCompare: cmp === '本月' ? '本月' : DEFAULT_MONEY_SETTINGS.incomeCompare,
     loanRemindDays: Number.isInteger(days) && days >= 1 && days <= 365 ? days : DEFAULT_MONEY_SETTINGS.loanRemindDays,
-    dividendIncomeCategoryId: str(kv.get('invest.dividendIncomeCategoryId')) ?? '',
-    dividendFeeCategoryId: str(kv.get('invest.dividendFeeCategoryId')) ?? '',
+    ...Object.fromEntries(INVESTMENT_CATEGORY_FIELDS.map(({ key }) => [key, str(kv.get(`invest.${key}`)) ?? ''])),
     giftIncomeCategoryId: str(kv.get('money.giftIncomeCategoryId')) ?? '',
     giftExpenseCategoryId: str(kv.get('money.giftExpenseCategoryId')) ?? '',
   };
@@ -2937,16 +2952,21 @@ export class MoneyStore {
   }
 
   async saveDividendCategoryDefaults(s: DividendCategoryDefaults) {
+    await this.saveInvestmentCategoryDefaults(s);
+  }
+
+  async saveInvestmentCategoryDefaults(s: Partial<InvestmentCategoryDefaults>) {
     const { categories } = await this.fresh();
-    for (const [id, kind] of [[s.dividendIncomeCategoryId, '收入'], [s.dividendFeeCategoryId, '支出']] as const) {
+    const values: Record<string, string> = {};
+    for (const { key, kind } of INVESTMENT_CATEGORY_FIELDS) {
+      const id = s[key];
+      if (id === undefined) continue;
       if (id && !categories.some((category) => category.id === id && category.kind === kind && !category.archived)) {
         throw new Error('選取的記帳分類已變更，請重新選擇');
       }
+      values[`invest.${key}`] = id;
     }
-    await this.saveSettingsValues({
-      'invest.dividendIncomeCategoryId': s.dividendIncomeCategoryId,
-      'invest.dividendFeeCategoryId': s.dividendFeeCategoryId,
-    });
+    await this.saveSettingsValues(values);
   }
 
   private async saveSettingsValues(want: Record<string, string | number>) {

@@ -13,7 +13,7 @@ import { OrganizationPicker } from '@life/ui/organization-picker';
 import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import { CashBatch } from './CashBatch';
-import { DividendCategorySettings } from './DividendCategorySettings';
+import { InvestmentCategorySettings } from './InvestmentCategorySettings';
 import { dividendHint, Editor } from './Editor';
 import { format, formatInvestmentAmount } from './display';
 import { AssetDetail, AssetDirectory, assetKinds, DayInvestmentList, InvestmentAllocation, InvestmentCalendar, marketValueTwd } from './InvestmentViews';
@@ -373,7 +373,7 @@ export function App() {
       {tab === 'more' && <>
         {!morePage && <nav className="app-menu-rows" aria-label="更多功能">
           <MoreMenuRow icon="trend" title="標的與保單" detail="股票、基金和保單持有紀錄" onClick={() => setMorePage('assets')} />
-          <MoreMenuRow icon="settings" title="記帳分類設定" detail="股利收入與匯費支出的預設分類" onClick={() => {
+          <MoreMenuRow icon="settings" title="記帳分類設定" detail="產生新記帳的預設收入與支出分類" onClick={() => {
             setMorePage('categories');
             if (!money) void run(loadMoney);
           }} />
@@ -388,9 +388,9 @@ export function App() {
             snap={snap} shortages={positions.shortages} onOpen={open} onEdit={() => setAsset(selectedAsset)} onBack={() => setAssetId('')} />
           : <AssetDirectory assets={snap.assets} positions={positions.positions} onOpen={openAsset} onNew={() => setAsset({ ...blankAsset })} />)}
         {morePage === 'categories' && (money
-          ? <DividendCategorySettings money={money} busy={busy} onSave={async (defaults) => {
+          ? <InvestmentCategorySettings money={money} busy={busy} onSave={async (defaults) => {
             await run(async () => {
-              await bridge.money.saveDividendCategoryDefaults(defaults);
+              await bridge.money.saveInvestmentCategoryDefaults(defaults);
               setMoney((current) => current ? { ...current, settings: { ...current.settings, ...defaults } } : current);
               setNotice('已儲存記帳分類設定。');
             });

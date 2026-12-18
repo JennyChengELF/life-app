@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import {
-  blankInvestEvent, canGenerateCash, dividendCategoryPaths, dividendEligibility, dividendEstimate, impliedInvestPrice, INVEST_KINDS, investCategory,
+  blankInvestEvent, canGenerateCash, investmentCategoryChoices, dividendEligibility, dividendEstimate, impliedInvestPrice, INVEST_KINDS, investCategory,
   fmtMoney, investDate, investIsDividend, investIsPurchase, investIsSale, investPolicyCashEstimate, investPurchaseAmounts,
   investUnitAmount, investmentMemo, txnCurrency, type InvestEvent, type InvestKind,
   type InvestSnapshot, type MoneySnapshot,
@@ -128,9 +128,9 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
   const implied = a && (investIsPurchase(draft) || investIsSale(draft)) ? impliedInvestPrice(draft, a) : null;
   const checkedEligible = dividendInputs.eligible?.checked === false ? null : draft.eligible;
   const eligibleDiff = dividendDifference(checkedEligible, eligible);
-  const root = a ? (isCashDividend && money && !draft.moneyId ? dividendCategoryPaths(money).income : investCategory(draft, a)) : '';
-  const candidates = money?.categories.filter((cat) => !cat.archived && cat.path !== root && (isCashDividend || cat.path.startsWith(`${root} / `)) &&
-    cat.kind === (investIsSale(draft) || isCashDividend ? '收入' : '支出')) ?? [];
+  const root = a ? investCategory(draft, a, money ?? undefined) : '';
+  const candidates = money ? investmentCategoryChoices(money, root, investIsSale(draft) || isCashDividend ? '收入' : '支出') : [];
+  const selectedCategory = draft.category && (draft.moneyId || draft.category === root || candidates.some((cat) => cat.path === draft.category)) ? draft.category : root;
   const generated = draft.moneyMode === 'generated';
   const showCash = gen && (fromMoney || generated) && !typePending;
   const showCashFields = showCash && fromMoney && !initial.id && !linking;
@@ -352,9 +352,9 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
         patch({ cashAccount: account?.name ?? '', cashCurrency: account?.currency ?? draft.cashCurrency });
       }}><option value="">選擇實際收付款帳戶</option>{money?.accounts.filter((x) => !x.archived || x.name === draft.cashAccount)
         .map((x) => <option key={x.id} value={x.name}>{x.name}（{x.currency}）</option>)}</select></label>
-      <label className="field">記帳分類<select value={draft.category || root} onChange={(e) => patch({ category: e.currentTarget.value })}>
+      <label className="field">記帳分類<select value={selectedCategory} onChange={(e) => patch({ category: e.currentTarget.value })}>
         <option value={root}>{root.replaceAll(' / ', '／')}</option>
-        {isCashDividend && draft.category && draft.category !== root && !candidates.some((cat) => cat.path === draft.category) &&
+        {draft.moneyId && draft.category && draft.category !== root && !candidates.some((cat) => cat.path === draft.category) &&
           <option value={draft.category}>{draft.category.replaceAll(' / ', '／')}</option>}
         {candidates.map((x) => <option key={x.id} value={x.path}>{x.path.replaceAll(' / ', '／')}</option>)}
       </select></label>
