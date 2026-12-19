@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { AccountSelect } from '@life/ui/account-select';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import {
   blankInvestEvent, canGenerateCash, investmentCategoryChoices, dividendEligibility, dividendEstimate, impliedInvestPrice, INVEST_KINDS, investCategory,
@@ -346,12 +347,12 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
     </p>}
     {text('note', '補充備註')}
     {showCashFields && <div className="invest-grid">
-      <label className="field">記帳帳戶<select required={showCash} value={draft.cashAccount} onChange={(e) => {
-        const account = money?.accounts.find((x) => x.name === e.currentTarget.value);
-        if (account && account.currency !== draft.cashCurrency) clearEstimateText('cashAmount');
-        patch({ cashAccount: account?.name ?? '', cashCurrency: account?.currency ?? draft.cashCurrency });
-      }}><option value="">選擇實際收付款帳戶</option>{money?.accounts.filter((x) => !x.archived || x.name === draft.cashAccount)
-        .map((x) => <option key={x.id} value={x.name}>{x.name}（{x.currency}）</option>)}</select></label>
+      <label className="field">記帳帳戶<AccountSelect accounts={money?.accounts ?? []} required={showCash} value={draft.cashAccount || null}
+        placeholder="選擇實際收付款帳戶" onChange={(name) => {
+          const account = money?.accounts.find((x) => x.name === name);
+          if (account && account.currency !== draft.cashCurrency) clearEstimateText('cashAmount');
+          patch({ cashAccount: account?.name ?? '', cashCurrency: account?.currency ?? draft.cashCurrency });
+        }} /></label>
       <label className="field">記帳分類<select value={selectedCategory} onChange={(e) => patch({ category: e.currentTarget.value })}>
         <option value={root}>{root.replaceAll(' / ', '／')}</option>
         {draft.moneyId && draft.category && draft.category !== root && !candidates.some((cat) => cat.path === draft.category) &&

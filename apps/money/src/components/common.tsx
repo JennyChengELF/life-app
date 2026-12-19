@@ -1,5 +1,6 @@
-import type { Account, MoneySnapshot, Person } from '@life/db';
-import { accountLabel } from '@life/db';
+import type { ComponentProps } from 'react';
+import type { MoneySnapshot, Person } from '@life/db';
+import { AccountSelect as SharedAccountSelect } from '@life/ui/account-select';
 import { DateSwitcher } from '@life/ui/date-switcher';
 import { PeopleFields, type PersonChoice } from '@life/ui/people-fields';
 
@@ -42,44 +43,10 @@ export function parseAmount(s: string): number | null {
 }
 export const amountText = (n: number | null | undefined) => (n == null || Number.isNaN(n) ? '' : String(n));
 
-/** 帳戶選單：依機構分組，停用的不出現（目前選的除外） */
-export function AccountSelect({
-  snap,
-  value,
-  onChange,
-  placeholder = '選擇帳戶',
-  extra,
-}: {
-  snap: MoneySnapshot;
-  value: string | null;
-  onChange: (v: string | null) => void;
-  placeholder?: string;
-  extra?: React.ReactNode;
-}) {
-  const list = snap.accounts.filter((a) => !a.archived || a.name === value);
-  const groups = new Map<string, Account[]>();
-  for (const a of list) {
-    const g = a.org ?? a.type;
-    groups.set(g, [...(groups.get(g) ?? []), a]);
-  }
-  return (
-    <select value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
-      <option value="">{placeholder}</option>
-      {[...groups].map(([g, accs]) => (
-        <optgroup key={g} label={g}>
-          {accs.map((a) => (
-            <option key={a.id} value={a.name}>
-              {accountLabel(a)}
-              {a.currency !== 'TWD' ? ` ${a.currency}` : ''}
-            </option>
-          ))}
-        </optgroup>
-      ))}
-      {extra}
-    </select>
-  );
+/** 帳戶選單：共用元件 `@life/ui/account-select`，記帳這邊沿用傳入整個快照的寫法 */
+export function AccountSelect({ snap, ...props }: { snap: MoneySnapshot } & Omit<ComponentProps<typeof SharedAccountSelect>, 'accounts'>) {
+  return <SharedAccountSelect accounts={snap.accounts} {...props} />;
 }
-
 
 export function moneyPersonChoice(person: Person): PersonChoice {
   // 記帳的既有交易以暱稱關聯，選擇器回傳暱稱，以保留原本資料格式。

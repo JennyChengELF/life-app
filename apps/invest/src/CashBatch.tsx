@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { canLinkInvestmentCash, investmentCashCandidates, investmentCategoryChoices, INVEST_KINDS, investDate, prepareInvestmentCashBatch,
   recentStores, toHHmm, txnCurrency, type InvestmentCashBatchDetails, type InvestSnapshot, type MoneySnapshot } from '@life/db';
+import { AccountSelect } from '@life/ui/account-select';
 import { BudgetSelect } from '@life/ui/budget-select';
 import { OrganizationPicker } from '@life/ui/organization-picker';
 import { TimeField } from '@life/ui/time-field';
@@ -79,11 +80,8 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
         <label className="field">{mode === 'existing' ? '記帳日期' : '扣款／入帳日'}<input type="date" value={date} disabled={busy}
           onChange={(e) => { setDateOverride(e.currentTarget.value); setMoneyId(''); }} /></label>
         {mode === 'new' && <TimeField allowEmpty value={time} onChange={setTime} disabled={busy} label="時間（選填，24 小時制）" />}
-        {mode === 'new' ? <label className="field">記帳帳戶<select value={account?.name ?? ''} disabled={busy || !money}
-          onChange={(e) => setAccountOverride(e.currentTarget.value)}>
-          <option value="">選擇帳戶</option>
-          {accounts.map((item) => <option key={item.id} value={item.name}>{item.name}（{item.currency}）</option>)}
-        </select></label> : <label className="field">既有記帳交易
+        {mode === 'new' ? <label className="field">記帳帳戶<AccountSelect accounts={money?.accounts ?? []} value={account?.name ?? null}
+          disabled={busy || !money} onChange={(name) => setAccountOverride(name ?? '')} /></label> : <label className="field">既有記帳交易
           <select value={existing?.id ?? ''} disabled={busy || !matching.length} onChange={(e) => setMoneyId(e.currentTarget.value)}>
             <option value="">{!date ? '請先選日期' : busy ? '讀取中…' : !money ? '無法讀取記帳資料'
               : matching.length ? '選擇已入帳的紀錄' : '這一天沒有可連結的記帳交易'}</option>

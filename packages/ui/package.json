@@ -21,6 +21,7 @@
     "./organization-picker": "./src/OrganizationPicker.tsx",
     "./currency-select": "./src/CurrencySelect.tsx",
     "./budget-select": "./src/BudgetSelect.tsx",
+    "./account-select": "./src/AccountSelect.tsx",
     "./conditions": "./src/Conditions.tsx",
     "./google-connect-prompt": "./src/GoogleConnectPrompt.tsx",
     "./icon": "./src/Icon.tsx"
