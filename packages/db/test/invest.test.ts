@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   accountBalance, blankAsset, blankInvestEvent, dividendEligibility, dividendEstimate, impliedInvestPrice,
-  INVESTMENT_CATEGORY_FIELDS, InvestMoney, investmentCashInput, investmentCategoryChoices, investCategory, investPortfolio, investPurchaseAmounts, LocalBackend, memoryStorage, monthStats,
+  INVESTMENT_CATEGORY_FIELDS, InvestMoney, investmentCashCandidates, investmentCashInput, investmentCategoryChoices, investCategory, investPortfolio, investPurchaseAmounts, LocalBackend, memoryStorage, monthStats,
   investPolicyCashEstimate, investUnitAmount, prepareInvestmentCashBatch, startOfDay, toHHmm, type InvestAsset, type InvestEvent,
 } from '../src';
 
@@ -23,6 +23,19 @@ async function setup() {
 }
 
 describe('投資 APP', () => {
+  it('產生記帳清單依扣款／入帳日排序（未填用交易日），排除實扣金額明確為 0 的紀錄', () => {
+    const rows = [
+      event({ id: 'late', tradeDate: '2020-07-05', cashDate: '2020-07-20', cashAmount: 100 }),
+      event({ id: 'zero', tradeDate: '2020-07-01', cashDate: '2020-07-02', cashAmount: 0 }),
+      event({ id: 'noCash', tradeDate: '2020-07-10', cashAmount: null }),
+      event({ id: 'early', tradeDate: '2020-07-08', cashDate: '2020-07-03', cashAmount: 50 }),
+      event({ id: 'sameDay', tradeDate: '2020-07-01', cashDate: '2020-07-20', cashAmount: 30 }),
+      event({ id: 'linked', cashDate: '2020-07-01', cashAmount: 10, moneyId: 'm1' }),
+      event({ id: 'swZero', kind: 'switch', tradeDate: '2020-07-01', externalFee: 0 }),
+    ];
+    expect(investmentCashCandidates(rows).map((row) => row.id)).toEqual(['early', 'noCash', 'late', 'sameDay']);
+  });
+
   it('補齊較早的買進時重算；移動平均成本含買進費用，賣出費用不重算持有單價', () => {
     const sale = event({ id: 'sell', kind: 'sell', tradeDate: '2020-08-01', quantity: 1, price: 130, fee: 4, tax: 1 });
     expect(investPortfolio([stock], [sale], end).shortages.has(sale.id)).toBe(true);

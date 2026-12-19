@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { canGenerateCash, canLinkInvestmentCash, investmentCategoryChoices, INVEST_KINDS, investDate, prepareInvestmentCashBatch,
+import { canLinkInvestmentCash, investmentCashCandidates, investmentCategoryChoices, INVEST_KINDS, investDate, prepareInvestmentCashBatch,
   recentStores, toHHmm, txnCurrency, type InvestmentCashBatchDetails, type InvestSnapshot, type MoneySnapshot } from '@life/db';
 import { BudgetSelect } from '@life/ui/budget-select';
 import { OrganizationPicker } from '@life/ui/organization-picker';
@@ -24,7 +24,7 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
   const [store, setStore] = useState<string | null>(null);
   const [budgetIds, setBudgetIds] = useState<Record<string, string>>({});
   const budgets = money?.budgets.filter((budget) => !budget.archived) ?? [];
-  const candidates = snap.events.filter((row) => !row.moneyId && !row.pending && !row.removePending && canGenerateCash(row));
+  const candidates = investmentCashCandidates(snap.events);
   const rows = candidates.filter((row) => selected.includes(row.id));
   const first = rows[0];
   const dividend = rows.length === 1 && first.kind === 'dividend' ? first : undefined;

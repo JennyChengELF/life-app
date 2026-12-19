@@ -64,6 +64,16 @@ export function canGenerateCash(e: InvestEvent) {
   return investIsPurchase(e) || investIsSale(e) || e.kind === 'dividend' || (e.kind === 'switch' && !!e.externalFee);
 }
 
+// 「產生記帳」待產生清單。
+// （2026-12-18 使用者決定：實扣／實收金額明確為 0 的不列出，未填金額仍保留；實扣金額已含另扣費用。）
+// （2026-12-18 使用者決定：依扣款／入帳日由舊到新排序，未填時用投資交易日期；同一天維持原本順序。）
+export function investmentCashCandidates(events: InvestEvent[]) {
+  const sortDate = (e: InvestEvent) => e.cashDate || e.tradeDate;
+  return events
+    .filter((e) => !e.moneyId && !e.pending && !e.removePending && canGenerateCash(e) && e.cashAmount !== 0)
+    .sort((a, b) => sortDate(a).localeCompare(sortDate(b)));
+}
+
 export function investmentsForMoney(events: InvestEvent[], moneyId: string) {
   return events.filter((event) => event.moneyId === moneyId && !event.removePending);
 }
