@@ -54,8 +54,9 @@
 .hint.warn { color: var(--warn); }
 .problems { color: var(--danger); }
 .subbox { background: var(--bg); border-radius: 10px; padding: 10px; margin-bottom: 10px; }
-.funding-line { margin-bottom: 6px; }
-.funding-line select { flex: 2; min-width: 0; }
+.funding-line { margin-bottom: 6px; flex-wrap: wrap; }
+.funding-line .account-field { flex: 2; min-width: 0; margin: 0; }
+.funding-line .account-field.picking { flex-basis: 100%; }
 .card-payment-row { border-top: 1px solid var(--line); padding: 10px 2px; }
 .card-payment-check { align-items: flex-start; margin-bottom: 3px; }
 .card-payment-check span { display: flex; flex-direction: column; gap: 1px; }

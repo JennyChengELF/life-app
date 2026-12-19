@@ -5,6 +5,7 @@ import {
   accountBalance,
   accountDelta,
   accountLabel,
+  accountMatches,
   advancePaymentAmount,
   canCopyTxn,
   categoryBreakdown,
@@ -102,6 +103,21 @@ function roundTrip(f: EntryForm) {
   };
   return { t, txn, back: txnToForm(txn) };
 }
+
+describe('帳戶搜尋', () => {
+  const card = { name: '旅遊卡', org: '測試銀行', last4: '1234', currency: 'TWD' };
+  const usd = { name: '外幣活存', org: '測試銀行', last4: null, currency: 'USD' };
+  it('比對名稱、機構、後四碼、幣別，部分文字、不分大小寫，每個字都要對到', () => {
+    expect(accountMatches(card, '旅遊')).toBe(true);
+    expect(accountMatches(card, '測試')).toBe(true);
+    expect(accountMatches(card, '234')).toBe(true);
+    expect(accountMatches(usd, 'usd')).toBe(true);
+    expect(accountMatches(usd, '測試 usd')).toBe(true);
+    expect(accountMatches(card, '測試 usd')).toBe(false);
+    expect(accountMatches(card, '  ')).toBe(true);
+    expect(accountMatches(usd, '1234')).toBe(false);
+  });
+});
 
 describe('金額', () => {
   it('平分：零頭由付錢的人負擔', () => {

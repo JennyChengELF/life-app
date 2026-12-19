@@ -169,10 +169,7 @@ function OrphanBatch({ api, snap, list }: { api: MoneyApi; snap: MoneySnapshot; 
             <PersonSelect label="誰幫我付" people={snap.people} value={head.paidBy} onChange={(v) => set({ paidBy: v })}
               onAdd={(nickname, fullName) => api.run((s) => s.addPerson(nickname, fullName))} busy={api.busy} />
           ) : (
-            <label className="field">
-              帳戶
-              <AccountSelect snap={snap} value={head.account} onChange={(v) => set({ account: v })} />
-            </label>
+            <AccountSelect label="帳戶" snap={snap} value={head.account} onChange={(v) => set({ account: v })} />
           )}
           <OrganizationPicker label="店家 / 對象（可不填）" value={head.store} organizations={snap.orgs} busy={api.busy}
             onSelect={(org) => set({ store: org?.name ?? null })} onCreate={(name) => { set({ store: name }); return true; }} />

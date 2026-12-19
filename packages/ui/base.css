@@ -210,6 +210,11 @@ button.link { border: 0; background: none; color: var(--accent); padding: 4px 6p
 .organization-picker .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .organization-field button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
 .organization-picker .organization-add { color: var(--accent); border-style: dashed; }
+/* 帳戶選單（2026-12-19）：比照店家／對象欄位，依機構分組的帳戶按鈕 */
+.account-field { position: relative; }
+.account-field .organization-selected { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.account-picker .account-group { display: grid; gap: 4px; }
+.account-required { position: absolute; left: 12px; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 .check { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .check input { width: 18px; height: 18px; }
 

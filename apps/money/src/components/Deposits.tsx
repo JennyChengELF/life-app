@@ -100,10 +100,7 @@ function OpenForm({ api, snap, acc, onDone }: { api: MoneyApi; snap: MoneySnapsh
   return (
     <div className="subbox">
       <h2>開定存（{acc.name}）</h2>
-      <label className="field">
-        從哪個帳戶轉過來
-        <AccountSelect snap={snap} value={from} onChange={setFrom} />
-      </label>
+      <AccountSelect label="從哪個帳戶轉過來" snap={snap} value={from} onChange={setFrom} />
       <div className="row">
         <label className="field" style={{ flex: 2 }}>
           本金（{acc.currency}）
@@ -196,10 +193,7 @@ function MaturityForm({ api, snap, acc, dep, kind, onDone }: { api: MoneyApi; sn
       </label>
       {kind === 'close' ? (
         <>
-          <label className="field">
-            本金和利息轉回哪個帳戶
-            <AccountSelect snap={snap} value={to} onChange={setTo} />
-          </label>
+          <AccountSelect label="本金和利息轉回哪個帳戶" snap={snap} value={to} onChange={setTo} />
           <label className="field">
             解約日
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
@@ -226,10 +220,7 @@ function MaturityForm({ api, snap, acc, dep, kind, onDone }: { api: MoneyApi; sn
             </button>
           </div>
           {interestTo === 'account' && (
-            <label className="field">
-              利息存到哪個帳戶
-              <AccountSelect snap={snap} value={to} onChange={setTo} />
-            </label>
+            <AccountSelect label="利息存到哪個帳戶" snap={snap} value={to} onChange={setTo} />
           )}
         </>
       )}

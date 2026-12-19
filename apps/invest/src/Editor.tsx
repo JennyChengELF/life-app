@@ -347,12 +347,12 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
     </p>}
     {text('note', '補充備註')}
     {showCashFields && <div className="invest-grid">
-      <label className="field">記帳帳戶<AccountSelect accounts={money?.accounts ?? []} required={showCash} value={draft.cashAccount || null}
+      <AccountSelect label="記帳帳戶" accounts={money?.accounts ?? []} required={showCash} value={draft.cashAccount || null}
         placeholder="選擇實際收付款帳戶" onChange={(name) => {
           const account = money?.accounts.find((x) => x.name === name);
           if (account && account.currency !== draft.cashCurrency) clearEstimateText('cashAmount');
           patch({ cashAccount: account?.name ?? '', cashCurrency: account?.currency ?? draft.cashCurrency });
-        }} /></label>
+        }} />
       <label className="field">記帳分類<select value={selectedCategory} onChange={(e) => patch({ category: e.currentTarget.value })}>
         <option value={root}>{root.replaceAll(' / ', '／')}</option>
         {draft.moneyId && draft.category && draft.category !== root && !candidates.some((cat) => cat.path === draft.category) &&

@@ -847,6 +847,15 @@ export interface MoneyRefs {
 
 /** 帳戶顯示名稱：有後幾碼就加在後面（例：大戶卡（5009）） */
 export const accountLabel = (a: Pick<Account, 'name' | 'last4'>) => (a.last4 ? `${a.name}（${a.last4}）` : a.name);
+/**
+ * 依關鍵字找帳戶：空白分開的每個字都要對到名稱、機構、卡號後幾碼或幣別其中之一，不分大小寫。
+ * （2026-12-19 使用者決定：選帳戶時比對名稱、機構、後四碼、幣別，打部分文字即可。）
+ */
+export function accountMatches(a: Pick<Account, 'name' | 'org' | 'last4' | 'currency'>, query: string) {
+  const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const fields = [a.name, a.org, a.last4, a.currency].filter(Boolean).map((x) => String(x).toLocaleLowerCase());
+  return words.every((word) => fields.some((field) => field.includes(word)));
+}
 
 /** 這筆交易的幣別：有帳戶看帳戶，沒帳戶看交易自己填的（空白 = TWD） */
 export function txnCurrency(t: Pick<TxnInput, 'account' | 'currency' | 'origCurrency'>, accounts: Pick<Account, 'name' | 'currency'>[]): string {

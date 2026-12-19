@@ -739,7 +739,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                   <div className="field">{f.mode === '支出' ? '付款明細' : '收款明細'}</div>
                   {fundingRows.map((row, i) => (
                     <div className="row funding-line" key={i}>
-                      <AccountSelect snap={snap} value={row.account} onChange={(account) => setFunding(i === 0 ? account : firstAccount, { payments: fundingRows.map((x, j) => i === j ? { ...x, account } : x) })} />
+                      <AccountSelect ariaLabel={`${f.mode === '支出' ? '付款' : '收款'}帳戶 ${i + 1}`} snap={snap} value={row.account} onChange={(account) => setFunding(i === 0 ? account : firstAccount, { payments: fundingRows.map((x, j) => i === j ? { ...x, account } : x) })} />
                       <AmountInput value={row.amount} onChange={(amount) => set({ payments: fundingRows.map((x, j) => i === j ? { ...x, amount } : x) })} />
                       {fundingRows.length > 2 && <button type="button" className="x-btn" aria-label="移除付款方式" onClick={() => setFunding(i === 0 ? fundingRows[1].account : firstAccount, { payments: fundingRows.filter((_, j) => i !== j) })}>✕</button>}
                     </div>
@@ -760,9 +760,8 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
 
           {f.mode === '支出' && (
             <>
-              {!splitPayment && <label className="field">
-                付款
-                <AccountSelect
+              {!splitPayment && <AccountSelect
+                  label="付款"
                   snap={snap}
                   value={paidByMode ? PAID_BY : f.account}
                   onChange={(v) => {
@@ -775,9 +774,8 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                       setFunding(v, { account: v, paidBy: null, currency: null, agreedRate: null });
                     }
                   }}
-                  extra={<option value={PAID_BY}>朋友先幫我付⋯</option>}
-                />
-              </label>}
+                  extraChoices={[{ value: PAID_BY, label: '朋友先幫我付⋯' }]}
+                />}
               {paidByMode && (
                 <>
                   <PersonSelect label="誰先付" people={snap.people} value={f.paidBy} onChange={(v) => set({ paidBy: v })} onAdd={addPerson} busy={api.busy} />
@@ -879,10 +877,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
 
           {f.mode === '收入' && (
             <>
-              {!splitPayment && <label className="field">
-                存入帳戶
-                <AccountSelect snap={snap} value={f.account} onChange={(v) => setFunding(v, { account: v })} />
-              </label>}
+              {!splitPayment && <AccountSelect label="存入帳戶" snap={snap} value={f.account} onChange={(v) => setFunding(v, { account: v })} />}
               {storePicker('收入')}
               {catRows('收入')}
               {counterCatRows('支出')}
@@ -892,10 +887,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
 
           {f.mode === '轉帳' && (
             <>
-              <label className="field">
-                從
-                <AccountSelect snap={snap} value={f.account} onChange={(v) => set({ account: v })} placeholder="轉出帳戶" />
-              </label>
+              <AccountSelect label="從" snap={snap} value={f.account} onChange={(v) => set({ account: v })} placeholder="轉出帳戶" />
               <div className="subbox">
                 <label className="check">
                   <input
@@ -914,10 +906,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                 <MultiCardPayment snap={snap} form={f} current={txn ?? null} onChange={set} />
               ) : (
                 <>
-                  <label className="field">
-                    到
-                    <AccountSelect snap={snap} value={f.toAccount} onChange={(v) => set({ toAccount: v })} placeholder="轉入帳戶" />
-                  </label>
+                  <AccountSelect label="到" snap={snap} value={f.toAccount} onChange={(v) => set({ toAccount: v })} placeholder="轉入帳戶" />
                   <label className="field">
                     金額{from ? `（${from.currency}）` : ''}
                     <AmountInput value={f.amount} onChange={(n) => set({ amount: n })} />
@@ -956,16 +945,13 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                 onChange={(v) => set({ person: v, settles: [], debtDraft: undefined, ...(settlements.length || debtDraft.selected.length ? { amount: null } : {}) })} onAdd={addPerson} busy={api.busy} />
               {!settlements.length && !debtDraft.selected.length && balanceHint()}
               {f.mode !== '不用還了' ? (
-                <label className="field">
-                  {actualSide === '我還他' ? '從哪個帳戶出' : '存入哪個帳戶'}
-                  <AccountSelect snap={snap} value={f.account} onChange={(v) => {
+                <AccountSelect label={actualSide === '我還他' ? '從哪個帳戶出' : '存入哪個帳戶'} snap={snap} value={f.account} onChange={(v) => {
                     if (settlements.length) return updateSettlements(settlements, v);
                     const nextCurrency = snap.accounts.find((a) => a.name === v)?.currency ?? debtDraft.currency ?? 'TWD';
                     if (nextCurrency === repaymentCurrency || !debtDraft.selected.length) return set({ account: v });
                     set({ account: v, amount: null, debtDraft: { ...debtDraft, difference: null, differenceCategory: null,
                       selected: debtDraft.selected.map(({ line }) => ({ line, rate: null })) } });
                   }} />
-                </label>
               ) : (
                 <>
                   <label className="field">
