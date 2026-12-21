@@ -192,11 +192,12 @@ export function App() {
   const api = useBujo();
   const now = useClock();
   const today = toDateKey(now);
-  const [tab, setTab] = useState<Tab>('calendar');
-  const [morePage, setMorePage] = useState<MorePage | null>(null);
+  const [tab, setTab] = useState<Tab>(() => location.hash.startsWith('#schedule/') ? 'more' : 'calendar');
+  const [morePage, setMorePage] = useState<MorePage | null>(() => location.hash.startsWith('#schedule/') ? 'schedules' : null);
   const [date, setDate] = useState(() => parseDateText(new URLSearchParams(location.search).get('date') ?? '') ?? today);
   const [month, setMonth] = useState(today.slice(0, 7));
-  const [editor, setEditor] = useState<Editor | null>(null);
+  const [editor, setEditor] = useState<Editor | null>(() => location.hash.startsWith('#task/') ? { kind: 'details', id: decodeURIComponent(location.hash.slice(6)) }
+    : location.hash.startsWith('#schedule/') ? { kind: 'schedule', id: decodeURIComponent(location.hash.slice(10)) } : null);
   const [dirty, setDirty] = useState(false);
   const { snap } = api;
   const entries = useMemo(() => snap ? bujoOccurrences(snap, date > today ? date : today) : [], [snap, date, today]);
@@ -275,7 +276,7 @@ export function App() {
             <tbody>{counts.map((row) => <tr key={row.seriesId}><th scope="row">{row.title}</th><td>{row.completed}</td><td>{row.missed}</td></tr>)}</tbody>
           </table> : <p className="muted">這個月沒有已出現的重複待辦。</p>}
         </section>}
-        {tab === 'more' && (editor?.kind === 'schedule'
+        {tab === 'more' && (editor?.kind === 'schedule' && schedules.some(({ id }) => id === editor.id)
           ? <TaskEditor api={api} date={date} schedule={schedules.find(({ id }) => id === editor.id)}
             onDirty={() => setDirty(true)} onClose={() => {
               if (!dirty || confirm('確定要放棄修改嗎？')) close();

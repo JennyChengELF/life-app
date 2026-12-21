@@ -67,7 +67,7 @@ export function OrganizationPicker<Choice extends OrganizationChoice>({
           {matches.map((choice) => <button type="button" key={choice.name} className={`chip${choice.name === value ? ' active' : ''}`}
             disabled={blocked} onClick={() => { onSelect(choice); close(); }}>{choice.name}</button>)}
           {text && !exact && <button type="button" className="chip organization-add" disabled={blocked} onClick={() => void create()}>＋ 新增「{text}」</button>}
-          {text && onUseCustom && <button type="button" className="link small" disabled={blocked} onClick={() => { onUseCustom(text); close(); }}>僅填「{text}」</button>}
+          {text && onUseCustom && !exact?.archived && <button type="button" className="link small" disabled={blocked} onClick={() => { onUseCustom(text); close(); }}>僅填「{text}」</button>}
           {value && <button type="button" className="link small" disabled={blocked} onClick={close}>取消</button>}
         </div>
         {exact && !allowed.has(exact.name) && <small className="field-help">這個名稱已存在，目前無法在此欄位選取。</small>}

@@ -243,6 +243,27 @@ export class BujoStore {
     return results;
   }
 
+  private readTasks(tasks: TableRow[], issues: string[]) {
+    return this.read<BujoTask>('bujoTasks', tasks, issues, (row) => {
+      const fields = readFields(row);
+      const startDate = date(row.values.startDate), dueDate = date(row.values.dueDate);
+      const completedDate = date(row.values.completedDate);
+      if (!fields.title || !startDate || !dueDate || startDate > dueDate || (completedDate && completedDate < startDate)) return null;
+      return { ...fields, startDate, dueDate, completedDate };
+    });
+  }
+
+  private readSchedules(schedules: TableRow[], issues: string[]) {
+    return this.read<BujoSchedule>('bujoSchedules', schedules, issues, (row, id) => {
+      const v = row.values, fields = readFields(row);
+      const weekday = v.weekday, time = text(v.time) || '00:00';
+      const effectiveAt = v.effectiveAt ?? v.createdAt;
+      if (!fields.title || typeof weekday !== 'number' || !validWeekday(weekday)
+        || !validTime(time) || typeof effectiveAt !== 'number' || !Number.isFinite(effectiveAt)) return null;
+      return { ...fields, seriesId: text(v.seriesId) || id, weekday, time, effectiveAt, stopped: v.stopped === true };
+    });
+  }
+
   async load(): Promise<BujoSnapshot> {
     const [tasks, schedules, completions, calendarCompletions, tags, calendar, organizations] = await Promise.all([
       this.backend.read('bujoTasks'), this.backend.read('bujoSchedules'),
@@ -252,21 +273,8 @@ export class BujoStore {
     ]);
     const issues: string[] = [];
     const [parsedTasks, parsedSchedules, parsedCompletions, parsedCalendarCompletions] = await Promise.all([
-      this.read<BujoTask>('bujoTasks', tasks, issues, (row) => {
-        const fields = readFields(row);
-        const startDate = date(row.values.startDate), dueDate = date(row.values.dueDate);
-        const completedDate = date(row.values.completedDate);
-        if (!fields.title || !startDate || !dueDate || startDate > dueDate || (completedDate && completedDate < startDate)) return null;
-        return { ...fields, startDate, dueDate, completedDate };
-      }),
-      this.read<BujoSchedule>('bujoSchedules', schedules, issues, (row, id) => {
-        const v = row.values, fields = readFields(row);
-        const weekday = v.weekday, time = text(v.time) || '00:00';
-        const effectiveAt = v.effectiveAt ?? v.createdAt;
-        if (!fields.title || typeof weekday !== 'number' || !validWeekday(weekday)
-          || !validTime(time) || typeof effectiveAt !== 'number' || !Number.isFinite(effectiveAt)) return null;
-        return { ...fields, seriesId: text(v.seriesId) || id, weekday, time, effectiveAt, stopped: v.stopped === true };
-      }),
+      this.readTasks(tasks, issues),
+      this.readSchedules(schedules, issues),
       this.read<BujoCompletion>('bujoCompletions', completions, issues, (row) => {
         const scheduleId = text(row.values.scheduleId);
         const occurrenceDate = date(row.values.occurrenceDate), completedDate = date(row.values.completedDate);
@@ -291,6 +299,14 @@ export class BujoStore {
       tasks: parsedTasks, schedules: parsedSchedules, completions: parsedCompletions, tags, issues,
       calendar, calendarCompletions: parsedCalendarCompletions, organizations,
     };
+  }
+
+  /** 綜合店家頁只讀待辦及週期待辦，不需載入完成紀錄、行事曆與其他共用清單。 */
+  async loadOrganizationTasks() {
+    const [tasks, schedules] = await Promise.all([this.backend.read('bujoTasks'), this.backend.read('bujoSchedules')]);
+    const issues: string[] = [];
+    const [parsedTasks, parsedSchedules] = await Promise.all([this.readTasks(tasks, issues), this.readSchedules(schedules, issues)]);
+    return { tasks: parsedTasks, schedules: latestBujoSchedules(parsedSchedules) };
   }
 
   async saveTask(input: BujoTaskInput, existing?: BujoTask, now = Date.now()) {

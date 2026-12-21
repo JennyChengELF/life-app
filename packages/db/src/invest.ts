@@ -390,8 +390,7 @@ export class InvestStore {
     return load;
   }
 
-  private async loadNow(includeRemoved: boolean): Promise<InvestSnapshot> {
-    const [assets, events] = await Promise.all([this.backend.read('investAssets'), this.backend.read('investEvents')]);
+  private async readAssets(assets: TableRow[]): Promise<InvestAsset[]> {
     // （2026-11-27 使用者決定：直接在試算表建立的有代號標的也要可用。）
     const now = Date.now();
     const updates = assets.filter((row) => isActive(row) && text(row.values.symbol)).flatMap((row) => {
@@ -407,7 +406,18 @@ export class InvestStore {
       const byRow = new Map(updates.map((row) => [row.rowNumber, row.values]));
       for (const row of assets) Object.assign(row.values, byRow.get(row.rowNumber));
     }
-    const activeAssets = assets.filter(isActive).map(({ values }) => fromRow(blankAsset, values)).filter((a) => a.id && a.symbol);
+    return assets.filter(isActive).map(({ values }) => fromRow(blankAsset, values)).filter((a) => a.id && a.symbol);
+  }
+
+  /** 綜合店家頁僅需標的，不載入投資交易。 */
+  async loadAssets(): Promise<InvestAsset[]> {
+    return this.readAssets(await this.backend.read('investAssets'));
+  }
+
+  private async loadNow(includeRemoved: boolean): Promise<InvestSnapshot> {
+    const [assets, events] = await Promise.all([this.backend.read('investAssets'), this.backend.read('investEvents')]);
+    const activeAssets = await this.readAssets(assets);
+    const now = Date.now();
     // 畫面預設幣別不是舊交易可用的推算依據，補登只採用標的表實際填寫的幣別。
     const currencies = new Map(assets.map(({ values }) => [text(values.id), text(values.currency)]));
     const byId = new Map(activeAssets.map((asset) => [asset.id, { ...asset, currency: currencies.get(asset.id) ?? '' }]));

@@ -12,7 +12,7 @@ import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
 
 const HOME_URL = import.meta.env.DEV ? `http://${location.hostname}:5172/` : './';
 
-type AppKey = 'water' | 'health' | 'bowel' | 'money' | 'calendar' | 'period' | 'notes';
+type AppKey = 'water' | 'health' | 'bowel' | 'money' | 'calendar' | 'period' | 'notes' | 'bujo' | 'invest';
 type Tab = 'home' | 'more';
 
 // （2026-11-25 使用者決定：綜合首頁新增「更多」，集中管理資料與設定。）
@@ -25,7 +25,7 @@ const TABS: AppTabItem<Tab>[] = [
  * 各 APP 的網址：上線時在同一個網站的子路徑（water/、health/、bowel/）；
  * 開發時每個 APP 是不同的 port。網址有 ?local（本機測試模式）時一起帶過去。
  */
-const DEV_PORTS: Record<AppKey, number> = { water: 5173, health: 5174, bowel: 5175, money: 5176, calendar: 5177, period: 5178, notes: 5182 };
+const DEV_PORTS: Record<AppKey, number> = { water: 5173, health: 5174, bowel: 5175, money: 5176, calendar: 5177, period: 5178, bujo: 5180, invest: 5181, notes: 5182 };
 function appUrl(app: AppKey, hash = '', date?: string) {
   const params = new URLSearchParams();
   if (new URLSearchParams(location.search).has('local')) params.set('local', '');
@@ -42,7 +42,7 @@ function requestedDate() {
 export function App() {
   const hub = useHub();
   const [date, setDate] = useState(requestedDate);
-  const [tab, setTab] = useState<Tab>(() => location.hash === '#people' ? 'more' : 'home');
+  const [tab, setTab] = useState<Tab>(() => ['#people', '#organizations'].includes(location.hash) ? 'more' : 'home');
   const [editState, setEditState] = useState<EditState>('clean');
   const canLeave = () => editState !== 'saving' &&
     (editState === 'clean' || confirm('有尚未儲存的設定，確定要離開？'));

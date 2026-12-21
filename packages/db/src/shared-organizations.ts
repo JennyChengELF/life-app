@@ -15,19 +15,23 @@ function organizationOf(row: TableRow, id = String(row.values.id ?? '').trim()):
   return { id, name: nameOf(row), kind: String(row.values.kind ?? '').trim() || null, archived: row.values.archived === true };
 }
 
-export async function loadSharedOrganizations(backend: Backend, ensureIds = false): Promise<SharedOrganization[]> {
+export async function readOrganizationRows(backend: Backend, ensureIds = false): Promise<TableRow[]> {
   const rows = (await backend.read('hubOrganizations')).filter((row) => live(row) && nameOf(row));
   const fixes: RowUpdate[] = [];
   const now = Date.now();
-  const organizations = rows.map((row) => {
+  for (const row of rows) {
     const existing = String(row.values.id ?? '').trim();
-    if (existing || !ensureIds) return organizationOf(row, existing);
+    if (existing || !ensureIds) continue;
     const id = newId(now);
     fixes.push({ rowNumber: row.rowNumber, expectId: '', values: { id, createdAt: row.values.createdAt ?? now, updatedAt: now } });
-    return organizationOf(row, id);
-  });
+    row.values.id = id;
+  }
   if (fixes.length) await backend.update('hubOrganizations', fixes);
-  return organizations.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
+  return rows;
+}
+
+export async function loadSharedOrganizations(backend: Backend, ensureIds = false): Promise<SharedOrganization[]> {
+  return (await readOrganizationRows(backend, ensureIds)).map((row) => organizationOf(row)).sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
 }
 
 export async function addSharedOrganization(backend: Backend, rawName: string, kind: string | null = null, foreign = false): Promise<SharedOrganization> {
@@ -35,6 +39,7 @@ export async function addSharedOrganization(backend: Backend, rawName: string, k
   if (!name) throw new Error('請填店家／機構名稱');
   const create = async () => {
     const rows = (await backend.read('hubOrganizations')).filter(live);
+    if (rows.some((row) => row.values.renameTo === name)) throw new Error('這個機構正在同步改名，請到綜合完成同步');
     const existing = rows.find((row) => nameOf(row) === name);
     const now = Date.now();
     if (existing) {

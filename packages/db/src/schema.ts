@@ -34,7 +34,7 @@
 // 31：生活隨記獨立試算表（2026-12-13）
 // 32：記帳帳戶新增是否列入每月對帳清單（2026-12-16）
 // 33：投資現金股利保存產生記帳時的匯費分類（2026-12-16）
-export const SCHEMA_VERSION = 33;
+export const SCHEMA_VERSION = 34;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -703,6 +703,10 @@ export const TABLES = {
       { name: 'archived', type: 'bool', label: '停用（TRUE）' },
       { name: 'note', type: 'text', label: '備註' },
       ...systemCols,
+      { name: 'address', type: 'text', label: '地址（選填）' },
+      { name: 'phone', type: 'text', label: '電話（選填）' },
+      { name: 'website', type: 'text', label: '網站（選填）' },
+      { name: 'renameTo', type: 'text', label: '尚未完成同步的改名（APP 管理）' },
     ],
   },
   calendarGroups: {

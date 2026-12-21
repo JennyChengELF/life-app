@@ -12,6 +12,7 @@ import { startOfDay, todayKey, toDateKey } from './time';
 import { addSharedTag, loadSharedTags, readTagIds, writeTagIds, type SharedTag } from './shared-tags';
 import { addSharedPerson } from './shared-people';
 import { addSharedOrganization } from './shared-organizations';
+import { OrganizationDirectoryStore } from './organization-directory';
 import { debtAllocatedAmounts, openRepaymentDebts, parseDebtDetails, repaymentInput,
   type DebtRates, type DebtRepayment, type DebtRepaymentDraft } from './debt-repayment';
 
@@ -2127,7 +2128,7 @@ export class MoneyStore {
     }
 
     // 店家 / 對象不在機構清單裡（試算表直接填、匯入）→ 自動加進機構
-    const orgNames = new Set(orgs.map((o) => o.name));
+    const orgNames = new Set([...orgs.map((o) => o.name), ...orgRows.filter(isLive).map((row) => str(row.values.renameTo)).filter(Boolean)]);
     const newOrgs = [...new Set(txns.map((t) => t.store).filter((x): x is string => !!x && !orgNames.has(x)))];
     if (newOrgs.length) {
       let sort = Math.max(0, ...orgs.map((o) => o.sort ?? 0));
@@ -2764,28 +2765,10 @@ export class MoneyStore {
 
   /** 修改機構：改名時帳戶、交易店家與健檢醫院一起改（2026-11-23 使用者決定：健檢醫院使用共用機構） */
   async updateOrg(o: Org, patch: { name?: string; kind?: string | null; foreign?: boolean }) {
-    const snap = await this.fresh();
-    const now = Date.now();
-    const v: RowValues = { updatedAt: now };
-    const to = patch.name?.trim();
-    if (to !== undefined) {
-      if (!to) throw new Error('請填名稱');
-      if (to !== o.name && snap.orgs.some((x) => x.name === to)) throw new Error(`已經有「${to}」`);
-      v.name = to;
-    }
-    if (patch.kind !== undefined) v.kind = patch.kind || null;
-    if (patch.foreign !== undefined) v.foreign = patch.foreign || null;
-    await this.b.update('hubOrganizations', [{ rowNumber: o.rowNumber, values: v, expectId: o.id }]);
-    if (!to || to === o.name) return;
-    const accs = snap.accounts.filter((a) => a.org === o.name).map((a) => ({ rowNumber: a.rowNumber, values: { org: to, updatedAt: now }, expectId: a.id }));
-    if (accs.length) await this.b.update('moneyAccounts', accs);
-    const txs = snap.txns.filter((t) => t.store === o.name).map((t) => ({ rowNumber: t.rowNumber, values: { store: to, updatedAt: now }, expectId: t.id }));
-    if (txs.length) await this.b.update('moneyTransactions', txs);
-    const labRows = await this.b.read('healthLabReports');
-    const reports = labRows
-      .filter((r) => !r.empty && !r.values.deletedAt && r.values.place === o.name)
-      .map((r) => ({ rowNumber: r.rowNumber, values: { place: to, updatedAt: now }, expectId: String(r.values.id ?? '') }));
-    if (reports.length) await this.b.update('healthLabReports', reports);
+    const directory = new OrganizationDirectoryStore(this.b);
+    const original = (await directory.load()).find((item) => item.id === o.id);
+    if (!original || original.name !== o.name) throw new Error('機構已被修改，請重新整理');
+    await directory.save({ ...original, ...patch }, original);
   }
 
   // ── 定存單（2026-11-18 確認：每個幣別一個定存帳戶，裡面放多張定存單） ──

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Backend, BowelSnapshot, CalendarSnapshot, HealthSnapshot, HubSnapshot, HubTimelineKind, MoneySnapshot, PersonDirectoryChoice, PersonDirectoryChoiceKind, PersonDirectoryDraft, TaiwanCalendarResource, WaterSnapshot } from '@life/db';
-import { AuthError, BowelStore, CalendarStore, GoogleAuth, HealthStore, HubStore, installTaiwanCalendarResource, LifeNoteStore, LocalBackend, MoneyStore, PersonDirectoryStore, SheetsBackend, WaterStore } from '@life/db';
+import type { Backend, BowelSnapshot, CalendarSnapshot, HealthSnapshot, HubSnapshot, HubTimelineKind, MoneySnapshot, OrganizationDetails, PersonDirectoryChoice, PersonDirectoryChoiceKind, PersonDirectoryDraft, TaiwanCalendarResource, WaterSnapshot } from '@life/db';
+import { AuthError, BowelStore, BujoStore, CalendarStore, GoogleAuth, HealthStore, HubStore, installTaiwanCalendarResource, InvestStore, LifeNoteStore, LocalBackend, MoneyStore, openOrganizationFile, OrganizationDirectoryStore, PersonDirectoryStore, SheetsBackend, WaterStore } from '@life/db';
 
 const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? '';
 /** 網址加 ?local 可強制用本機測試模式 */
@@ -13,10 +13,10 @@ export type Status = 'starting' | 'need-connect' | 'loading' | 'ready' | 'error'
  * 首頁只顯示（讀取時和各 APP 一樣會補齊試算表）；要新增 / 修改就跳到那個 APP。
  */
 export function useHub() {
-  const { backend, auth, water, health, bowel, money, calendar, hubStore, directory } = useMemo(() => {
+  const { backend, auth, water, health, bowel, money, calendar, hubStore, directory, organizations, bujo, investments } = useMemo(() => {
     const auth = CLIENT_ID && !FORCE_LOCAL ? new GoogleAuth(CLIENT_ID) : null;
     const backend: Backend = auth ? new SheetsBackend(auth) : new LocalBackend();
-    return { backend, auth, water: new WaterStore(backend, 'hub'), health: new HealthStore(backend, 'hub'), bowel: new BowelStore(backend, 'hub'), money: new MoneyStore(backend, 'hub'), calendar: new CalendarStore(backend), hubStore: new HubStore(backend), directory: new PersonDirectoryStore(backend) };
+    return { backend, auth, water: new WaterStore(backend, 'hub'), health: new HealthStore(backend, 'hub'), bowel: new BowelStore(backend, 'hub'), money: new MoneyStore(backend, 'hub'), calendar: new CalendarStore(backend), hubStore: new HubStore(backend), directory: new PersonDirectoryStore(backend), organizations: new OrganizationDirectoryStore(backend), bujo: new BujoStore(backend), investments: new InvestStore(backend) };
   }, []);
 
   const [status, setStatus] = useState<Status>('starting');
@@ -32,6 +32,8 @@ export function useHub() {
   const initPromise = useRef<Promise<void> | null>(null);
   const taiwanCalendarPromise = useRef<Promise<void> | null>(null);
   const loadedAt = useRef(0);
+  const organizationTasks = useRef<ReturnType<BujoStore['loadOrganizationTasks']> | null>(null);
+  const organizationAssets = useRef<ReturnType<InvestStore['loadAssets']> | null>(null);
 
   const load = useCallback(async () => {
     if (!initPromise.current) {
@@ -59,6 +61,8 @@ export function useHub() {
     setWaterSnap(w);
     setHealthSnap(h);
     setBowelSnap(b);
+    organizationTasks.current = null;
+    organizationAssets.current = null;
     loadedAt.current = Date.now();
     setStatus('ready');
     setError(null);
@@ -152,5 +156,35 @@ export function useHub() {
   }, [directory, money]);
   const updatePersonChoice = useCallback((kind: PersonDirectoryChoiceKind, original: PersonDirectoryChoice, draft: PersonDirectoryChoice) =>
     directory.updateChoice(kind, original, draft), [directory]);
-  return { mode: backend.kind, status, waterSnap, healthSnap, bowelSnap, moneySnap, hubSnap, calendarSnap, calendarError, error, busy, connect, refresh, saveTimelineKinds, saveAppOrder, loadPeople, loadPersonNotes, savePerson, updatePersonChoice, fileUrl: () => backend.fileUrl('hub') };
+  const loadOrganizations = useCallback(() => organizations.load(), [organizations]);
+  const loadOrganizationTasks = useCallback(() => {
+    // 2026-12-19 使用者決定：切到相關待辦才讀取，換店家或分頁沿用快照。
+    if (!organizationTasks.current) organizationTasks.current = (async () => {
+      if (!await openOrganizationFile(backend, 'bujo')) return { tasks: [], schedules: [] };
+      return bujo.loadOrganizationTasks();
+    })().catch((cause) => { organizationTasks.current = null; throw cause; });
+    return organizationTasks.current;
+  }, [backend, bujo]);
+  const loadOrganizationAssets = useCallback(() => {
+    if (!organizationAssets.current) organizationAssets.current = (async () => {
+      if (!await openOrganizationFile(backend, 'invest')) return [];
+      return investments.loadAssets();
+    })().catch((cause) => { organizationAssets.current = null; throw cause; });
+    return organizationAssets.current;
+  }, [backend, investments]);
+  const saveOrganization = useCallback(async (draft: OrganizationDetails, original: OrganizationDetails | null) => {
+    const id = await organizations.save(draft, original);
+    const name = draft.name.trim();
+    if (original && name !== original.name) {
+      const from = original.name;
+      setMoneySnap((snap) => snap && { ...snap, accounts: snap.accounts.map((a) => a.org === from ? { ...a, org: name } : a),
+        txns: snap.txns.map((t) => t.store === from ? { ...t, store: name } : t) });
+      setHealthSnap((snap) => snap && { ...snap, labReports: snap.labReports.map((report) => report.place === from ? { ...report, place: name } : report) });
+      const rename = (event: CalendarSnapshot['events'][number]) => ({ ...event, startPlace: event.startPlace === from ? name : event.startPlace, endPlace: event.endPlace === from ? name : event.endPlace });
+      setCalendarSnap((snap) => snap && { ...snap, events: snap.events.map(rename), recurrenceMasters: snap.recurrenceMasters.map(rename) });
+      organizationAssets.current = null;
+    }
+    return id;
+  }, [organizations]);
+  return { mode: backend.kind, status, waterSnap, healthSnap, bowelSnap, moneySnap, hubSnap, calendarSnap, calendarError, error, busy, connect, refresh, saveTimelineKinds, saveAppOrder, loadPeople, loadPersonNotes, savePerson, updatePersonChoice, loadOrganizations, loadOrganizationTasks, loadOrganizationAssets, saveOrganization, fileUrl: () => backend.fileUrl('hub') };
 }

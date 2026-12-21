@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Account, AccountType, MoneySnapshot } from '@life/db';
-import { ACCOUNT_TYPES, isMonthlyReconcileAccount, ORG_KINDS } from '@life/db';
+import { ACCOUNT_TYPES, isMonthlyReconcileAccount } from '@life/db';
 import type { MoneyApi } from '../useMoney';
 import { amountText, moneyPersonChoice, parseAmount } from './common';
 import { Icon } from '@life/ui/icon';
@@ -199,7 +199,7 @@ function GiftCategorySettings({ api, snap }: { api: MoneyApi; snap: MoneySnapsho
   </section>;
 }
 
-export type MoneySettingSection = 'people' | 'stores' | 'settings' | 'data';
+export type MoneySettingSection = 'people' | 'settings' | 'data';
 export function SettingsView({ api, snap, section, onBack }: { api: MoneyApi; snap: MoneySnapshot; section: MoneySettingSection; onBack: () => void }) {
   const url = api.fileUrl();
   return (
@@ -233,47 +233,6 @@ export function SettingsView({ api, snap, section, onBack }: { api: MoneyApi; sn
           ))}
         <AddPersonFields people={snap.people.map(moneyPersonChoice)} busy={api.busy}
           onAdd={(nickname, fullName) => api.run((s) => s.addPerson(nickname, fullName))} />
-      </section>}
-
-      {section === 'stores' && snap.orgs.length > 0 && (
-        <section className="card">
-          <h2>店家 / 機構</h2>
-          <p className="hint">記帳的店家 / 對象、帳戶的銀行都在這裡（存在「生活APP-綜合」）。記帳時輸入新的店家會自動加進來。</p>
-          <details>
-            <summary>全部 {snap.orgs.length} 個</summary>
-          {snap.orgs.map((o) => (
-            <div className="list-row" key={o.id}>
-              <span className="grow">
-                {o.name}
-              </span>
-              <label className="check inline small">
-                <input type="checkbox" checked={o.foreign} onChange={(e) => api.run((s) => s.updateOrg(o, { foreign: e.target.checked }))} />
-                國外
-              </label>
-              <select className="kind-select" value={o.kind ?? ''} onChange={(e) => api.run((s) => s.updateOrg(o, { kind: e.target.value || null }))}>
-                <option value="">類別</option>
-                {ORG_KINDS.map((k) => (
-                  <option key={k}>{k}</option>
-                ))}
-                {o.kind && !(ORG_KINDS as readonly string[]).includes(o.kind) && <option>{o.kind}</option>}
-              </select>
-              <button
-                onClick={() => {
-                  const n = prompt('新的名稱（帳戶、交易的店家會一起改）', o.name);
-                  if (n && n.trim() !== o.name) api.run((s) => s.updateOrg(o, { name: n }));
-                }}
-              >
-                改名
-              </button>
-            </div>
-          ))}
-            </details>
-      </section>
-      )}
-
-      {section === 'stores' && snap.orgs.length === 0 && <section className="card">
-        <h2>店家 / 機構</h2>
-        <p className="muted">目前還沒有店家或機構。記帳時輸入新的店家後，會自動出現在這裡。</p>
       </section>}
 
       {section === 'data' && <section className="card">

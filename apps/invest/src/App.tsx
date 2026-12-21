@@ -28,6 +28,7 @@ const params = new URLSearchParams(location.search);
 const date = parseDateText(params.get('date') ?? '') ?? todayKey();
 const viaMoney = params.has('fromMoney');
 const requestedEvent = params.get('event');
+const requestedAsset = location.hash.startsWith('#asset/') ? decodeURIComponent(location.hash.slice(7)) : '';
 const oldMoney = params.get('moneyTxn');
 const clientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim();
 const home = import.meta.env.DEV ? `http://${location.hostname}:5172/` : '../';
@@ -49,7 +50,7 @@ export function App() {
   });
   const [snap, setSnap] = useState<InvestSnapshot | null>(null);
   const [money, setMoney] = useState<MoneySnapshot | null>(null);
-  const [tab, setTab] = useState<Tab>(viaMoney || oldMoney || requestedEvent ? 'add' : 'calendar');
+  const [tab, setTab] = useState<Tab>(viaMoney || oldMoney || requestedEvent ? 'add' : requestedAsset ? 'more' : 'calendar');
   const [addMode, setAddMode] = useState<'investment' | 'cash' | null>(viaMoney || oldMoney || requestedEvent ? 'investment' : null);
   const [batchVersion, setBatchVersion] = useState(0);
   const [day, setDay] = useState(date);
@@ -57,8 +58,8 @@ export function App() {
   const [editorVersion, setEditorVersion] = useState(0);
   const [asset, setAsset] = useState<InvestAsset | null>(null);
   const [organizations, setOrganizations] = useState<SharedOrganization[]>([]);
-  const [assetId, setAssetId] = useState('');
-  const [morePage, setMorePage] = useState<'assets' | 'categories' | 'data' | null>(null);
+  const [assetId, setAssetId] = useState(requestedAsset);
+  const [morePage, setMorePage] = useState<'assets' | 'categories' | 'data' | null>(requestedAsset ? 'assets' : null);
   const [status, setStatus] = useState<'loading' | 'connect' | 'ready' | 'error'>('loading');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

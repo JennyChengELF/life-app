@@ -22,6 +22,7 @@ export * from './calendar-recurrence';
 export * from './calendar-reminders';
 export * from './shared-tags';
 export * from './shared-organizations';
+export * from './organization-directory';
 export * from './person-anniversaries';
 export * from './person-directory';
 export * from './taiwan-calendar';

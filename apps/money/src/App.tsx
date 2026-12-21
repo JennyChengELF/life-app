@@ -83,7 +83,7 @@ export function App() {
   };
   /** 網址 #new：一打開就記一筆；#edit/money/id：打開那一筆（綜合首頁） */
   const [pending] = useState(() =>
-    location.hash === '#new' ? { id: null } : location.hash === '#stocktake' ? { id: null, stocktake: true } : parseEditHash(location.hash)?.kind === 'money' ? { id: parseEditHash(location.hash)!.id } : null,
+    location.hash === '#new' ? { id: null } : location.hash === '#stocktake' ? { id: null, stocktake: true } : location.hash.startsWith('#account/') ? { id: null, accountId: decodeURIComponent(location.hash.slice(9)) } : parseEditHash(location.hash)?.kind === 'money' ? { id: parseEditHash(location.hash)!.id } : null,
   );
   const [pendingDone, setPendingDone] = useState(false);
   /** 從綜合首頁來的：存好或取消後回首頁 */
@@ -116,6 +116,12 @@ export function App() {
       setTabState('accounts');
       return setAccPage({ view: 'stocktake' });
     }
+    if ('accountId' in pending) {
+      const account = api.snap.accounts.find((item) => item.id === pending.accountId);
+      setTabState('accounts');
+      if (!account) return api.showToast({ kind: 'error', text: '找不到這個帳戶' });
+      return setAccPage({ view: 'detail', account: account.name });
+    }
     setFromHome(!new URLSearchParams(location.search).has('fromInvest'));
     if (!pending.id) return edit({ form: emptyForm('支出', startOfDay(requestedDate())) });
     const t = api.snap.txns.find((x) => x.id === pending.id);
@@ -136,6 +142,10 @@ export function App() {
 
   const openMore = (key: MoreKey) => {
     if (key === 'budgets' || key === 'accounts' || key === 'monthlyReconcile' || key === 'categories' || key === 'issues') return setTab(key);
+    if (key === 'stores') {
+      location.href = `${HOME_URL}${new URLSearchParams(location.search).has('local') ? '?local' : ''}#organizations`;
+      return;
+    }
     setSettingSection(key);
     setTab('settings');
   };
