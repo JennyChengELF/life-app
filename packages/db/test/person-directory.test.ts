@@ -90,5 +90,8 @@ describe('共用人物資料表', () => {
     const result = personRelatedMoney(snap, '新版暱稱');
     expect(result.transactions).toHaveLength(2);
     expect(result.balances).toEqual([{ person: '新版暱稱', currency: 'TWD', net: 300 }]);
+    expect(result.net).toBe(300);
+    expect(result.rows.map((row) => row.status).sort()).toEqual(['尚未指定', '未結清']);
+    expect(personRelatedMoney(snap, '新版暱稱', 'JPY').net).toBeNull();
   });
 });

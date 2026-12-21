@@ -89,7 +89,7 @@ export function openRepaymentDebts({ txns, accounts }: Ledger, person: string, e
 
 export type OpenDebt = ReturnType<typeof openRepaymentDebts>[number];
 
-export function agreedDebtRate(debt: OpenDebt, currency: string): number | null {
+export function agreedDebtRate(debt: Pick<OpenDebt, 'txn' | 'line' | 'currency'>, currency: string): number | null {
   if (debt.currency === currency) return 1;
   return debt.txn.debtRates?.[debt.line.id]?.[currency] ??
     (currency === 'TWD' && debt.txn.paidBy === debt.line.person && debt.line.kind === '我欠他' ? debt.txn.agreedRate ?? null : null);

@@ -42,6 +42,7 @@ import {
   monthStats,
   parseDateTimeText,
   personBalances,
+  personRelatedMoney,
   splitEven,
   txnMissingCategory,
   txnMyNet,
@@ -595,6 +596,18 @@ describe('MoneyStore', () => {
     await store.saveTxn(formToTxn(form({ account: '錢包', cats: [], shares: [{ person: '小明', amount: 10 }] })));
     snap = await store.load();
     const debts = openRepaymentDebts(snap, '小明');
+    expect(personRelatedMoney(snap, '小明')).toMatchObject({ net: null, missingRates: expect.arrayContaining([
+      expect.objectContaining({ txn: expect.objectContaining({ id: earlier }) }),
+      expect.objectContaining({ txn: expect.objectContaining({ id: later }) }),
+    ]) });
+    const quoted = { ...snap, txns: snap.txns.map((txn) => {
+      const debt = debts.find((row) => row.txn.id === txn.id)!;
+      const rates: Record<string, number> = debt.currency === 'JPY' ? { TWD: 0.2, USD: 0.006 } : { JPY: 5, USD: 0.03 };
+      return { ...txn, debtRates: { [debt.line.id]: rates } };
+    }) };
+    expect(personRelatedMoney(quoted, '小明').net).toBe(-30);
+    expect(personRelatedMoney(quoted, '小明', 'JPY').net).toBe(-150);
+    expect(personRelatedMoney(quoted, '小明', 'USD').net).toBe(-0.9);
     const draft = form({ mode: '還款', sub: '我還他', account: '錢包', person: '小明', amount: 15,
       debtDraft: { selected: debts.map((row) => ({ line: row.line.id, rate: row.currency === 'JPY' ? 0.2 : null })), difference: 'debt' } });
     const input = repaymentInput(draft, snap)!;
@@ -608,13 +621,22 @@ describe('MoneyStore', () => {
     expect(saved.debtRepayment?.allocations).toHaveLength(3);
     expect(snap.txns.find((txn) => txn.id === later)?.debtRates).toEqual({ [debts.find((row) => row.txn.id === later)!.line.id]: { TWD: 0.2 } });
     expect(openRepaymentDebts(snap, '小明').map(({ remaining, currency }) => [remaining, currency])).toEqual([[75, 'JPY']]);
+    const related = personRelatedMoney(snap, '小明');
+    expect(related.net).toBe(-15);
+    expect(related.balances).toEqual([{ person: '小明', currency: 'JPY', net: -75 }]);
+    expect(personRelatedMoney(snap, '小明', 'JPY').net).toBe(-75);
+    expect(related.rows.find((row) => row.txn.id === earlier)).toMatchObject({ remaining: 0, rate: 0.2, status: '已結清' });
+    expect(related.rows.find((row) => row.txn.id === later)).toMatchObject({ remaining: 75, rate: 0.2, converted: 20, status: '部分結清' });
+    expect(related.rows.find((row) => row.txn.id === id)?.status).toBe('已指定');
     expect(accountBalance(snap.accounts[0], snap.txns)).toBe(475);
     await expect(store.deleteTxn(snap.txns.find((txn) => txn.id === earlier)!)).rejects.toThrow('先取消還款');
     const edit = txnToForm(saved);
     await store.saveDebtRepayment({ ...edit, note: '只補備註' }, saved);
     expect(openRepaymentDebts(await store.load(), '小明').map(({ remaining }) => remaining)).toEqual([75]);
     await store.deleteTxn(saved);
-    expect(openRepaymentDebts(await store.load(), '小明')).toHaveLength(3);
+    snap = await store.load();
+    expect(openRepaymentDebts(snap, '小明')).toHaveLength(3);
+    expect(personRelatedMoney(snap, '小明').net).toBe(-30);
   });
 
   it('相抵為零不動帳戶，人情差額及溢付借款依實際收付處理', async () => {

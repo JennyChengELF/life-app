@@ -3,7 +3,8 @@ import { newId } from './ids';
 import { personAnniversaryValues, readPersonAnniversaries, type PersonAnniversarySettings } from './person-anniversaries';
 import { renameMoneyPersonReferences } from './shared-people';
 import type { CalendarSnapshot } from './calendar';
-import { personBalances, type MoneySnapshot } from './money';
+import { roundMoney, txnCurrency, validAgreedRate, type Line, type MoneySnapshot, type PersonBalance, type Txn } from './money';
+import { agreedDebtRate, openRepaymentDebts, repaymentQuote } from './debt-repayment';
 
 const tables = [
   'hubPeople', 'hubPersonGroups', 'hubPersonGroupMembers', 'hubPersonInfoItems',
@@ -248,10 +249,62 @@ export function personRelatedCalendar(snap: CalendarSnapshot, id: string) {
     .sort((a, b) => b.startDate.localeCompare(a.startDate) || b.id.localeCompare(a.id));
 }
 
-export function personRelatedMoney(snap: MoneySnapshot, nickname: string) {
-  return {
-    transactions: snap.txns.filter((t) => t.paidBy === nickname || t.lines.some((l) => l.person === nickname))
-      .sort((a, b) => b.date.localeCompare(a.date) || (b.time ?? 0) - (a.time ?? 0)),
-    balances: personBalances(snap.txns, snap.accounts).filter((b) => b.person === nickname && b.net !== 0),
-  };
+export interface PersonMoneyRow {
+  txn: Txn;
+  line: Line | null;
+  currency: string;
+  remaining: number | null;
+  rate: number | null;
+  converted: number | null;
+  status: '未結清' | '部分結清' | '已結清' | '已指定' | '尚未指定' | null;
+}
+
+/** （2026-12-14 使用者決定）人際頁沿用記帳逐筆結清及約定匯率；舊還款不猜對應的欠款。 */
+export function personRelatedMoney(snap: MoneySnapshot, nickname: string, repaymentCurrency = 'TWD') {
+  const transactions = snap.txns.filter((t) => t.paidBy === nickname || t.lines.some((l) => l.person === nickname))
+    .sort((a, b) => b.date.localeCompare(a.date) || (b.time ?? 0) - (a.time ?? 0));
+  const debts = openRepaymentDebts(snap, nickname);
+  const open = new Map(debts.map((debt) => [debt.line.id, debt]));
+  const totals = new Map<string, number>();
+  const addBalance = (currency: string, amount: number) => totals.set(currency, (totals.get(currency) ?? 0) + amount);
+  let unassignedNet = 0;
+  const rows: PersonMoneyRow[] = transactions.flatMap((txn): PersonMoneyRow[] => {
+    const currency = txnCurrency(txn, snap.accounts);
+    const lines = txn.lines.filter((line) => line.person === nickname);
+    if (!lines.length) return [{ txn, line: null, currency, remaining: null, rate: null, converted: null, status: null }];
+    return lines.map((line): PersonMoneyRow => {
+      const base = { txn, line, currency, remaining: null, rate: null, converted: null };
+      if (line.kind === '我欠他' || line.kind === '他欠我') {
+        const remaining = open.get(line.id)?.remaining ?? 0;
+        const status = remaining === 0 ? '已結清' : remaining < line.amount ? '部分結清' : '未結清';
+        if (remaining) addBalance(currency, line.kind === '他欠我' ? remaining : -remaining);
+        const rate = agreedDebtRate({ txn, line, currency }, repaymentCurrency);
+        return { ...base, remaining, rate, status, converted: validAgreedRate(rate) ? roundMoney(line.amount * rate, repaymentCurrency) : null };
+      }
+      if (line.kind === '我還他' || line.kind === '他還我') {
+        const assigned = !!txn.debtRepayment || !!txn.settles?.length;
+        if (!assigned) {
+          const amount = line.kind === '我還他' ? line.amount : -line.amount;
+          addBalance(currency, amount);
+          if (currency === repaymentCurrency) unassignedNet += amount;
+        }
+        return { ...base, rate: currency === repaymentCurrency ? 1 : null,
+          converted: currency === repaymentCurrency ? line.amount : null, status: assigned ? '已指定' : '尚未指定' };
+      }
+      return { ...base, status: null };
+    });
+  });
+  const missingRates = rows.filter((row) => (row.remaining ?? 0) > 0 && !validAgreedRate(row.rate));
+  const unassigned = rows.filter((row) => row.status === '尚未指定');
+  let net: number | null = null;
+  let quoteError: string | null = null;
+  if (!missingRates.length && !unassigned.some((row) => row.currency !== repaymentCurrency)) {
+    try {
+      const quote = repaymentQuote(debts, debts.map((debt) => ({ line: debt.line.id, rate: null })), repaymentCurrency);
+      net = roundMoney((quote.side === '他還我' ? quote.expected : -quote.expected) + unassignedNet, repaymentCurrency);
+    } catch (error) { quoteError = error instanceof Error ? error.message : String(error); }
+  }
+  const balances: PersonBalance[] = [...totals].map(([currency, amount]) => ({ person: nickname, currency, net: roundMoney(amount, currency) }))
+    .filter((balance) => balance.net !== 0);
+  return { transactions, balances, rows, net, missingRates, unassigned, quoteError };
 }

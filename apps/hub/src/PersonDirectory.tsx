@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  editHash, fmtMoney, formatLunarAnniversary, newId, PERSON_ANNIVERSARY_FIELDS, personDirectoryDraft, personRelatedCalendar, personRelatedMoney, txnCurrency,
-  type LifeNote, type PersonDirectoryDraft, type PersonDirectorySnapshot, type PersonRelationEndpoint,
+  editHash, fmtMoney, formatLunarAnniversary, newId, PERSON_ANNIVERSARY_FIELDS, personDirectoryDraft, personRelatedCalendar, personRelatedMoney,
+  type LifeNote, type PersonDirectoryDraft, type PersonDirectorySnapshot, type PersonMoneyRow, type PersonRelationEndpoint,
 } from '@life/db';
+import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
 import { PersonEditor } from './PersonEditor';
 import { PersonChoices } from './PersonChoices';
 import type { EditState } from './HubMore';
@@ -114,7 +115,7 @@ export function PersonDirectory({ hub, canLeave, onEditState, recordHref }: {
       {tab === '相關行程' && <RelatedCalendar hub={hub} id={person.id} recordHref={recordHref} />}
       {tab === '相關隨記' && <RelatedNotes key={person.id} load={hub.loadPersonNotes} personId={person.id}
         people={snap.people} recordHref={recordHref} />}
-      {(tab === '相關帳務' || tab === '借貸狀況') && <RelatedMoney hub={hub} nickname={person.nickname}
+      {(tab === '相關帳務' || tab === '借貸狀況') && <RelatedMoney key={person.id} hub={hub} nickname={person.nickname}
         balancesOnly={tab === '借貸狀況'} recordHref={recordHref} />}
     </section>;
   }
@@ -197,22 +198,60 @@ function RelatedNotes({ load, personId, people, recordHref }: {
 }
 
 function RelatedMoney({ hub, nickname, balancesOnly, recordHref }: { hub: Hub; nickname: string; balancesOnly: boolean; recordHref: PersonRecordHref }) {
-  if (!hub.moneySnap) return <p className="muted">目前無法讀取記帳資料，請重新整理。</p>;
-  const { accounts } = hub.moneySnap;
-  const { transactions, balances } = personRelatedMoney(hub.moneySnap, nickname);
-  if (balancesOnly) return balances.length ? <ul className="person-records">{balances.map((balance) => <li key={balance.currency}>
-    {balance.net > 0 ? `${nickname}欠我` : `我欠${nickname}`}　<b>{fmtMoney(Math.abs(balance.net), balance.currency)}</b>
-  </li>)}</ul> : <p className="muted">目前沒有未結清的借貸。</p>;
+  const [currency, setCurrency] = useState('TWD');
+  const data = useMemo(() => hub.moneySnap && personRelatedMoney(hub.moneySnap, nickname, currency), [hub.moneySnap, nickname, currency]);
+  if (!data || !hub.moneySnap) return <p className="muted">目前無法讀取記帳資料，請重新整理。</p>;
+  const { transactions, balances, rows, net, missingRates, unassigned, quoteError } = data;
+  const currencies = [...COMMON_CURRENCIES, ...hub.moneySnap.accounts.map((a) => a.currency),
+    ...rows.map((row) => row.currency), ...transactions.flatMap((txn) => Object.values(txn.debtRates ?? {}).flatMap(Object.keys))];
+  const currencyPicker = <CurrencySelect label="還款幣別" value={currency} currencies={currencies} onChange={setCurrency} />;
+  const href = (row: PersonMoneyRow) => recordHref('money', editHash({ app: 'money', kind: 'money', id: row.txn.id }), row.txn.date);
+  const balanceLabel = (amount: number) => amount > 0 ? `${nickname}應還我` : `我應還${nickname}`;
+  const title = (row: PersonMoneyRow) => row.txn.store || row.txn.note || row.line?.note || row.line?.kind || row.txn.direction || '記帳紀錄';
+  if (balancesOnly) return <>
+    {balances.length ? <ul className="person-records">{balances.map((balance) => <li key={balance.currency}>
+      {balance.net > 0 ? `${nickname}欠我` : `我欠${nickname}`}　<b>{fmtMoney(Math.abs(balance.net), balance.currency)}</b>
+    </li>)}</ul> : <p className="muted">各幣別目前無欠款淨額。</p>}
+    <div className="person-money-currency">{currencyPicker}</div>
+    {missingRates.length > 0 && <div className="msg warn" role="status">
+      有 {missingRates.length} 筆欠款尚未設定約定匯率，請在記帳的還款表單補齊。
+      <ul>{missingRates.map((row) => <li key={row.line!.id}><a href={href(row)}>{row.txn.date}・{title(row)}</a>　{fmtMoney(row.remaining!, row.currency)}</li>)}</ul>
+    </div>}
+    {unassigned.length > 0 && <div className="msg warn">有 {unassigned.length} 筆舊還款尚未指定欠款，請至相關帳務補上結清關係。
+      {unassigned.some((row) => row.currency !== currency) && '有不同幣別的舊還款，補上後才能完整換算。'}</div>}
+    {quoteError && <p className="msg warn">{quoteError}</p>}
+    <div className="person-money-net" role="status">
+      <span>相抵後應還金額（{currency}）</span>
+      <strong>{net == null ? '待補齊資料' : net === 0 ? '雙方相抵，無須付款' : `${balanceLabel(net)} ${fmtMoney(Math.abs(net), currency)}`}</strong>
+    </div>
+  </>;
   if (!transactions.length) return <p className="muted">目前沒有相關帳務。</p>;
-  return <ul className="person-records">{transactions.map((txn) => {
-    const lines = txn.lines.filter((line) => line.person === nickname);
-    const currency = txnCurrency(txn, accounts);
-    const title = txn.store || txn.note || lines[0]?.note || lines[0]?.kind || txn.direction || '記帳紀錄';
-    return <li key={txn.id}>
-      <a href={recordHref('money', editHash({ app: 'money', kind: 'money', id: txn.id }), txn.date)}>{title}</a>
-      <small>{txn.date}{txn.paidBy === nickname && ` ・ ${nickname}先付`}</small>
-      {lines.map((line) => <small key={line.id}>{line.kind}　{fmtMoney(line.amount, currency)}</small>)}
-      {!lines.length && txn.amount != null && <small>{fmtMoney(txn.amount, currency)}</small>}
-    </li>;
-  })}</ul>;
+  return <>
+    <div className="person-money-currency">{currencyPicker}</div>
+    <div className="person-money-table-wrap" tabIndex={0} role="region" aria-label="相關帳務表格">
+      <table className="hub-people-table person-money-table">
+        <thead><tr>{['日期', '內容', '我欠他', '他欠我', '約定匯率', `換算金額（${currency}）`, '還款狀態'].map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+        <tbody>{rows.map((row) => {
+          const { txn, line, remaining, rate, converted, status } = row;
+          const debt = remaining != null;
+          const amount = line && fmtMoney(line.amount, row.currency);
+          const debtAmount = <>{amount}{status === '部分結清' && <small>剩餘 {fmtMoney(remaining!, row.currency)}</small>}</>;
+          return <tr key={line?.id ?? txn.id}>
+            <td>{txn.date}</td>
+            <td><a href={href(row)}>{title(row)}</a>
+              {line?.note && line.note !== title(row) && <small>{line.note}</small>}
+              {txn.paidBy === nickname && <small>{nickname}先付</small>}
+              {!debt && line && <small>{line.kind}　{amount}</small>}
+              {!line && txn.amount != null && <small>{fmtMoney(txn.amount, row.currency)}</small>}
+            </td>
+            <td>{line?.kind === '我欠他' ? debtAmount : '—'}</td>
+            <td>{line?.kind === '他欠我' ? debtAmount : '—'}</td>
+            <td>{rate != null ? rate : debt && (remaining ?? 0) > 0 ? <span className="person-money-warn">未設定</span> : '—'}</td>
+            <td>{converted != null ? fmtMoney(converted, currency) : '—'}</td>
+            <td><span className={status === '未結清' || status === '部分結清' || status === '尚未指定' ? 'person-money-warn' : status === '已結清' || status === '已指定' ? 'person-money-settled' : ''}>{status ?? '—'}</span></td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>
+  </>;
 }
