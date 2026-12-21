@@ -1,4 +1,5 @@
 import { Fragment, useState } from 'react';
+import { Icon } from '@life/ui/icon';
 import type { Account, MoneySnapshot } from '@life/db';
 import type { MoneyApi } from '../useMoney';
 import { AccountForm } from './SettingsView';
@@ -61,8 +62,9 @@ export function AccountsView({
     <>
       {st && st.pending.length > 0 && (
         <div className="messages">
-          <button className="msg warn" onClick={onStocktake}>
-            🧮 {Number(st.month.slice(5))} 月底盤點：還有 {st.pending.length} 個帳戶沒盤點，點這裡
+          <button className="msg warn with-icon" onClick={onStocktake}>
+            <Icon name="calculator" size={18} className="inline-icon" />
+            <span>{Number(st.month.slice(5))} 月底盤點：還有 {st.pending.length} 個帳戶沒盤點，點這裡</span>
           </button>
         </div>
       )}
@@ -121,7 +123,7 @@ export function AccountsView({
             <button className="primary" onClick={() => startAdd('\u0000new', {})}>
               ＋ 新增帳戶（新的銀行 / 機構）
             </button>
-            <button onClick={onStocktake}>🧮 月底盤點</button>
+            <button onClick={onStocktake}><Icon name="calculator" size={18} className="inline-icon" /> 月底盤點</button>
             <span className="hint">在銀行旁邊按＋，就在那家新增；點帳戶看明細、修改、對帳、盤點</span>
           </div>
         )}

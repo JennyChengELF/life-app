@@ -183,6 +183,11 @@ button.link { border: 0; background: none; color: var(--accent); padding: 4px 6p
 .msg.info { background: var(--accent-soft); color: var(--accent); }
 .msg.ok { background: var(--ok-soft); color: var(--ok); font-weight: 600; }
 .msg.warn { background: var(--warn-soft); color: var(--warn); }
+/* （2026-12-19 使用者決定：提醒及時間軸備註沿用共用線條圖示。） */
+.inline-icon { flex-shrink: 0; vertical-align: -0.18em; }
+.msg.with-icon { display: flex; align-items: flex-start; gap: 6px; }
+.msg.with-icon > .icon { margin-top: 2px; }
+.msg.with-icon > span { min-width: 0; overflow-wrap: anywhere; }
 
 /* ── 表單欄位 ── */
 .field { display: block; margin-bottom: 10px; font-size: 0.9rem; color: var(--muted); }

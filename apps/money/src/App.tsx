@@ -183,8 +183,9 @@ export function App() {
           <>
             {tab === 'calendar' && stocktakeStatus(api.snap, todayKey())?.pending.length ? (
               <div className="messages">
-                <button className="msg warn" onClick={() => (setTabState('accounts'), setAccPage({ view: 'stocktake' }))}>
-                  🧮 月底盤點：還有 {stocktakeStatus(api.snap, todayKey())!.pending.length} 個帳戶沒盤點，點這裡
+                <button className="msg warn with-icon" onClick={() => (setTabState('accounts'), setAccPage({ view: 'stocktake' }))}>
+                  <Icon name="calculator" size={18} className="inline-icon" />
+                  <span>月底盤點：還有 {stocktakeStatus(api.snap, todayKey())!.pending.length} 個帳戶沒盤點，點這裡</span>
                 </button>
               </div>
             ) : null}

@@ -52,7 +52,7 @@ export function Timeline<T extends TimelineRow>({ entries, onPick, pickTitle = '
             <span className="tl-name">{e.name}</span> <span className="tl-value">{e.value}</span>
             {e.warn && <Icon name="alert" size={16} className="tl-warn" />}
             {e.extra && <div className="tl-extra">{e.extra}</div>}
-            {e.note && <div className="tl-extra">📝 {e.note}</div>}
+            {e.note && <div className="tl-extra"><Icon name="clipboard" size={14} className="inline-icon" /> {e.note}</div>}
           </span>
           {e.judge && <span className={`lv ${e.judge.level}`}>{e.judge.label}</span>}
         </li>

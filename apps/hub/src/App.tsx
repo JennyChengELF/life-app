@@ -123,17 +123,19 @@ function Day({ hub, date, setDate }: { hub: ReturnType<typeof useHub>; date: str
       {date === todayKey() && hub.calendarSnap && <CalendarReminderList snapshot={hub.calendarSnap} eventHref={(event) => appUrl('calendar', `#event/${encodeURIComponent(event.id)}`, event.startDate)} />}
       {stocktake && stocktake.pending.length > 0 && (
         <div className="messages">
-          <a className="msg warn" href={appUrl('money', '#stocktake')}>
-            🧮 {Number(stocktake.month.slice(5))} 月底盤點：還有 {stocktake.pending.length} 個帳戶沒盤點（{stocktake.to.slice(5).replace('-', '/')} 前）
+          <a className="msg warn with-icon" href={appUrl('money', '#stocktake')}>
+            <Icon name="calculator" size={18} className="inline-icon" />
+            <span>{Number(stocktake.month.slice(5))} 月底盤點：還有 {stocktake.pending.length} 個帳戶沒盤點（{stocktake.to.slice(5).replace('-', '/')} 前）</span>
           </a>
         </div>
       )}
       {deps.length > 0 && (
         <div className="messages">
           {deps.map((d) => (
-            <a key={d.id} className="msg warn" href={appUrl('money')}>
-              🏦 定存 {fmtMoney(d.principal, depCur(d.account))}（{d.account}）{d.maturityDate < todayKey() ? '已經' : '將在 '}
-              {d.maturityDate.slice(5).replace('-', '/')} 到期，記得解約或續存
+            <a key={d.id} className="msg warn with-icon" href={appUrl('money')}>
+              <Icon name="bank" size={18} className="inline-icon" />
+              <span>定存 {fmtMoney(d.principal, depCur(d.account))}（{d.account}）{d.maturityDate < todayKey() ? '已經' : '將在 '}
+              {d.maturityDate.slice(5).replace('-', '/')} 到期，記得解約或續存</span>
             </a>
           ))}
         </div>
@@ -141,8 +143,9 @@ function Day({ hub, date, setDate }: { hub: ReturnType<typeof useHub>; date: str
       {loans.length > 0 && (
         <div className="messages">
           {loans.map((l) => (
-            <a key={l.person + l.currency} className="msg warn" href={appUrl('money')}>
-              🤝 {l.person} 欠你 {fmtMoney(l.amount, l.currency)}，已經 {l.days} 天
+            <a key={l.person + l.currency} className="msg warn with-icon" href={appUrl('money')}>
+              <Icon name="user" size={18} className="inline-icon" />
+              <span>{l.person} 欠你 {fmtMoney(l.amount, l.currency)}，已經 {l.days} 天</span>
             </a>
           ))}
         </div>

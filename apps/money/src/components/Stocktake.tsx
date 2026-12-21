@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Icon } from '@life/ui/icon';
 import type { Account, MoneySnapshot } from '@life/db';
 import { bookBalance, checkDiff, fmtMoney, stocktakeAccounts, stocktakeStatus, todayKey } from '@life/db';
 import type { MoneyApi } from '../useMoney';
@@ -88,7 +89,7 @@ export function StocktakeView({ api, snap, onBack, onOpen }: { api: MoneyApi; sn
         <button className="link" onClick={onBack}>
           ‹ 帳戶
         </button>
-        <h2>🧮 月底盤點</h2>
+        <h2><Icon name="calculator" size={20} className="inline-icon" /> 月底盤點</h2>
       </div>
       <label className="field">
         盤點哪一天的餘額（那天結束時）

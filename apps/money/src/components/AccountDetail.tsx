@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Icon } from '@life/ui/icon';
 import type { Account, MoneySnapshot } from '@life/db';
 import {
   accountBalance,
@@ -105,7 +106,7 @@ export function AccountDetail({
           </button>
           {canReconcile(acc) && <button onClick={() => openReconcile(closeDate)}>🧾 帳單對帳</button>}
           <button className={panel === 'check' ? 'active' : ''} onClick={() => toggle('check')}>
-            🧮 盤點
+            <Icon name="calculator" size={18} className="inline-icon" /> 盤點
           </button>
         </div>
         {panel === 'edit' && <AccountForm api={api} snap={snap} acc={acc} onDone={() => setPanel(null)} />}

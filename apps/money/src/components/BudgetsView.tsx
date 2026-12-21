@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Icon } from '@life/ui/icon';
 import type { BudgetMonth, BudgetMonthRow, MoneySnapshot } from '@life/db';
 import { budgetDraft, budgetMonth, budgetStartAmounts, emptyForm, fmtMoney, loansOutstanding, todayKey, toHHmm, txnTitle, yearGaps } from '@life/db';
 import type { Editing } from '../App';
@@ -52,8 +53,9 @@ export function BudgetsView({
     <>
       <div className="messages">
         {loans.total > 0 && (
-          <button className="msg info" onClick={goAccounts}>
-            🤝 借出未還 {fmtMoney(loans.total)}（{loans.people} 人）— 這些錢還沒回來，先別當成可以花的錢
+          <button className="msg info with-icon" onClick={goAccounts}>
+            <Icon name="user" size={18} className="inline-icon" />
+            <span>借出未還 {fmtMoney(loans.total)}（{loans.people} 人）— 這些錢還沒回來，先別當成可以花的錢</span>
           </button>
         )}
         {bm.missing.length > 0 && (
