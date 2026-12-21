@@ -25,6 +25,7 @@ import {
   toHHmm,
   txnCurrency,
   txnTitle,
+  txnMissingCategory,
   twdRate,
   estimateTwdAmount,
   fetchReferenceRate,
@@ -255,7 +256,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
     } catch (e) {
       return setProblems([e instanceof Error ? e.message : String(e)]);
     }
-    const p = checkTxn(tx, snap);
+    const p = checkTxn(tx, snap, { allowNoCategory: true });
     if (splitPayment && tx.payments?.length !== f.payments?.length) p.unshift('請填好每筆付款明細，或切回單一帳戶');
     if (multiCard && !f.cardPaymentOrg) p.unshift('請選發卡機構');
     if (multiCard && !f.cardPayments.length) p.unshift('請至少勾選一期帳單');
@@ -588,11 +589,12 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
     onEdit?.(entry);
   };
   const to = snap.accounts.find((a) => a.name === f.toAccount);
-  const backfillPreview = (() => {
+  const { backfillPreview, missingCategory } = (() => {
     try {
-      return backfillBudgetNames(snap, formToTxn(paidByMode ? f : { ...f, paidBy: null }));
+      const input = formToTxn(paidByMode ? f : { ...f, paidBy: null });
+      return { backfillPreview: backfillBudgetNames(snap, input), missingCategory: txnMissingCategory(input) };
     } catch {
-      return [];
+      return { backfillPreview: [], missingCategory: false };
     }
   })();
 
@@ -1037,6 +1039,8 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
       )}
 
       <div className="sticky-form-actions">
+        {/* 2026-12-17 使用者決定：尚未選分類只提醒，仍可儲存。 */}
+        {editable && missingCategory && <p className="hint warn category-save-hint" role="status">尚未選分類，之後可在記帳頁補上</p>}
         {editable && (
           <button className="primary" onClick={save} disabled={api.busy}>
             {debtQuote?.expected === 0 && (f.amount == null || f.amount === 0) ? '確認抵銷' : '儲存'}

@@ -1116,7 +1116,7 @@ describe('整批補齊（2026-11-19）', () => {
     expect(snap.txns[0].lines.map((l) => [l.kind, l.amount])).toEqual([['支出', 300], ['我欠他', 300]]);
   });
 
-  it('明細沒選分類：先讓我過，記帳列表再補（在 APP 裡修改時還是要選）', async () => {
+  it('明細沒選分類：整批補齊、在 APP 新增及修改都可先存，之後再補', async () => {
     const { backend, store } = await setup();
     await backend.appendRaw('moneyLines', { kind: '支出', amount: 90 });
     let snap = await store.load();
@@ -1125,7 +1125,20 @@ describe('整批補齊（2026-11-19）', () => {
     expect(snap.issues).toEqual([]);
     expect(snap.txns).toHaveLength(1);
     expect(txnMissingCategory(snap.txns[0])).toBe(true);
-    await expect(store.saveTxn(formToTxn(txnToForm(snap.txns[0])), snap.txns[0])).rejects.toThrow('請選分類');
+    const original = snap.txns[0];
+    await store.saveTxn(formToTxn({ ...txnToForm(original), note: '稍後補分類' }), original);
+    const incomeId = await store.saveTxn(formToTxn(form({ mode: '收入', account: 'cube信用卡', cats: [{ category: null, amount: 100 }] })));
+    const expenseId = await store.saveTxn(formToTxn(form({ account: 'cube信用卡', cats: [{ category: '食 / 三餐', amount: 50 }, { category: null, amount: 20 }] })));
+    snap = await store.load();
+    expect(snap.issues).toEqual([]);
+    expect(snap.txns).toHaveLength(3);
+    expect(snap.txns.every(txnMissingCategory)).toBe(true);
+    expect(snap.txns.find((txn) => txn.id === original.id)?.note).toBe('稍後補分類');
+    expect(snap.txns.find((txn) => txn.id === incomeId)?.amount).toBe(100);
+    const expense = snap.txns.find((txn) => txn.id === expenseId)!;
+    expect(expense.amount).toBe(70);
+    await store.saveTxn(formToTxn({ ...txnToForm(expense), cats: [{ category: '食 / 三餐', amount: 50 }, { category: '住 / 日用品', amount: 20 }] }), expense);
+    expect(txnMissingCategory((await store.load()).txns.find((txn) => txn.id === expenseId)!)).toBe(false);
   });
 
   it('明細有問題（分類不在清單）時不存，說明原因', async () => {

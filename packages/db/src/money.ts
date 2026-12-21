@@ -906,8 +906,8 @@ export function lineBalance(lines: Pick<LineInput, 'kind' | 'amount'>[]) {
 
 /**
  * 檢查一筆交易（含明細）；回傳問題（中文），空陣列 = 沒問題。
- * allowNoCategory：明細沒選分類也可以（2026-11-19 使用者要求：整批補齊時先讓我過，回到記帳再補；
- * 試算表讀進來的也一樣）。在 APP 裡記一筆、修改時還是要選。
+ * allowNoCategory：2026-12-17 使用者決定，新增、修改記帳與整批補齊都可先不選分類，之後再補。
+ * 專門補分類或建立有指定分類的明細時仍可使用嚴格檢查。
  */
 export function checkTxn(t: Omit<TxnInput, 'tagIds'> & { tagIds?: string[] }, refs: MoneyRefs, opts: { allowNoCategory?: boolean } = {}): string[] {
   const p: string[] = [];
@@ -1679,7 +1679,7 @@ export function copyTxnForm(t: Txn, time: number): EntryForm {
 
 /** 一筆交易的標題（例：食 / 三餐、轉帳 → 悠遊卡、借給 小明） */
 /** 明細有沒選分類的（支出 / 收入）：記帳列表提醒補 */
-export const txnMissingCategory = (t: Pick<Txn, 'lines'>) => t.lines.some((l) => (l.kind === '支出' || l.kind === '收入') && !l.category);
+export const txnMissingCategory = (t: Pick<TxnInput, 'lines'>) => t.lines.some((l) => (l.kind === '支出' || l.kind === '收入') && !l.category);
 
 export function txnTitle(t: Txn): string {
   const f = txnToForm(t);
@@ -2298,7 +2298,7 @@ export class MoneyStore {
       const next = periods.slice(1);
       const additional = fee ? [...next, { ...fee, feeFor: current.id }] : next;
       for (const period of [first, ...additional]) {
-        const problems = checkTxn(period, { ...snap, statements: snap.statements });
+        const problems = checkTxn(period, { ...snap, statements: snap.statements }, { allowNoCategory: true });
         if (problems.length) throw new Error(`分期明細：${problems.join('；')}`);
       }
       if (input.store && !snap.orgs.some((org) => org.name === input.store)) await this.addOrg(input.store);
@@ -2332,7 +2332,7 @@ export class MoneyStore {
       existing = snap.txns.find((t) => t.id === investmentTransactionId);
       if (existing && (existing.investmentId !== input.investmentId || !existing.investmentGenerated)) throw new Error('這筆記帳已連到其他投資紀錄');
     }
-    const p = checkTxn(input, { ...snap, statements: snap.statements });
+    const p = checkTxn(input, { ...snap, statements: snap.statements }, { allowNoCategory: true });
     if (p.length) throw new Error(p.join('；'));
     const linked = settlementsByAdvance(snap.txns, existing?.id);
     const current = existing && snap.txns.find((t) => t.id === existing.id);

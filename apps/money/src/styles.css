@@ -52,6 +52,7 @@
 .x-btn { padding: 6px 10px; color: var(--muted); }
 .hint { font-size: 0.85rem; color: var(--muted); margin: 2px 0 8px; }
 .hint.warn { color: var(--warn); }
+.category-save-hint { flex: 1 0 100%; margin: 0; }
 .problems { color: var(--danger); }
 .subbox { background: var(--bg); border-radius: 10px; padding: 10px; margin-bottom: 10px; }
 .funding-line { margin-bottom: 6px; flex-wrap: wrap; }
