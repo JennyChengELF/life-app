@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   addSharedOrganization, AuthError, blankAsset, blankInvestEvent, dividendEligibility, dividendEstimate, fmtMoney, GoogleAuth, INVEST_KINDS, InvestMoney, investDate,
-  investPortfolio, investmentsForMoney, isInvestmentCashBatch, loadSharedOrganizations, LocalBackend, parseDateText, SheetsBackend, todayKey, txnCurrency,
+  investPortfolio, investRealizedResults, investmentsForMoney, isInvestmentCashBatch, loadSharedOrganizations, LocalBackend, parseDateText, SheetsBackend, todayKey, txnCurrency,
   type InvestAsset, type InvestEvent, type InvestSnapshot, type MoneySnapshot, type SharedOrganization, type Txn,
 } from '@life/db';
 import { AppSwitcher } from '@life/ui/app-switcher';
@@ -20,6 +20,9 @@ import { AssetDetail, AssetDirectory, assetKinds, DayInvestmentList, InvestmentA
 import { refreshQuotes } from './quotes';
 
 type Tab = 'add' | 'calendar' | 'stats' | 'more';
+// （2026-12-19 使用者決定：統計四個區塊以按鈕切換，預設持有成分。）
+const statsTabs = ['持有成分', '目前持有', '現金股利', '已實現損益與配息'] as const;
+type StatsTab = typeof statsTabs[number];
 const tabs: AppTabItem<Tab>[] = [
   { key: 'add', label: '新增', icon: 'plus' }, { key: 'calendar', label: '日曆', icon: 'calendar' },
   { key: 'stats', label: '統計', icon: 'chart' }, { key: 'more', label: '更多', icon: 'more' },
@@ -51,6 +54,8 @@ export function App() {
   const [snap, setSnap] = useState<InvestSnapshot | null>(null);
   const [money, setMoney] = useState<MoneySnapshot | null>(null);
   const [tab, setTab] = useState<Tab>(viaMoney || oldMoney || requestedEvent ? 'add' : requestedAsset ? 'more' : 'calendar');
+  const [statsTab, setStatsTab] = useState<StatsTab>('持有成分');
+  const [realizedAssetId, setRealizedAssetId] = useState('');
   const [addMode, setAddMode] = useState<'investment' | 'cash' | null>(viaMoney || oldMoney || requestedEvent ? 'investment' : null);
   const [batchVersion, setBatchVersion] = useState(0);
   const [day, setDay] = useState(date);
@@ -223,7 +228,8 @@ export function App() {
     }
     setEvent(null); await load();
   });
-  const positions = snap && investPortfolio(snap.assets, snap.events);
+  const asOf = todayKey();
+  const positions = useMemo(() => snap && investPortfolio(snap.assets, snap.events, asOf), [snap, asOf]);
   const active = snap?.events.filter((e) => !e.removePending) ?? [];
   const selectedAsset = snap?.assets.find((row) => row.id === assetId);
   const pendingBatches = new Set<string>();
@@ -359,15 +365,17 @@ export function App() {
         {positions && <DayInvestmentList day={day} snap={snap} shortages={positions.shortages} onOpen={open} />}
       </>}
       {tab === 'stats' && positions && <>
-        <div className="invest-actions"><button className="btn" disabled={busy} onClick={() => void run(async () => {
+        <nav className="seg invest-stats-tabs" aria-label="投資統計">{statsTabs.map((item) => <button type="button" key={item}
+          aria-pressed={statsTab === item} className={statsTab === item ? 'active' : ''} onClick={() => setStatsTab(item)}>{item}</button>)}</nav>
+        {(statsTab === '持有成分' || statsTab === '目前持有') && <div className="invest-actions"><button className="btn" disabled={busy} onClick={() => void run(async () => {
           const result = await refreshQuotes(store, snap.assets, true); await load();
           setNotice(`已更新 ${result.updated} 檔；${result.failed} 檔未能更新。`);
-        })}>更新估值</button></div>
-        <InvestmentAllocation positions={[...positions.positions.values()]} />
-        <Positions snap={snap} portfolio={positions} onAsset={openAsset} />
-        <DividendTotals snap={snap} />
-        <EventList title="已實現損益與配息" rows={active.filter((e) => e.kind === 'dividend' || e.kind === 'sell' || e.kind === 'redeem')}
-          snap={snap} day="" onOpen={open} />
+        })}>更新估值</button></div>}
+        {statsTab === '持有成分' && <InvestmentAllocation positions={[...positions.positions.values()]} />}
+        {statsTab === '目前持有' && <Positions snap={snap} portfolio={positions} onAsset={openAsset} />}
+        {statsTab === '現金股利' && <DividendTotals snap={snap} />}
+        {statsTab === '已實現損益與配息' && <RealizedResults snap={snap} portfolio={positions} through={asOf} selectedId={realizedAssetId}
+          onSelect={setRealizedAssetId} onOpen={open} />}
       </>}
       {tab === 'more' && <>
         {!morePage && <nav className="app-menu-rows" aria-label="更多功能">
@@ -448,19 +456,18 @@ function MoneySummary({ txn, money, group, assets, busy, onOpen, onAllocate }: {
   </section>;
 }
 
-function EventList({ title, rows, snap, day, onOpen }: {
-  title: string; rows: InvestEvent[]; snap: InvestSnapshot; day: string; onOpen: (event: InvestEvent) => void;
+function EventList({ title, rows, snap, portfolio, onOpen }: {
+  title: string; rows: InvestEvent[]; snap: InvestSnapshot; portfolio: ReturnType<typeof investPortfolio>; onOpen: (event: InvestEvent) => void;
 }) {
-  const p = investPortfolio(snap.assets, snap.events);
-  return <section className="card"><h2>{title}</h2>{rows.length ? <ul className="invest-list">
+  return <section className="invest-gain-detail"><h3>{title}</h3>{rows.length ? <ul className="invest-list">
     {rows.map((e) => {
       const a = snap.assets.find((a) => a.id === e.asset);
-      const gain = p.gains.get(e.id);
+      const gain = portfolio.gains.get(e.id);
       const hint = dividendHint(e, snap);
       const forecast = a && e.kind === 'dividend' && e.cashAmount == null
         ? dividendEstimate(e, dividendEligibility(e, snap.assets, snap.events), a) : null;
       return <li key={e.id}><button type="button" onClick={() => onOpen(e)}>
-        <strong>{!day && `${investDate(e)} · `}{e.kind === 'switch' && day === e.secondDate && day !== investDate(e) ? '基金換入' : INVEST_KINDS[e.kind]} · {a?.symbol} {a?.name}</strong>
+        <strong>{e.kind === 'dividend' ? e.cashDate || '發放日待補' : investDate(e)} · {INVEST_KINDS[e.kind]} · {a?.symbol} {a?.name}</strong>
         <small>{e.quantity != null ? `${format(e.quantity)} ${a?.kind === 'stock' ? '股' : '單位'}` : ''}
           {e.cashAmount != null ? ` · ${formatInvestmentAmount(e.cashAmount, e.cashCurrency)}` : ''}
           {forecast != null ? ` · 推算實收 ${formatInvestmentAmount(forecast, e.cashCurrency || '幣別待補')}` : ''}
@@ -469,11 +476,54 @@ function EventList({ title, rows, snap, day, onOpen }: {
         {hint.startsWith('股數待核對') && <span className="msg warn">{hint}</span>}
         {e.kind === 'dividend' && !e.moneyId && <span className={e.cashDate && e.cashDate <= todayKey() ? 'msg warn' : 'hint'}>尚未連結記帳</span>}
         {e.kind === 'switch' && !e.secondQuantity && <small>待補換入</small>}
-        {p.shortages.has(e.id) && <small>買進資料待補，損益尚未計算</small>}
+        {portfolio.shortages.has(e.id) && <small>買進資料待補，損益尚未計算</small>}
         {!e.tradeDate && e.kind !== 'dividend' && <small>成交日未提供</small>}
       </button></li>;
     })}
   </ul> : <p className="hint">沒有紀錄</p>}</section>;
+}
+
+function RealizedResults({ snap, portfolio, through, selectedId, onSelect, onOpen }: {
+  snap: InvestSnapshot; portfolio: ReturnType<typeof investPortfolio>; through: string;
+  selectedId: string; onSelect: (id: string) => void; onOpen: (event: InvestEvent) => void;
+}) {
+  const rows = useMemo(() => investRealizedResults(snap.assets, snap.events, through, portfolio.gains), [snap, through, portfolio.gains]);
+  const maxPositive = Math.max(0, ...rows.map((row) => Math.max(0, row.saleGain) + Math.max(0, row.dividend)));
+  const maxNegative = Math.max(0, ...rows.map((row) => -Math.min(0, row.saleGain) - Math.min(0, row.dividend)));
+  const range = maxPositive + maxNegative || 1;
+  const zero = maxNegative / range * 100;
+  const amount = (value: number, missing: number) => missing ? `${fmtMoney(value)}（${missing} 筆待補）` : fmtMoney(value);
+  return <>
+    <section className="card">
+      <h2>已實現損益與配息</h2>
+      <p className="hint">歷史累計至 {through} ・ 台幣</p>
+      {rows.length ? <>
+        <div className="invest-gain-legend"><span><i className="gain-sale" />賣出／贖回損益</span><span><i className="gain-dividend" />現金配息</span></div>
+        {rows.some((row) => row.total == null) && <p className="hint warn">有資料待補的標的先顯示已計算的金額，合計待補齊後才顯示。</p>}
+        <div className="invest-gain-axis" aria-hidden="true"><span style={{ left: `${zero}%` }}>0</span></div>
+        <ul className="invest-gain-list">{rows.map((row) => {
+          const saleWidth = Math.abs(row.saleGain) / range * 100;
+          const dividendWidth = Math.abs(row.dividend) / range * 100;
+          const saleLeft = row.saleGain >= 0 ? zero : zero - saleWidth;
+          const dividendLeft = row.dividend >= 0 ? zero + Math.max(0, row.saleGain) / range * 100
+            : zero + Math.min(0, row.saleGain) / range * 100 - dividendWidth;
+          return <li key={row.asset.id}><button type="button" className="invest-gain-row" aria-expanded={row.asset.id === selectedId}
+            onClick={() => onSelect(row.asset.id === selectedId ? '' : row.asset.id)}>
+            <span className="invest-gain-heading"><strong>{row.asset.symbol} {row.asset.name}<small>{row.asset.account || '券商／保管帳戶待補'}</small></strong>
+              <b className={row.total == null ? 'muted' : row.total < 0 ? 'danger-text' : ''}>{row.total == null ? '合計待補' : fmtMoney(row.total)} <Icon name={row.asset.id === selectedId ? 'up' : 'down'} size={16} /></b></span>
+            <span className="invest-gain-track" aria-hidden="true">
+              <i className="invest-gain-zero" style={{ left: `${zero}%` }} />
+              {saleWidth > 0 && <i className="gain-sale" style={{ left: `${saleLeft}%`, width: `${saleWidth}%` }} />}
+              {dividendWidth > 0 && <i className="gain-dividend" style={{ left: `${dividendLeft}%`, width: `${dividendWidth}%` }} />}
+            </span>
+            <span className="invest-gain-amounts"><span>賣出／贖回 {amount(row.saleGain, row.saleMissing)}</span><span>配息 {amount(row.dividend, row.dividendMissing)}</span></span>
+          </button>
+            {row.asset.id === selectedId && <EventList title="相關交易明細" rows={row.events} snap={snap} portfolio={portfolio} onOpen={onOpen} />}
+          </li>;
+        })}</ul>
+      </> : <p className="hint">目前沒有已實現損益與配息紀錄。</p>}
+    </section>
+  </>;
 }
 
 function DividendTotals({ snap }: { snap: InvestSnapshot }) {
@@ -520,6 +570,7 @@ function Positions({ snap, portfolio, onAsset }: {
         const displayTotal = (amount: number | null) => a.currency ? fmtMoney(amount, a.currency) : format(amount);
         return <li key={a.id}><button type="button" className="app-row" onClick={() => onAsset(a)}>
           <span className="app-row-main"><strong>{a.symbol} {a.name}</strong>
+          <small>{a.account || '券商／保管帳戶待補'}</small>
           <small>{!a.currency && '幣別待補 · '}成本 {displayTotal(p.cost)} · 平均 {fmtMoney(average, a.currency, !!a.currency, 5)} ·
             市值 {displayTotal(value)} · 帳面損益 {displayTotal(value == null || p.cost == null ? null : value - p.cost)}</small>
           {a.currency !== 'TWD' && <small>約合台幣 · 成本 {fmtMoney(p.twdCost)} · 市值 {fmtMoney(twd)} · 帳面損益 {fmtMoney(twd == null || p.twdCost == null ? null : twd - p.twdCost)}</small>}

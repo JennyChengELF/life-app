@@ -267,6 +267,50 @@ export function investPortfolio(assets: InvestAsset[], events: InvestEvent[], th
   return { positions, gains, shortages };
 }
 
+export interface InvestRealizedResult {
+  asset: InvestAsset;
+  saleGain: number;
+  dividend: number;
+  saleMissing: number;
+  dividendMissing: number;
+  total: number | null;
+  events: InvestEvent[];
+}
+
+/** （2026-12-19 使用者決定）按標的（不同券商分開）累計截至今日的已實現損益及確認實收配息。 */
+export function investRealizedResults(assets: InvestAsset[], events: InvestEvent[], through = todayKey(), gains = investPortfolio(assets, events, through).gains) {
+  const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
+  const results = new Map<string, InvestRealizedResult>();
+  for (const event of events) {
+    if (event.removePending || (!investIsSale(event) && event.kind !== 'dividend')) continue;
+    const date = event.kind === 'dividend' ? event.cashDate || event.tradeDate : investDate(event);
+    if (!date || date > through) continue;
+    const asset = assetsById.get(event.asset);
+    if (!asset) continue;
+    const row: InvestRealizedResult = results.get(asset.id) ?? { asset, saleGain: 0, dividend: 0, saleMissing: 0, dividendMissing: 0, total: null, events: [] };
+    row.events.push(event);
+    if (investIsSale(event)) {
+      const gain = gains.get(event.id)?.twd;
+      if (gain == null || !Number.isFinite(gain)) row.saleMissing++;
+      else row.saleGain = round(row.saleGain + gain);
+    } else {
+      // 實收金額是收款幣別，fx 是標的原幣到台幣的交易匯率；不能拿來換算第三種幣別。
+      const currency = event.cashCurrency || asset.currency;
+      const rate = currency === 'TWD' ? 1 : currency && currency === asset.currency && event.fx && event.fx > 0 ? event.fx : null;
+      const amount = event.cashDate && event.cashAmount != null && rate != null ? event.cashAmount * rate : null;
+      if (amount == null || !Number.isFinite(amount)) row.dividendMissing++;
+      else row.dividend = round(row.dividend + amount);
+    }
+    results.set(asset.id, row);
+  }
+  return [...results.values()].map((row) => ({ ...row,
+    total: row.saleMissing || row.dividendMissing ? null : round(row.saleGain + row.dividend),
+    events: row.events.sort((a, b) => (b.kind === 'dividend' ? b.cashDate || b.tradeDate : investDate(b))
+      .localeCompare(a.kind === 'dividend' ? a.cashDate || a.tradeDate : investDate(a))),
+  })).sort((a, b) => (b.total ?? -Infinity) - (a.total ?? -Infinity) ||
+    a.asset.symbol.localeCompare(b.asset.symbol, 'zh-Hant') || a.asset.account.localeCompare(b.asset.account, 'zh-Hant'));
+}
+
 export function dividendEligibility(event: InvestEvent, assets: InvestAsset[], events: InvestEvent[]) {
   const asset = assets.find((a) => a.id === event.asset);
   if (!event.exDate || !asset || asset.kind === 'pending' || asset.kind === 'policy' || (asset.kind === 'stock' && asset.market !== 'TW')) return null;

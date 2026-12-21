@@ -129,12 +129,12 @@ export function marketValueTwd(position: InvestPosition) {
 }
 
 export function InvestmentAllocation({ positions }: { positions: InvestPosition[] }) {
-  const held = positions.filter((position) => position.quantity > 0);
+  const held = positions.filter((position) => position.quantity > 0 || position.incomplete);
   const values = assetKinds.slice(0, 3).map((kind) => ({ ...kind,
-    value: held.filter((position) => position.asset.kind === kind.kind).reduce((sum, item) => sum + (marketValueTwd(item) ?? 0), 0),
+    value: held.filter((position) => position.asset.kind === kind.kind && !position.incomplete).reduce((sum, item) => sum + (marketValueTwd(item) ?? 0), 0),
   }));
   const total = values.reduce((sum, item) => sum + item.value, 0);
-  const missing = held.filter((item) => item.asset.kind === 'pending' || marketValueTwd(item) == null).length;
+  const missing = held.filter((item) => item.asset.kind === 'pending' || item.incomplete || marketValueTwd(item) == null).length;
   let angle = 0;
   const colors = values.filter(({ value }) => value > 0).map(({ color, value }) => {
     const start = angle;
@@ -147,7 +147,7 @@ export function InvestmentAllocation({ positions }: { positions: InvestPosition[
     <h2>持有成分</h2>
     <div className="invest-allocation">
       {pie && <div className="invest-allocation-pie" style={{ background: pie }} aria-hidden="true" />}
-      <div><p>目前台幣市值合計 <strong>{fmtMoney(total)}</strong></p>
+      <div><p>目前台幣市值合計 <strong>{held.length && missing === held.length ? '—' : fmtMoney(total)}</strong></p>
         {missing > 0 && <p className="hint">{missing} 檔待估值。金額和佔比以已有估值的標的計算。</p>}
         {!total && <p className="hint">目前沒有可顯示的市值佔比。</p>}
         <ul className="app-row-list invest-allocation-legend">{values.map(({ kind, label, value, color }) => <li key={kind}>

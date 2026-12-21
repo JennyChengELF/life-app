@@ -21,6 +21,30 @@
 .dividend-check.match { color: var(--ok); }
 .dividend-check.mismatch { color: var(--danger); }
 .invest-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.invest-stats-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 12px 0; }
+.invest-stats-tabs button { min-width: 0; min-height: 44px; padding: 9px 6px; font-size: .95rem; white-space: normal; overflow-wrap: anywhere; }
+.invest-stats-tabs button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.invest-gain-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; margin-block: 12px; font-size: .85rem; }
+.invest-gain-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.invest-gain-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.gain-sale { background: #246dcc; }
+.gain-dividend { background: #168477; }
+.invest-gain-list { list-style: none; margin: 0; padding: 0; }
+.invest-gain-list > li + li { border-top: 1px solid var(--line); }
+.invest-gain-row { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; width: 100%; min-width: 0; gap: 8px; padding: 12px 0; border: 0; border-radius: 0; text-align: left; white-space: normal; }
+.invest-gain-row:hover { background: var(--bg); }
+.invest-gain-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.invest-gain-heading strong { overflow-wrap: anywhere; min-width: 0; }
+.invest-gain-heading small { display: block; color: var(--muted); font-weight: normal; margin-top: 2px; }
+.invest-gain-heading b { flex-shrink: 0; display: inline-flex; gap: 4px; align-items: center; font-variant-numeric: tabular-nums; }
+.invest-gain-axis { height: 18px; position: relative; color: var(--muted); font-size: .75rem; }
+.invest-gain-axis span { position: absolute; transform: translateX(-50%); }
+.invest-gain-track { display: block; position: relative; height: 20px; background: var(--bg); border-radius: 4px; }
+.invest-gain-track i { position: absolute; top: 0; height: 100%; }
+.invest-gain-track .invest-gain-zero { width: 1px; background: var(--muted); z-index: 1; }
+.invest-gain-amounts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.invest-gain-detail { padding: 10px 12px; margin-block-end: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.invest-gain-detail h3 { font-size: .95rem; margin: 0; }
 .invest-list { list-style: none; margin: 0; padding: 0; }
 .invest-list li + li { border-top: 1px solid var(--line); }
 .invest-list button { width: 100%; padding: 12px 2px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; }
@@ -59,3 +83,4 @@
 .invest-table th, .invest-table td { text-align: start; padding: 9px; border-bottom: 1px solid var(--line); }
 .invest-table label { white-space: nowrap; }
 @media (max-width: 450px) { .invest-grid { gap: 4px 8px; } }
+@media (max-width: 520px) { .invest-stats-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

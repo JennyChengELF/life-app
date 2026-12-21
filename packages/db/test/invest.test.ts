@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   accountBalance, blankAsset, blankInvestEvent, dividendEligibility, dividendEstimate, impliedInvestPrice,
-  INVESTMENT_CATEGORY_FIELDS, InvestMoney, investmentCashCandidates, investmentCashInput, investmentCategoryChoices, investCategory, investPortfolio, investPurchaseAmounts, LocalBackend, memoryStorage, monthStats,
+  INVESTMENT_CATEGORY_FIELDS, InvestMoney, investmentCashCandidates, investmentCashInput, investmentCategoryChoices, investCategory, investPortfolio, investPurchaseAmounts, investRealizedResults, LocalBackend, memoryStorage, monthStats,
   investPolicyCashEstimate, investUnitAmount, prepareInvestmentCashBatch, startOfDay, toHHmm, type InvestAsset, type InvestEvent,
 } from '../src';
 
@@ -11,6 +11,46 @@ const stock: InvestAsset = { ...blankAsset, id: 'stock', symbol: 'TEST', name: '
 const fund: InvestAsset = { ...blankAsset, id: 'fund', symbol: 'FUND-A', kind: 'fund' };
 const target: InvestAsset = { ...fund, id: 'target', symbol: 'FUND-B' };
 const event = (values: Partial<InvestEvent>): InvestEvent => ({ ...blankInvestEvent('buy', date), id: 'evt', asset: stock.id, ...values });
+
+describe('投資已實現收益統計', () => {
+  it('同一標的不同券商分開，含已賣完標的，以交易匯率累計損益與實收配息', () => {
+    const first = { ...stock, account: '測試券商甲' };
+    const second = { ...stock, id: 'second', account: '測試券商乙' };
+    const usd = { ...fund, currency: 'USD', account: '測試基金帳戶' };
+    const rows = [
+      event({ id: 'buy-a', quantity: 10, price: 100 }),
+      event({ id: 'sale-a', kind: 'sell', quantity: 10, price: 120, fee: 10, tradeDate: '2020-08-01' }),
+      event({ id: 'div-a', kind: 'dividend', cashAmount: 50, cashDate: '2020-09-01' }),
+      event({ id: 'buy-b', asset: second.id, quantity: 5, price: 100 }),
+      event({ id: 'sale-b', asset: second.id, kind: 'sell', quantity: 5, price: 80, tradeDate: '2020-08-01' }),
+      event({ id: 'div-b', asset: second.id, kind: 'dividend', cashAmount: 30, cashDate: '2020-09-01' }),
+      event({ id: 'buy-usd', asset: usd.id, quantity: 2, price: 100, cashCurrency: 'USD', cashAmount: 200, fx: 30 }),
+      event({ id: 'sale-usd', asset: usd.id, kind: 'redeem', quantity: 2, price: 110, cashCurrency: 'USD', cashAmount: 220, fx: 32, tradeDate: '2020-08-01' }),
+      event({ id: 'div-usd', asset: usd.id, kind: 'dividend', cashCurrency: 'USD', cashAmount: 5, cashDate: '2020-09-01', fx: 32 }),
+      event({ id: 'future-div', kind: 'dividend', cashAmount: 999, cashDate: '2021-01-01' }),
+      event({ id: 'removed-div', kind: 'dividend', cashAmount: 999, cashDate: '2020-09-01', removePending: true }),
+      event({ id: 'future-sale', kind: 'sell', quantity: 1, price: 999, tradeDate: '2021-01-01' }),
+    ];
+    const results = investRealizedResults([first, second, usd], rows, end);
+    expect(results.map(({ asset, saleGain, dividend, total }) => [asset.id, saleGain, dividend, total])).toEqual([
+      [usd.id, 1040, 160, 1200], [first.id, 190, 50, 240], [second.id, -100, 30, -70],
+    ]);
+    expect(results[1].events.map(({ id }) => id)).toEqual(['div-a', 'sale-a']);
+  });
+
+  it('缺原始成本、實收金額、交易匯率或發放日時保留已知收益，總額標記為待補', () => {
+    const usd = { ...stock, currency: 'USD' };
+    const rows = [
+      event({ id: 'sale', kind: 'sell', quantity: 1, price: 20, cashCurrency: 'USD', fx: 30 }),
+      event({ id: 'confirmed', kind: 'dividend', cashAmount: 2, cashCurrency: 'USD', fx: 30, cashDate: date }),
+      event({ id: 'no-fx', kind: 'dividend', cashAmount: 2, cashCurrency: 'USD', cashDate: date }),
+      event({ id: 'other-currency', kind: 'dividend', cashAmount: 2, cashCurrency: 'EUR', fx: 30, cashDate: date }),
+      event({ id: 'estimated', kind: 'dividend', originalAmount: 2, fx: 30, cashDate: date }),
+      event({ id: 'no-date', kind: 'dividend', cashAmount: 2, cashCurrency: 'TWD' }),
+    ];
+    expect(investRealizedResults([usd], rows, end)[0]).toMatchObject({ saleGain: 0, dividend: 60, saleMissing: 1, dividendMissing: 4, total: null });
+  });
+});
 
 async function setup() {
   const backend = new LocalBackend(memoryStorage());
