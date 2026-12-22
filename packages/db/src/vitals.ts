@@ -28,6 +28,7 @@ interface Base {
 }
 
 export interface BloodPressure extends Base {
+  labReportId?: string | null;
   systolic: number;
   diastolic: number;
   pulse: number | null;

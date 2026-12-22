@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LabItem } from '../src';
-import { BujoStore, CalendarStore, HBA1C_CODE, HealthStore, healthEntries, judgeLab, labOrganizationOptions, loadSharedOrganizations, LocalBackend, memoryStorage, MoneyStore, parseEditHash, rangeOf, sortEntries } from '../src';
+import { BujoStore, CalendarStore, HBA1C_CODE, HealthStore, healthEntries, judgeLab, labOrganizationOptions, loadSharedOrganizations, LocalBackend, memoryStorage, MoneyStore, parseEditHash, rangeOf, sortEntries, resolveLabItem, parseLabPaste, parseLabNumber, parseLabRange, fastingLabResults } from '../src';
 
 it('跨 APP 新增機構沿用同一筆，健檢新機構預設醫療且不覆蓋其他類別', async () => {
   const backend = new LocalBackend(memoryStorage());
@@ -23,6 +23,79 @@ const setup = () => {
   return { b, store: new HealthStore(b) };
 };
 
+describe('跨院健檢整理', () => {
+  it('直接新增的缺 ID 項目批次補齊，保留既有別名、重點，依區段處理同名別名', async () => {
+    const { b, store } = setup();
+    await b.append('healthLabItems', [
+      { name: '白血球 WBC', category: '血液常規檢查', aliases: '白血球,WBC', important: true },
+      { name: '尿白血球 WBC', category: '尿沉渣鏡檢', aliases: '白血球,WBC' },
+      ...Array.from({ length: 120 }, (_, index) => ({ name: `測試項目 ${index}`, aliases: `測試別名 ${index}` })),
+    ]);
+    let snap = await store.load();
+    expect(snap.labItems).toHaveLength(122);
+    expect(new Set(snap.labItems.map((item) => item.id)).size).toBe(122);
+    expect(resolveLabItem(snap.labItems, 'WBC')).toBeNull();
+    expect(resolveLabItem(snap.labItems, 'WBC', '血液常規')?.name).toBe('白血球 WBC');
+    expect(resolveLabItem(snap.labItems, '白血球', '尿沉渣')?.name).toBe('尿白血球 WBC');
+    expect(snap.labItems[0]).toMatchObject({ important: true, aliases: ['白血球', 'WBC'] });
+    const ids = snap.labItems.map((item) => item.id);
+    await store.applyLabPasteMappings([{ source: '白血球數', item: '白血球 WBC', category: '血液常規檢查', type: '數字', create: false }, { source: '胸部影像', item: '胸部 X 光', category: '影像／其他檢查', type: '文字', create: true }]);
+    snap = await store.load();
+    expect(snap.labItems.slice(0, 122).map((item) => item.id)).toEqual(ids);
+    expect(resolveLabItem(snap.labItems, '白血球數')?.name).toBe('白血球 WBC');
+    expect(resolveLabItem(snap.labItems, '胸部影像')?.type).toBe('文字');
+  });
+
+  it('貼上表格保留區段、特殊數值、原始範圍及判讀', () => {
+    const rows = parseLabPaste('分類\t項目\t結果\t範圍\t判讀\n尿沉渣\tWBC\t<0.01\t0–5\t↑\n荷爾蒙\tFSH\t8\t週期不同\t正常');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ category: '尿沉渣', name: 'WBC', value: '<0.01', interpretation: '偏高' });
+    expect(parseLabNumber(rows[0].value)).toEqual({ value: 0.01, qualifier: '<' });
+    expect(parseLabRange(rows[0].range)).toEqual({ low: 0, high: 5 });
+    expect(parseLabRange('≤ 20')).toEqual({ low: null, high: 20 });
+    expect(rows[1]).toMatchObject({ range: '週期不同', interpretation: '正常' });
+  });
+
+  it('保存比較符號及報告判讀，健檢空腹血糖沿用原報告、不另外寫入血糖表', async () => {
+    const { b, store } = setup();
+    let snap = await store.load();
+    await store.saveLabReport({ date: '2026-10-01', kind: '健檢', place: '測試醫院', note: null }, [
+      { item: 'FPG', value: 105, qualifier: '>', interpretation: '正常', text: null, refLow: 70, refHigh: 110, note: '報告原文' },
+      { item: '尿蛋白', value: null, text: '- (<30 mg/dL)', refLow: null, refHigh: null },
+    ], snap.labItems);
+    snap = await store.load();
+    expect(snap.labResults[0]).toMatchObject({ item: '空腹血糖', qualifier: '>', interpretation: '正常', note: '報告原文' });
+    expect(snap.labResults[1]).toMatchObject({ text: '−', note: '- (<30 mg/dL)' });
+    expect(fastingLabResults(snap.labItems, snap.labReports, snap.labResults)).toMatchObject([{ date: '2026-10-01', judge: { level: 'ok' }, result: { value: 105 } }]);
+    expect(await b.read('healthBloodGlucose')).toEqual([]);
+    await b.appendRaw('healthLabResults', { reportId: snap.labReports[0].id, item: 'HbA1c', value: '<0.01' });
+    snap = await store.load();
+    expect(snap.labResults.find((result) => result.item === '糖化血色素 HbA1c')).toMatchObject({ value: 0.01, qualifier: '<' });
+    expect((await b.read('healthLabResults')).at(-1)?.values).toMatchObject({ value: 0.01, qualifier: '<' });
+  });
+
+  it('健檢附帶量測連結原本三個功能，修改更新原列，刪報告時保留獨立健康紀錄並解除連結', async () => {
+    const { store } = setup();
+    let snap = await store.load();
+    const report = { date: '2026-10-01', kind: '健檢' as const, place: null, note: null, measurements: { kg: 60, height: 165, waist: 70, systolic: 110, diastolic: 75, pulse: 70 } };
+    const id = await store.saveLabReport(report, [], snap.labItems);
+    snap = await store.load();
+    const bodyId = snap.body[0].id, bpId = snap.bp[0].id, occIds = snap.occ.map((entry) => entry.id);
+    expect(snap.body[0]).toMatchObject({ labReportId: id, kg: 60, timing: '日間' });
+    expect(snap.occ.map((entry) => [entry.item, entry.value, entry.labReportId])).toEqual([['身高', 165, id], ['腰圍', 70, id]]);
+    expect(snap.bp[0]).toMatchObject({ labReportId: id, systolic: 110 });
+    await store.saveLabReport({ ...report, date: '2026-10-02', measurements: { ...report.measurements, kg: 61 } }, [], snap.labItems, { report: snap.labReports[0], results: [] });
+    snap = await store.load();
+    expect(snap.body).toMatchObject([{ id: bodyId, kg: 61, date: '2026-10-02', labReportId: id }]);
+    expect(snap.bp).toMatchObject([{ id: bpId, date: '2026-10-02' }]);
+    expect(snap.occ.map((entry) => entry.id)).toEqual(occIds);
+    await store.deleteLabReport(snap.labReports[0], snap.labResults);
+    snap = await store.load();
+    expect(snap.labReports).toEqual([]);
+    expect([...snap.body, ...snap.bp, ...snap.occ].every((entry) => !entry.labReportId)).toBe(true);
+  });
+});
+
 it('補上舊檢驗項目的分類，保留既有分類及手動設為未分類的項目', async () => {
   const { b, store } = setup();
   await b.append('healthLabItems', [
@@ -32,8 +105,8 @@ it('補上舊檢驗項目的分類，保留既有分類及手動設為未分類�
     { id: 'custom', name: '自訂檢驗' },
   ]);
   const initial = await store.load();
-  expect(initial.labItems.map(({ category }) => category)).toEqual(['血脂肪', '甲狀腺', '我的分類', '未分類']);
-  expect((await b.read('healthLabItems')).map(({ values }) => values.category)).toEqual(['血脂肪', '甲狀腺', '我的分類', null]);
+  expect(initial.labItems.map(({ category }) => category)).toEqual(['血脂肪檢查', '甲狀腺', '我的分類', '未分類']);
+  expect((await b.read('healthLabItems')).map(({ values }) => values.category)).toEqual(['血脂肪檢查', '甲狀腺', '我的分類', null]);
   const [lipid] = initial.labItems;
   await store.updateLabItem(lipid, { ...lipid, category: '' }, initial.labItems);
   await store.addLabItem({ ...lipid, name: '另一個項目', category: ' 自訂分類 ' }, initial.labItems);
@@ -57,6 +130,7 @@ describe('健檢：顏色標示', () => {
     expect(judgeLab(r(65), glu)?.label).toBe('偏低');
     // 報告印 70–110：105 正常
     expect(judgeLab(r(105, 70, 110), glu)?.label).toBe('正常');
+    expect(judgeLab(r(130, 70, 140), glu)?.label).toBe('正常');
     expect(rangeOf(r(105, 70, 110), glu)).toEqual({ low: 70, high: 110, fromReport: true });
     // 只有一邊
     expect(judgeLab(r(35), num({ refLow: 40 }))?.label).toBe('偏低');

@@ -7,6 +7,9 @@ export interface Point {
   value: number;
   /** 週／月平均等彙整點可自行提供提示日期文字。 */
   label?: string;
+  /** 健檢來源用空心方塊；帶比較符號的檢驗結果保留原文字。 */
+  source?: 'lab';
+  qualifier?: '<' | '>' | null;
 }
 
 export interface Series {
@@ -164,8 +167,11 @@ export function TrendChart(props: {
             return (
               <g key={s.label || i}>
                 <path className={`line${cls}`} d={pathOf(s.points)} />
-                {s.points.length <= 40 && s.points.map((p) => <circle key={p.time} className={`pt${cls}`} cx={x(p.time)} cy={y(p.value)} r={2.5} />)}
-                {last && <circle className={`pt-last${cls}`} cx={x(last.time)} cy={y(last.value)} r={4.5} />}
+                {s.points.map((p, index) => p.source === 'lab' || p.qualifier ? <g key={`${p.time}-${index}`}>
+                  {p.source === 'lab' ? <rect className={`pt${cls} chart-lab-point`} x={x(p.time) - 3} y={y(p.value) - 3} width={6} height={6} /> : <circle className={`pt${cls}`} cx={x(p.time)} cy={y(p.value)} r={2.5} />}
+                  {p.qualifier && <text className="chart-qualifier" x={x(p.time) + 4} y={y(p.value) - 5}>{p.qualifier}</text>}
+                </g> : s.points.length <= 40 ? <circle key={`${p.time}-${index}`} className={`pt${cls}`} cx={x(p.time)} cy={y(p.value)} r={2.5} /> : null)}
+                {last && !last.source && !last.qualifier && <circle className={`pt-last${cls}`} cx={x(last.time)} cy={y(last.value)} r={4.5} />}
               </g>
             );
           })}
@@ -183,7 +189,7 @@ export function TrendChart(props: {
                 p && (
                   <b key={s.label || i}>
                     {multi && `${s.label} `}
-                    {props.format(p.value)}
+                    {p.qualifier ?? ''}{props.format(p.value)}
                     {unit}
                   </b>
                 ),
@@ -192,6 +198,7 @@ export function TrendChart(props: {
           </div>
         )}
       </div>
+      {all.some((point) => point.source === 'lab') && <p className="muted small">□ 健檢量測</p>}
       {bands.length > 0 && <details className="chart-day-band-key">
         <summary><span aria-hidden="true" />{props.dayBands?.legend}</summary>
         <ul>{bands.map(({ label }) => <li key={label}>{label.replaceAll('-', '/')}</li>)}</ul>

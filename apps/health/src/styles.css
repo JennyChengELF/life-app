@@ -144,6 +144,16 @@ button.full { width: 100%; margin-bottom: 12px; }
 .lab-row-inputs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .lab-row-inputs input { flex: 1 1 100px; min-width: 80px; margin-top: 0; }
 .lab-row-inputs input.narrow { flex: 0 1 80px; min-width: 60px; }
+.lab-paste { margin-block: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.lab-comparison-wrap { max-width: 100%; overflow-x: auto; }
+.lab-comparison th, .lab-comparison td { min-width: 100px; vertical-align: top; white-space: normal; }
+.lab-comparison th:first-child { position: sticky; left: 0; background: var(--card); z-index: 1; }
+.lab-comparison th small { display: block; color: var(--muted); }
+.lab-comparison-result { display: flex; flex-direction: column; align-items: flex-start; white-space: normal; padding: 3px; }
+.lab-stat-tabs { margin-block: 12px; }
+.lab-stat-tabs button { flex: 1; min-height: 44px; }
+.chart .pt.chart-lab-point { fill: var(--card); stroke: var(--accent); stroke-width: 1.5; }
+.chart .chart-qualifier { fill: var(--muted); font-size: 10px; }
 .row > select { flex: 1; }
 .health-people-list { display: grid; gap: .6rem; }
 .health-person-row, .health-person-add, .health-person-legend { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }

@@ -69,14 +69,14 @@ function TrendCard({ snap, fields, onEdit, loadPeriodCycles }: {
   }, [showPeriods, loadPeriodCycles, snap.loadedAt]);
   const records = snap.body.filter((record) => period.contains(record.time));
   const source = snap.body
-    .map((m) => ({ time: m.time, date: m.date, timing: m.timing, value: bodyValue(m, k, snap) }))
+    .map((m) => ({ time: m.time, date: m.date, timing: m.timing, value: bodyValue(m, k, snap), labReportId: m.labReportId }))
     .filter((p): p is typeof p & { value: number } => p.value != null);
   const visibleSource = source.filter((point) => period.contains(point.time));
   const averages = mode === 'record' ? [] : bodyTrendAverages(visibleSource, mode);
   const series = BODY_TIMINGS.map((timing) => ({
     label: timing,
     points: mode === 'record'
-      ? visibleSource.filter((p) => p.timing === timing).map((p) => ({ time: p.time, value: p.value }))
+      ? visibleSource.filter((p) => p.timing === timing).map((p) => ({ time: p.time, value: p.value, source: p.labReportId ? 'lab' as const : undefined }))
       : averages.filter((p) => p.timing === timing).map((p) => {
         const start = period.range && p.startDate < period.range.startDate ? period.range.startDate : p.startDate;
         const end = period.range && p.endDate > period.range.endDate ? period.range.endDate : p.endDate;

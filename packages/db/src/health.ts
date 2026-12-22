@@ -2,14 +2,14 @@
  * 健康 APP 的資料存取與規則：身體量測、偶爾量測、血壓、血糖、體溫。
  * 資料存在「生活APP-健康」試算表。血壓、血糖、體溫的判斷規則在 vitals.ts。
  */
-import type { Backend, RowUpdate, RowValues, TableRow } from './backend';
+import type { Backend, RowUpdate, RowValues, TableRow, TableWrite } from './backend';
 import { newId } from './ids';
 import { addSharedOrganization } from './shared-organizations';
 import type { TableName } from './schema';
 import { addDays, startOfDay, toDateKey } from './time';
 import type { BloodGlucose, BloodPressure, BpPeriods, GlucoseMeal, GlucoseTiming, Temperature, TempKind, TempSite } from './vitals';
-import type { LabItem, LabKind, LabReport, LabResult } from './lab';
-import { DEFAULT_LAB_ITEMS, defaultLabCategory, LAB_KINDS, LAB_UNCATEGORIZED, splitOptions } from './lab';
+import type { LabItem, LabKind, LabReport, LabResult, LabQualifier, LabInterpretation } from './lab';
+import { DEFAULT_LAB_ITEMS, defaultLabCategory, LAB_INTERPRETATIONS, LAB_KINDS, LAB_UNCATEGORIZED, normalizeLabText, parseLabNumber, resolveLabItem, splitOptions } from './lab';
 import {
   BP_RANGE,
   DEFAULT_BP_PERIODS,
@@ -131,6 +131,7 @@ export const BODY_TIMINGS = ['起床後', '日間', '睡前'] as const;
 export type BodyTiming = (typeof BODY_TIMINGS)[number];
 
 export interface BodyMeasurement extends BodyValues {
+  labReportId?: string | null;
   personId?: string | null;
   rowNumber: number;
   id: string;
@@ -156,6 +157,7 @@ export interface OccItem {
 }
 
 export interface OccMeasurement {
+  labReportId?: string | null;
   personId?: string | null;
   rowNumber: number;
   id: string;
@@ -559,6 +561,7 @@ function triage(
 
 function toBody(r: TableRow): BodyMeasurement {
   const m: BodyMeasurement = {
+    labReportId: str(r.values.labReportId),
     personId: healthPersonId(r.values.personId),
     rowNumber: r.rowNumber,
     id: String(r.values.id),
@@ -686,6 +689,8 @@ function toLabItem(r: TableRow): LabItem {
     badOptions: splitOptions(v.badOptions),
     sort: num(v.sort) ?? 0,
     code: str(v.code)?.trim() || null,
+    aliases: splitOptions(v.aliases),
+    important: v.important === true,
   };
 }
 
@@ -693,6 +698,8 @@ function toLabItem(r: TableRow): LabItem {
 export type LabItemInput = Pick<LabItem, 'name' | 'unit' | 'type' | 'refLow' | 'refHigh' | 'redLow' | 'redHigh' | 'options' | 'warnOptions' | 'badOptions'> & {
   category?: string;
   code?: string | null;
+  aliases?: string[];
+  important?: boolean;
 };
 
 function labItemValues(d: Partial<LabItemInput> & { name: string }): RowValues {
@@ -709,6 +716,8 @@ function labItemValues(d: Partial<LabItemInput> & { name: string }): RowValues {
     warnOptions: d.warnOptions?.join(',') || null,
     badOptions: d.badOptions?.join(',') || null,
     code: d.code ?? null,
+    aliases: d.aliases?.map((alias) => alias.trim()).filter(Boolean).join(',') || null,
+    important: d.important === true || null,
   };
 }
 
@@ -718,7 +727,18 @@ export interface LabReportInput {
   kind: LabKind;
   place: string | null;
   note: string | null;
+  measurements?: LabMeasurementsInput;
 }
+
+export interface LabMeasurementsInput {
+  kg: number | null;
+  height: number | null;
+  waist: number | null;
+  systolic: number | null;
+  diastolic: number | null;
+  pulse: number | null;
+}
+export interface LabPasteMapping { source: string; item: string; category: string; type: LabItem['type']; create: boolean }
 
 /** 報告裡的一項；id 有值 = 修改原本的那一筆 */
 export interface LabResultInput {
@@ -728,22 +748,32 @@ export interface LabResultInput {
   text: string | null;
   refLow: number | null;
   refHigh: number | null;
+  qualifier?: LabQualifier | null;
+  interpretation?: LabInterpretation | null;
+  note?: string | null;
+  date?: string | null;
 }
 
 const LAB_VALUE_LIMIT = 1e7;
 
 function cleanResult(r: LabResultInput, items: LabItem[]): LabResultInput {
-  const item = items.find((i) => i.name === r.item);
+  const item = items.find((i) => i.name === r.item) ?? resolveLabItem(items, r.item);
   if (!item) throw new Error(`項目「${r.item}」不在檢驗項目清單裡`);
   const bad = (n: number | null) => n != null && (!Number.isFinite(n) || Math.abs(n) > LAB_VALUE_LIMIT);
   if (bad(r.value) || bad(r.refLow) || bad(r.refHigh)) throw new Error(`${r.item} 的數值不合理`);
   if (r.refLow != null && r.refHigh != null && r.refLow > r.refHigh) throw new Error(`${r.item} 的正常範圍下限比上限大`);
-  if (item.type === '文字') return { ...r, value: null, text: r.text?.trim() || null };
-  return { ...r, text: null };
+  if (r.interpretation && !LAB_INTERPRETATIONS.includes(r.interpretation)) throw new Error(`${r.item} 的報告判讀不正確`);
+  if (r.qualifier && r.qualifier !== '<' && r.qualifier !== '>') throw new Error(`${r.item} 的數值符號不正確`);
+  if (item.type === '文字') {
+    const raw = r.text?.trim() ?? '';
+    const text = normalizeLabText(raw);
+    return { ...r, item: item.name, value: null, qualifier: null, text: text || null, ...(raw && raw !== text ? { note: [r.note, raw].filter(Boolean).join('；') } : {}) };
+  }
+  return { ...r, item: item.name, text: null };
 }
 
 /** 有填結果的才存 */
-const hasResult = (r: LabResultInput) => r.value != null || !!r.text?.trim();
+const hasResult = (r: LabResultInput) => r.value != null || !!r.text?.trim() || !!r.interpretation;
 
 function checkLabItem(v: LabItemInput, existing: LabItem[], self: LabItem | null): LabItemInput {
   const name = v.name.trim();
@@ -753,7 +783,7 @@ function checkLabItem(v: LabItemInput, existing: LabItem[], self: LabItem | null
   if (nums.some((n) => n != null && !Number.isFinite(n))) throw new Error('範圍要填數字');
   if (v.refLow != null && v.refHigh != null && v.refLow > v.refHigh) throw new Error('正常範圍的下限比上限大');
   if (v.type === '文字') {
-    if (!v.options.length) throw new Error('文字項目要填選項（例：陰性,陽性）');
+    if (!v.options.length && (v.warnOptions.length || v.badOptions.length)) throw new Error('請先填文字選項');
     const unknown = [...v.warnOptions, ...v.badOptions].find((o) => !v.options.includes(o));
     if (unknown) throw new Error(`「${unknown}」不在選項裡`);
   }
@@ -842,7 +872,7 @@ export class HealthStore {
     else for (const { table, update } of measurementFixes) await this.b.update(table, update);
     const byTime = (a: { time: number }, b: { time: number }) => a.time - b.time;
     const bp: BloodPressure[] = pt.valid
-      .map((r) => ({ ...baseOf(r), systolic: Number(r.values.systolic), diastolic: Number(r.values.diastolic), pulse: num(r.values.pulse) }))
+      .map((r) => ({ ...baseOf(r), labReportId: str(r.values.labReportId), systolic: Number(r.values.systolic), diastolic: Number(r.values.diastolic), pulse: num(r.values.pulse) }))
       .sort(byTime);
     const glucose: BloodGlucose[] = gt.valid
       .map((r) => ({ ...baseOf(r), timing: String(r.values.timing).trim() as GlucoseTiming, meal: (str(r.values.meal)?.trim() || null) as GlucoseMeal | null, mgdl: Number(r.values.mgdl) }))
@@ -859,6 +889,7 @@ export class HealthStore {
     const body = bt.valid.map(toBody).sort((a, b) => a.time - b.time);
     const occ: OccMeasurement[] = ot.valid
       .map((r) => ({
+        labReportId: str(r.values.labReportId),
         personId: healthPersonId(r.values.personId),
         rowNumber: r.rowNumber,
         id: String(r.values.id),
@@ -1007,12 +1038,19 @@ export class HealthStore {
       if (!reportId) problems.push('沒有填 reportId（哪一份報告）');
       else if (!reports.some((x) => x.id === reportId)) problems.push(`找不到報告「${reportId}」`);
       const name = str(r.values.item)?.trim();
-      const item = items.find((i) => i.name === name) ?? null;
+      const item = items.find((i) => i.name === name) ?? (name ? resolveLabItem(items, name) : null);
       if (!name) problems.push('沒有填項目');
       else if (!item) problems.push(`項目「${name}」不在檢驗項目清單裡（請先在 APP 新增，或改成清單裡的名稱）`);
-      const text = str(r.values.text)?.trim() || null;
-      if (r.errors.includes('value')) problems.push('數值不是數字');
-      else if (num(r.values.value) == null && !text) problems.push('沒有填結果（數值或文字）');
+      const rawText = str(r.values.text)?.trim() || null;
+      const text = rawText ? normalizeLabText(rawText) : null;
+      const needsParsing = r.errors.includes('value') || typeof r.values.value === 'string';
+      const parsed = needsParsing ? parseLabNumber(String(r.raw.value ?? '')) : { value: num(r.values.value), qualifier: null };
+      const qualifier = (str(r.values.qualifier) || parsed.qualifier) as LabQualifier | null;
+      const interpretation = str(r.values.interpretation) as LabInterpretation | null;
+      if (Number.isNaN(parsed.value)) problems.push('數值不是數字');
+      else if (parsed.value == null && !text && !interpretation) problems.push('沒有填結果（數值或文字）');
+      if (qualifier && qualifier !== '<' && qualifier !== '>') problems.push('數值比較符號看不懂');
+      if (interpretation && !LAB_INTERPRETATIONS.includes(interpretation)) problems.push('報告判讀看不懂');
       for (const c of ['refLow', 'refHigh']) if (r.errors.includes(c)) problems.push(`${c} 不是數字`);
       if (r.errors.includes('date')) problems.push('檢驗日期看不懂（例：2026/11/17）');
       if (problems.length) {
@@ -1020,18 +1058,25 @@ export class HealthStore {
         continue;
       }
       const f = fill(r);
-      if (f) resFixes.push({ rowNumber: r.rowNumber, values: f, expectId: '' });
+      const fixes: RowValues = { ...(f ?? {}) };
+      let note = str(r.values.note);
+      if (item?.name !== name) fixes.item = item!.name;
+      if (needsParsing && parsed.value != null) Object.assign(fixes, { value: parsed.value, qualifier });
+      if (rawText && rawText !== text) { note = [note, rawText].filter(Boolean).join('；'); Object.assign(fixes, { text, note }); }
+      if (Object.keys(fixes).length) resFixes.push({ rowNumber: r.rowNumber, values: { ...fixes, updatedAt: now }, expectId: String(r.values.id ?? '') });
       results.push({
         rowNumber: r.rowNumber,
         id: String(f?.id ?? r.values.id),
         reportId: reportId!,
-        item: name!,
-        value: num(r.values.value),
+        item: item!.name,
+        value: parsed.value,
         text,
+        qualifier,
+        interpretation,
         refLow: num(r.values.refLow),
         refHigh: num(r.values.refHigh),
         date: str(r.values.date),
-        note: str(r.values.note),
+        note,
       });
     }
     if (repFixes.length) await this.b.update('healthLabReports', repFixes);
@@ -1043,21 +1088,25 @@ export class HealthStore {
   /** 檢驗項目清單；第一次使用時建立預設項目；同名的只留第一個 */
   private async ensureLabItems(rows: TableRow[], now: number): Promise<LabItem[]> {
     const all = rows
-      .filter((r) => isLive(r) && r.values.id && str(r.values.name)?.trim())
+      .filter((r) => isLive(r) && str(r.values.name)?.trim())
       .sort((a, b) => (num(a.values.sort) ?? 0) - (num(b.values.sort) ?? 0) || a.rowNumber - b.rowNumber);
     const items: LabItem[] = [];
     const updates: RowUpdate[] = [];
     for (const row of all) {
-      const item = toLabItem(row);
+      const oldId = str(row.values.id) || '';
+      const id = oldId || newId(now);
+      const item = toLabItem({ ...row, values: { ...row.values, id } });
+      const values: RowValues = oldId ? {} : { id, createdAt: row.values.createdAt ?? now, updatedAt: now };
       if (items.some((existing) => existing.name === item.name)) {
-        updates.push({ rowNumber: item.rowNumber, values: { deletedAt: now, updatedAt: now }, expectId: item.id });
+        updates.push({ rowNumber: item.rowNumber, values: { ...values, deletedAt: now, updatedAt: now }, expectId: oldId });
         continue;
       }
       const category = str(row.values.category)?.trim() ? undefined : defaultLabCategory(item.name, item.code);
       if (category) {
         item.category = category;
-        updates.push({ rowNumber: item.rowNumber, values: { category, updatedAt: now }, expectId: item.id });
+        Object.assign(values, { category, updatedAt: now });
       }
+      if (Object.keys(values).length) updates.push({ rowNumber: item.rowNumber, values, expectId: oldId });
       items.push(item);
     }
     if (updates.length) await this.b.update('healthLabItems', updates);
@@ -1211,21 +1260,24 @@ export class HealthStore {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new Error('請輸入檢驗日期');
     if (!LAB_KINDS.includes(input.kind)) throw new Error('請選種類');
     const filled = rows.filter(hasResult).map((r) => cleanResult(r, items));
-    if (!filled.length) throw new Error('請至少填一個項目的結果');
+    if (!filled.length && (!input.measurements || Object.values(input.measurements).every((value) => value == null))) throw new Error('請至少填一個項目的結果');
     const names = filled.map((r) => r.item);
     const dup = names.find((n, i) => names.indexOf(n) !== i);
     if (dup) throw new Error(`「${dup}」重複了`);
     const now = Date.now();
     const report: RowValues = { date: input.date, kind: input.kind, place: input.place?.trim() || null, note: input.note?.trim() || null, updatedAt: now };
     if (input.personId !== undefined || !existing) report.personId = input.personId ?? null;
-    const resultValues = (r: LabResultInput): RowValues => ({ item: r.item, value: r.value, text: r.text, refLow: r.refLow, refHigh: r.refHigh, updatedAt: now });
+    const resultValues = (r: LabResultInput): RowValues => ({ item: r.item, value: r.value, text: r.text, refLow: r.refLow, refHigh: r.refHigh,
+      qualifier: r.qualifier ?? null, interpretation: r.interpretation ?? null,
+      ...(r.note !== undefined ? { note: r.note?.trim() || null } : {}), ...(r.date !== undefined ? { date: r.date || null } : {}), updatedAt: now });
 
     let reportId: string;
     const updates: RowUpdate[] = [];
     const appends: RowValues[] = [];
+    let reportWrite: TableWrite;
     if (existing) {
       reportId = existing.report.id;
-      await this.b.update('healthLabReports', [{ rowNumber: existing.report.rowNumber, values: report, expectId: reportId }]);
+      reportWrite = { table: 'healthLabReports', update: [{ rowNumber: existing.report.rowNumber, values: report, expectId: reportId }] };
       for (const old of existing.results) {
         const row = filled.find((r) => r.id === old.id);
         updates.push(
@@ -1236,15 +1288,62 @@ export class HealthStore {
       }
     } else {
       reportId = newId(now);
-      await this.b.append('healthLabReports', [{ ...report, id: reportId, createdVia: this.via, createdAt: now }]);
+      reportWrite = { table: 'healthLabReports', append: [{ ...report, id: reportId, createdVia: this.via, createdAt: now }] };
     }
     for (const r of filled) {
       if (r.id && existing?.results.some((x) => x.id === r.id)) continue;
       appends.push({ ...resultValues(r), reportId, createdVia: this.via, id: newId(now), createdAt: now });
     }
-    if (updates.length) await this.b.update('healthLabResults', updates);
-    if (appends.length) await this.b.append('healthLabResults', appends);
+    const writes: TableWrite[] = [reportWrite, { table: 'healthLabResults', update: updates, append: appends }];
+    if (input.measurements) writes.push(...await this.labMeasurementWrites(reportId, input, now, !!existing));
+    if (!this.b.writeBatch) throw new Error('資料來源不支援一次儲存健檢報告及連動量測');
+    await this.b.writeBatch(writes, { atomic: true });
     return reportId;
+  }
+
+  /** （2026-12-22 使用者決定）健檢量測寫入原本的三個功能，以報告 ID 連結；修改時更新原列。 */
+  private async labMeasurementWrites(reportId: string, input: LabReportInput, now: number, editing: boolean): Promise<TableWrite[]> {
+    const m = input.measurements!;
+    const time = startOfDay(input.date) + 12 * 3600e3;
+    const common = { labReportId: reportId, personId: input.personId ?? null, time, date: input.date, updatedAt: now };
+    const append = (values: RowValues) => ({ ...common, ...values, id: newId(now), createdVia: this.via, createdAt: now });
+    const tables = ['healthBodyMeasurements', 'healthOccasionalMeasurements', 'healthBloodPressure'] as const;
+    const linked = editing ? await Promise.all(tables.map(async (table) => (await this.b.read(table)).filter((row) => isLive(row) && row.values.labReportId === reportId))) : [[], [], []];
+    const writes: TableWrite[] = [];
+    const update = (row: TableRow, values: RowValues): RowUpdate => ({ rowNumber: row.rowNumber, expectId: String(row.values.id ?? ''), values });
+    const sync = (table: typeof tables[number], old: TableRow[], next: RowValues[], key?: string) => {
+      const adds: RowValues[] = [], changes: RowUpdate[] = [];
+      const remaining = [...old];
+      for (const value of next) {
+        const index = remaining.findIndex((row) => !key || row.values[key] === value[key]);
+        if (index < 0) adds.push(append(value));
+        else changes.push(update(remaining.splice(index, 1)[0], { ...common, ...value }));
+      }
+      // 清除報告中的量測時解除連結，保留已建立的健康紀錄。
+      changes.push(...remaining.map((row) => update(row, { labReportId: null, updatedAt: now })));
+      if (adds.length || changes.length) writes.push({ table, append: adds, update: changes });
+    };
+    const body = m.kg == null ? [] : [{ ...cleanBodyValues({ kg: m.kg }), ...(linked[0].length ? {} : { timing: '日間' }) }];
+    sync(tables[0], linked[0], body);
+    const dimensions: RowValues[] = [];
+    if (m.height != null || m.waist != null) {
+      const items = (await this.b.read('healthOccasionalItems')).filter(isLive);
+      const adds: RowValues[] = [];
+      for (const [label, code, value] of [['身高', 'height', m.height], ['腰圍', null, m.waist]] as const) {
+        if (value == null) continue;
+        if (!validOccValue(value)) throw new Error(`${label} 的數值不合理`);
+        const item = items.find((row) => code ? row.values.code === code : row.values.name === label) ?? items.find((row) => row.values.name === label);
+        const name = str(item?.values.name) || label;
+        if (!item) adds.push({ name, unit: 'cm', code, id: newId(now), createdAt: now, updatedAt: now, sort: items.length + adds.length });
+        dimensions.push({ item: name, value });
+      }
+      if (adds.length) writes.push({ table: 'healthOccasionalItems', append: adds });
+    }
+    sync(tables[1], linked[1], dimensions, 'item');
+    const hasBp = m.systolic != null || m.diastolic != null || m.pulse != null;
+    if (hasBp && (m.systolic == null || m.diastolic == null)) throw new Error('健檢血壓請填收縮壓與舒張壓');
+    sync(tables[2], linked[2], hasBp ? [{ ...cleanBp({ systolic: m.systolic!, diastolic: m.diastolic!, pulse: m.pulse }) }] : []);
+    return writes;
   }
 
   /** 刪除報告和它所有的結果 */
@@ -1252,22 +1351,61 @@ export class HealthStore {
     const now = Date.now();
     const del = { deletedAt: now, updatedAt: now };
     const mine = results.filter((r) => r.reportId === report.id);
-    if (mine.length) await this.b.update('healthLabResults', mine.map((r) => ({ rowNumber: r.rowNumber, values: del, expectId: r.id })));
-    await this.b.update('healthLabReports', [{ rowNumber: report.rowNumber, values: del, expectId: report.id }]);
+    const tables = ['healthBodyMeasurements', 'healthOccasionalMeasurements', 'healthBloodPressure'] as const;
+    const linked = await Promise.all(tables.map(async (table) => ({ table, update: (await this.b.read(table)).filter((r) => isLive(r) && r.values.labReportId === report.id)
+      .map((r) => ({ rowNumber: r.rowNumber, expectId: String(r.values.id ?? ''), values: { labReportId: null, updatedAt: now } })) })));
+    if (!this.b.writeBatch) throw new Error('資料來源不支援一次更新健檢報告');
+    await this.b.writeBatch([{ table: 'healthLabResults', update: mine.map((r) => ({ rowNumber: r.rowNumber, values: del, expectId: r.id })) },
+      { table: 'healthLabReports', update: [{ rowNumber: report.rowNumber, values: del, expectId: report.id }] }, ...linked], { atomic: true });
   }
 
   async addLabItem(input: LabItemInput, existing: LabItem[]) {
     const v = checkLabItem(input, existing, null);
     const now = Date.now();
     const sort = Math.max(-1, ...existing.map((i) => i.sort)) + 1;
-    await this.b.append('healthLabItems', [{ ...labItemValues(v), sort, id: newId(now), createdAt: now, updatedAt: now }]);
+    await this.b.append('healthLabItems', [{ ...labItemValues({ ...v, category: v.category?.trim() || defaultLabCategory(v.name, v.code) }), sort, id: newId(now), createdAt: now, updatedAt: now }]);
+  }
+
+  /** 貼上預覽確認後，一次寫入新項目與對過的別名。 */
+  async applyLabPasteMappings(mappings: LabPasteMapping[]): Promise<LabItem[]> {
+    const now = Date.now();
+    const items = await this.ensureLabItems(await this.b.read('healthLabItems'), now);
+    const updates = new Map<string, RowUpdate>();
+    const appends = new Map<string, RowValues>();
+    const byName = new Map(items.map((item) => [item.name, item]));
+    for (const mapping of mappings) {
+      const name = mapping.item.trim(), source = mapping.source.trim();
+      if (!name || !source) throw new Error('請確認每一列的檢驗項目');
+      let item = byName.get(name);
+      if (!item) {
+        if (!mapping.create) throw new Error(`找不到項目「${name}」`);
+        if (!mapping.category.trim()) throw new Error(`請選擇「${name}」的分類`);
+        const values = { ...labItemValues({ name, category: mapping.category, type: mapping.type, aliases: source !== name ? [source] : [] }),
+          id: newId(now), sort: Math.max(0, ...items.map((entry) => entry.sort)) + appends.size + 1, createdAt: now, updatedAt: now };
+        item = toLabItem({ rowNumber: 0, values, raw: {}, errors: [], empty: false });
+        byName.set(name, item);
+        appends.set(item.id, values);
+      } else if (mapping.create && !appends.has(item.id)) throw new Error(`「${name}」已存在，請改選既有項目`);
+      if (source !== name && !item.aliases?.includes(source)) {
+        item.aliases = [...(item.aliases ?? []), source];
+        const aliases = item.aliases.join(',');
+        if (appends.has(item.id)) appends.get(item.id)!.aliases = aliases;
+        else updates.set(item.id, { rowNumber: item.rowNumber, expectId: item.id, values: { aliases, updatedAt: now } });
+      }
+    }
+    if (updates.size || appends.size) {
+      if (!this.b.writeBatch) throw new Error('資料來源不支援批次更新檢驗項目');
+      await this.b.writeBatch([{ table: 'healthLabItems', update: [...updates.values()], append: [...appends.values()] }]);
+    }
+    return this.ensureLabItems(await this.b.read('healthLabItems'), now);
   }
 
   /** 修改項目；改名時已記的結果一起改 */
   async updateLabItem(item: LabItem, input: LabItemInput, existing: LabItem[]) {
     const v = checkLabItem(input, existing, item);
     const now = Date.now();
-    await this.b.update('healthLabItems', [{ rowNumber: item.rowNumber, values: { ...labItemValues({ ...v, category: v.category ?? item.category, code: item.code }), updatedAt: now }, expectId: item.id }]);
+    const aliases = [...new Set([...(v.aliases ?? item.aliases ?? []), ...(v.name !== item.name ? [item.name] : [])])];
+    await this.b.update('healthLabItems', [{ rowNumber: item.rowNumber, values: { ...labItemValues({ ...v, aliases, important: v.important ?? item.important, category: v.category ?? item.category, code: item.code }), updatedAt: now }, expectId: item.id }]);
     if (v.name.trim() !== item.name) {
       const rows = await this.b.read('healthLabResults');
       const updates: RowUpdate[] = rows

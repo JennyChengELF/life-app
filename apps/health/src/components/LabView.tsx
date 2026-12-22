@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
-import type { HealthSnapshot, LabItem, LabItemInput, LabKind, LabReport, LabResult, LabResultInput } from '@life/db';
-import { healthForPerson, judgeLab, LAB_KINDS, LAB_UNCATEGORIZED, labOrganizationOptions, rangeOf, rangeText, startOfDay, todayKey } from '@life/db';
+import type { HealthSnapshot, LabItem, LabItemInput, LabKind, LabReport, LabResult, LabResultInput, LabInterpretation, LabPasteEntry } from '@life/db';
+import { healthForPerson, judgeLab, LAB_KINDS, LAB_INTERPRETATIONS, LAB_UNCATEGORIZED, labOrganizationOptions, labItemMatches, formatLabValue, parseLabNumber, parseLabRange, parseLabPaste, resolveLabItem, defaultLabCategory, rangeOf, rangeText, startOfDay, todayKey } from '@life/db';
 import type { HealthApi } from '../useHealth';
 import type { LabOpen, Nav } from '../App';
 import { parseNum } from '../format';
@@ -13,7 +13,7 @@ import { StatsPeriodHeading, useStatsPeriod } from './StatsPeriod';
 const itemOf = (snap: HealthSnapshot, name: string) => snap.labItems.find((i) => i.name === name) ?? null;
 const resultsOf = (snap: HealthSnapshot, reportId: string) => snap.labResults.filter((r) => r.reportId === reportId);
 const showDate = (d: string) => d.replace(/-/g, '/');
-const showResult = (r: LabResult, item: LabItem | null) => (r.value != null ? `${r.value}${item?.unit ? ` ${item.unit}` : ''}` : (r.text ?? ''));
+const showResult = (r: LabResult, item: LabItem | null) => `${formatLabValue(r)}${r.value != null && item?.unit ? ` ${item.unit}` : ''}`;
 const labCategories = (items: LabItem[]) => {
   const categories = new Set(items.map((item) => item.category));
   const unclassified = categories.delete(LAB_UNCATEGORIZED);
@@ -22,7 +22,7 @@ const labCategories = (items: LabItem[]) => {
 
 export function LabView({ api, snap, statsSnap, nav, open }: { api: HealthApi; snap: HealthSnapshot; statsSnap: HealthSnapshot; nav: Nav; open: LabOpen }) {
   if (open?.mode === 'items') return <div><button type="button" className="link more-back" onClick={() => nav.go('more')}>返回更多</button><LabList api={api} snap={snap} nav={nav} initialView="items" /></div>;
-  if (open?.mode === 'stats') return <div><button type="button" className="link more-back" onClick={() => nav.go('stats')}>返回健康統計</button><ItemTrend snap={statsSnap} nav={nav} /></div>;
+  if (open?.mode === 'stats') return <div><button type="button" className="link more-back" onClick={() => nav.go('stats')}>返回健康統計</button><LabStatistics snap={statsSnap} nav={nav} /></div>;
   if (open?.mode === 'detail') {
     const report = snap.labReports.find((r) => r.id === open.id);
     if (report) return <ReportDetail api={api} snap={snap} nav={nav} report={report} />;
@@ -65,7 +65,19 @@ function LabList({ api, snap, statsSnap = snap, nav, initialView = 'reports' }: 
 
 function abnormalCount(snap: HealthSnapshot, reportId: string) {
   const judges = resultsOf(snap, reportId).map((r) => judgeLab(r, itemOf(snap, r.item)));
-  return { warn: judges.filter((j) => j?.level === 'warn').length, bad: judges.filter((j) => j?.level === 'bad').length, n: judges.length };
+  return { warn: judges.filter((j) => j?.level === 'warn').length, bad: judges.filter((j) => j?.level === 'bad').length, unknown: judges.filter((j) => !j).length, n: judges.length };
+}
+
+function LinkedMeasurements({ snap, reportId }: { snap: HealthSnapshot; reportId: string }) {
+  const body = snap.body.filter((entry) => entry.labReportId === reportId);
+  const occ = snap.occ.filter((entry) => entry.labReportId === reportId);
+  const bp = snap.bp.filter((entry) => entry.labReportId === reportId);
+  if (!body.length && !occ.length && !bp.length) return null;
+  return <div className="lab-linked-measurements"><h3>健檢量測</h3><ul>
+    {body.map((entry) => <li key={entry.id}>體重 {entry.kg} kg</li>)}
+    {occ.map((entry) => <li key={entry.id}>{entry.item} {entry.value} {snap.items.find((item) => item.name === entry.item)?.unit}</li>)}
+    {bp.map((entry) => <li key={entry.id}>血壓 {entry.systolic}/{entry.diastolic} mmHg{entry.pulse != null && ` ・ 脈搏 ${entry.pulse}`}</li>)}
+  </ul></div>;
 }
 
 function ReportList({ snap, nav }: { snap: HealthSnapshot; nav: Nav }) {
@@ -84,7 +96,7 @@ function ReportList({ snap, nav }: { snap: HealthSnapshot; nav: Nav }) {
                 <span className="tl-value">{rep.kind}</span> <span className="tl-name">{rep.place ?? ''}</span>
                 <div className="tl-extra">{c.n} 項</div>
               </span>
-              {bad > 0 ? <Badge judge={{ level: c.bad ? 'bad' : 'warn', label: `${bad} 項異常` }} /> : c.n > 0 && <Badge judge={{ level: 'ok', label: '都正常' }} />}
+              {bad > 0 ? <Badge judge={{ level: c.bad ? 'bad' : 'warn', label: `${bad} 項異常` }} /> : c.unknown ? <small className="muted">{c.unknown} 項未判讀</small> : c.n > 0 && <Badge judge={{ level: 'ok', label: '都正常' }} />}
             </li>
           );
         })}
@@ -131,6 +143,7 @@ function ReportDetail({ api, snap, nav, report }: { api: HealthApi; snap: Health
                     <td>
                       {r.item}
                       {r.date && r.date !== report.date && <div className="tl-extra">{showDate(r.date)}</div>}
+                      {r.note && <div className="tl-extra">{r.note}</div>}
                     </td>
                     <td className="num">{showResult(r, item)}</td>
                     <td className="num muted small">
@@ -146,6 +159,7 @@ function ReportDetail({ api, snap, nav, report }: { api: HealthApi; snap: Health
             </tbody>
           </table>
         </div>
+        <LinkedMeasurements snap={snap} reportId={report.id} />
         <div className="card-actions">
           <button className="primary" onClick={() => nav.closeLab({ mode: 'form', id: report.id })}>
             修改
@@ -170,6 +184,9 @@ interface Row {
   value: string;
   refLow: string;
   refHigh: string;
+  interpretation?: LabInterpretation | null;
+  note?: string;
+  date?: string | null;
 }
 
 const str = (n: number | null) => (n == null ? '' : String(n));
@@ -182,6 +199,54 @@ const newRow = (item: string, refLow: number | null = null, refHigh: number | nu
   refHigh: str(refHigh),
   ...extra,
 });
+
+function LabPaste({ api, items, onApply }: { api: HealthApi; items: LabItem[]; onApply: (rows: Row[]) => void }) {
+  const [text, setText] = useState('');
+  const [preview, setPreview] = useState<(LabPasteEntry & { target: string; newName: string; newCategory: string; type: LabItem['type'] })[]>([]);
+  const [error, setError] = useState('');
+  const prepare = () => {
+    setError('');
+    const parsed = parseLabPaste(text);
+    setPreview(parsed.map((entry) => {
+      const matched = resolveLabItem(items, entry.name, entry.category || null);
+      const category = entry.category || defaultLabCategory(entry.name) || '';
+      return { ...entry, target: matched?.name ?? '', newName: /^尿/.test(category) && !/^尿/.test(entry.name) ? `尿${entry.name}` : entry.name,
+        newCategory: category, type: category !== '影像／其他檢查' && Number.isFinite(parseLabNumber(entry.value).value) ? '數字' : '文字' };
+    }));
+    if (!parsed.length) setError('找不到可貼上的項目，請確認有項目與結果欄。');
+  };
+  const update = (index: number, patch: Partial<(typeof preview)[number]>) => setPreview((list) => list.map((row, i) => i === index ? { ...row, ...patch } : row));
+  const apply = async () => {
+    const mappings = preview.map((row) => ({ source: row.name, item: row.target === '$new' ? row.newName.trim() : row.target,
+      category: row.newCategory, type: row.type, create: row.target === '$new' }));
+    if (mappings.some((mapping) => !mapping.item || (mapping.create && !mapping.category.trim()))) return setError('請逐筆選擇對應項目，新項目須有名稱與分類。');
+    if (new Set(mappings.map((mapping) => mapping.item)).size !== mappings.length) return setError('同一報告有重複的項目，請先調整對應。');
+    const incoming: Row[] = [];
+    for (let i = 0; i < preview.length; i++) {
+      const row = preview[i], mapping = mappings[i];
+      const type = mapping.create ? mapping.type : items.find((item) => item.name === mapping.item)?.type;
+      if (type === '數字' && !Number.isFinite(parseLabNumber(row.value).value)) return setError(`${row.name} 的結果不是數字，請確認對應項目。`);
+      const range = parseLabRange(row.range);
+      if (range.low != null && range.high != null && range.low > range.high) return setError(`${row.name} 的範圍上下限不正確。`);
+      incoming.push(newRow(mapping.item, range.low, range.high, { value: row.value, interpretation: row.interpretation,
+        note: [row.note, row.range && `參考範圍：${row.range}`].filter(Boolean).join('；') }));
+    }
+    const saved = await api.run((store) => store.applyLabPasteMappings(mappings));
+    if (saved) onApply(incoming);
+  };
+  return <div className="lab-paste">
+    <label className="field">從 Excel／試算表貼上（項目、結果、範圍；可在第一欄加入分類）<textarea rows={5} value={text} placeholder={'項目\t結果\t範圍\n空腹血糖\t95\t70–99'} onChange={(event) => { setText(event.target.value); setPreview([]); setError(''); }} /></label>
+    <button type="button" onClick={prepare} disabled={!text.trim()}>預覽貼上資料</button>
+    {preview.length > 0 && <><p className="hint">確認區段和對應項目後加入報告。新寫法會記為別名。</p><ul className="lab-rows">{preview.map((entry, index) => <li key={index}>
+      <strong>{entry.category && `${entry.category} ・ `}{entry.name}　{entry.value}</strong>{entry.range && <small className="muted"> ・ {entry.range}</small>}
+      <label className="field">對應項目<select value={entry.target} onChange={(event) => update(index, { target: event.target.value })}><option value="">請選擇</option>{items.map((item) => <option key={item.id} value={item.name}>{item.category}／{item.name}</option>)}<option value="$new">＋ 新增檢驗項目</option></select></label>
+      {entry.target === '$new' && <div className="form-grid"><label className="field">名稱<input value={entry.newName} onChange={(e) => update(index, { newName: e.target.value })} /></label><label className="field">分類<input value={entry.newCategory} list="lab-paste-categories" onChange={(e) => update(index, { newCategory: e.target.value })} /></label><label className="field">結果類型<select value={entry.type} onChange={(e) => update(index, { type: e.target.value as LabItem['type'] })}><option>數字</option><option>文字</option></select></label></div>}
+      <button type="button" className="link" onClick={() => setPreview((rows) => rows.filter((_, i) => index !== i))}>移除此列</button>
+    </li>)}</ul><datalist id="lab-paste-categories">{labCategories(items).map((category) => <option key={category} value={category} />)}</datalist>
+      <button type="button" className="primary" disabled={api.busy} onClick={() => void apply()}>確認加入 {preview.length} 項</button></>}
+    {error && <p className="msg warn" role="alert">{error}</p>}
+  </div>;
+}
 
 /** 新增報告時先列出的項目：上一次同種類報告做過的（範圍一起帶入）；沒有就列出全部項目 */
 function templateRows(snap: HealthSnapshot, kind: LabKind): Row[] {
@@ -204,12 +269,21 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
   const [note, setNote] = useState(report?.note ?? '');
   const [rows, setRows] = useState<Row[]>(() =>
     report
-      ? existing.map((r) => newRow(r.item, r.refLow, r.refHigh, { id: r.id, value: r.value != null ? String(r.value) : (r.text ?? '') }))
+      ? existing.map((r) => newRow(r.item, r.refLow, r.refHigh, { id: r.id, value: formatLabValue(r), interpretation: r.interpretation, note: r.note ?? '', date: r.date }))
       : templateRows(healthForPerson(snap, null), '健檢'),
   );
   const [touched, setTouched] = useState(!!report);
   const [adding, setAdding] = useState('');
   const [category, setCategory] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [paste, setPaste] = useState(false);
+  const id = report?.id;
+  const body = id ? snap.body.find((entry) => entry.labReportId === id) : undefined;
+  const bp = id ? snap.bp.find((entry) => entry.labReportId === id) : undefined;
+  const heightName = snap.items.find((item) => item.code === 'height')?.name ?? '身高';
+  const occ = (name: string) => id ? snap.occ.find((entry) => entry.labReportId === id && entry.item === name)?.value : null;
+  const [measure, setMeasure] = useState({ kg: str(body?.kg ?? null), height: str(occ(heightName) ?? null), waist: str(occ('腰圍') ?? null),
+    systolic: str(bp?.systolic ?? null), diastolic: str(bp?.diastolic ?? null), pulse: str(bp?.pulse ?? null) });
   const placeOptions = new Set(labOrganizationOptions(snap.organizations));
   const organizations = [...placeOptions, ...snap.organizations.filter((org) => !placeOptions.has(org))];
 
@@ -228,10 +302,11 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
   };
   const categories = labCategories(snap.labItems);
   const activeCategory = category && categories.includes(category) ? category : null;
-  const visibleRows = activeCategory ? rows.filter((r) => itemOf(snap, r.item)?.category === activeCategory) : rows;
-  const unused = snap.labItems.filter((i) => (!activeCategory || i.category === activeCategory) && !rows.some((r) => r.item === i.name));
+  const matches = (item: LabItem) => (!activeCategory || item.category === activeCategory) && labItemMatches(item, query);
+  const visibleRows = rows.filter((r) => { const item = itemOf(snap, r.item); return item && matches(item); });
+  const unused = snap.labItems.filter((i) => matches(i) && !rows.some((r) => r.item === i.name));
   const selectedItem = unused.find((i) => i.name === adding);
-  const filled = rows.filter((r) => r.value.trim()).length;
+  const filled = rows.filter((r) => r.value.trim() || r.interpretation).length;
 
   const save = async () => {
     const input: LabResultInput[] = [];
@@ -240,15 +315,18 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
       if (!item) continue;
       const lo = parseNum(r.refLow);
       const hi = parseNum(r.refHigh);
-      const v = item.type === '數字' ? parseNum(r.value) : null;
-      if ([lo, hi, v].some((x) => Number.isNaN(x))) return api.showToast({ kind: 'error', text: `${r.item} 要填數字` });
-      input.push({ id: r.id, item: r.item, value: v, text: item.type === '文字' ? r.value.trim() || null : null, refLow: lo, refHigh: hi });
+      const number = item.type === '數字' ? parseLabNumber(r.value) : { value: null, qualifier: null };
+      if ([lo, hi, number.value].some((x) => Number.isNaN(x))) return api.showToast({ kind: 'error', text: `${r.item} 要填數字` });
+      input.push({ id: r.id, item: r.item, value: number.value, qualifier: number.qualifier, text: item.type === '文字' ? r.value.trim() || null : null, refLow: lo, refHigh: hi,
+        interpretation: r.interpretation ?? null, note: r.note || null, date: r.date ?? null });
     }
+    const measurements = { kg: parseNum(measure.kg), height: parseNum(measure.height), waist: parseNum(measure.waist), systolic: parseNum(measure.systolic), diastolic: parseNum(measure.diastolic), pulse: parseNum(measure.pulse) };
+    if (Object.values(measurements).some((value) => Number.isNaN(value))) return api.showToast({ kind: 'error', text: '健檢量測請填有效數字' });
     const id = await api.run((s) =>
-      s.saveLabReport({ date, kind, place: place || null, note: note || null, personId }, input, snap.labItems, report ? { report, results: existing } : undefined),
+      s.saveLabReport({ date, kind, place: place || null, note: note || null, personId, measurements }, input, snap.labItems, report ? { report, results: existing } : undefined),
     );
     if (id) {
-      api.showToast({ kind: 'info', text: report ? '已修改' : `已新增報告（${input.filter((r) => r.value != null || r.text).length} 項）` });
+      api.showToast({ kind: 'info', text: report ? '已修改' : `已新增報告（${input.filter((r) => r.value != null || r.text || r.interpretation).length} 項）` });
       nav.closeLab({ mode: 'detail', id });
     }
   };
@@ -285,6 +363,21 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
       <section className="card">
         <h2>結果（已填 {filled} 項）</h2>
         <p className="muted small">沒填結果的項目不會存。正常範圍填報告上印的；空白就用項目清單的預設。</p>
+        <div className="card-actions"><button type="button" onClick={() => setPaste(!paste)}>{paste ? '收起貼上表格' : '貼上表格'}</button></div>
+        {paste && <LabPaste api={api} items={snap.labItems} onApply={(incoming) => {
+          setTouched(true);
+          setRows((old) => {
+            const next = [...old];
+            for (const row of incoming) {
+              const index = next.findIndex((item) => item.item === row.item);
+              if (index >= 0) next[index] = { ...next[index], ...row, key: next[index].key, id: next[index].id };
+              else next.push(row);
+            }
+            return next;
+          });
+          setPaste(false); setQuery(''); setCategory(null);
+        }} />}
+        <input className="note-input" type="search" placeholder="搜尋項目名稱或別名" value={query} onChange={(event) => { setQuery(event.target.value); setAdding(''); }} />
         {categories.length > 0 && <div className="chips" role="group" aria-label="檢驗項目分類">
           {[null, ...categories].map((option) => (
             <button key={option ?? ''} type="button" className={activeCategory === option ? 'active' : undefined}
@@ -297,10 +390,11 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
           {visibleRows.map((r) => {
             const item = itemOf(snap, r.item);
             if (!item) return null;
-            const v = item.type === '數字' ? parseNum(r.value) : null;
+            const number = item.type === '數字' ? parseLabNumber(r.value) : { value: null, qualifier: null };
+            const v = number.value;
             const judge =
               r.value.trim() && !Number.isNaN(v)
-                ? judgeLab({ value: v, text: item.type === '文字' ? r.value : null, refLow: parseNum(r.refLow) ?? null, refHigh: parseNum(r.refHigh) ?? null }, item)
+                ? judgeLab({ value: v, qualifier: number.qualifier, interpretation: r.interpretation, text: item.type === '文字' ? r.value : null, refLow: parseNum(r.refLow) ?? null, refHigh: parseNum(r.refHigh) ?? null }, item)
                 : null;
             return (
               <li key={r.key} className={r.value.trim() ? 'has' : ''}>
@@ -314,10 +408,10 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
                   </button>
                 </div>
                 {item.type === '文字' ? (
-                  <Choice options={item.options} value={r.value || null} onChange={(o) => update(r.key, { value: r.value === o ? '' : o })} />
+                  <><Choice options={item.options} value={r.value || null} onChange={(o) => update(r.key, { value: r.value === o ? '' : o })} /><input placeholder="文字結果" value={r.value} onChange={(e) => update(r.key, { value: e.target.value })} /></>
                 ) : (
                   <div className="lab-row-inputs">
-                    <input type="number" inputMode="decimal" step="any" placeholder="結果" value={r.value} onChange={(e) => update(r.key, { value: e.target.value })} />
+                    <input type="text" placeholder="結果（可填 < 或 >）" value={r.value} onChange={(e) => update(r.key, { value: e.target.value })} />
                     <span className="muted small">範圍</span>
                     <input
                       type="number"
@@ -342,6 +436,10 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
                     />
                   </div>
                 )}
+                <details className="lab-result-extra" open={!!(r.value || r.interpretation || r.note)}><summary className="muted small">報告判讀與備註</summary><div className="form-grid">
+                  <label className="field">報告判讀<select value={r.interpretation ?? ''} onChange={(e) => update(r.key, { interpretation: (e.target.value || null) as LabInterpretation | null })}><option value="">依範圍判斷</option>{LAB_INTERPRETATIONS.map((value) => <option key={value}>{value}</option>)}</select></label>
+                  <label className="field">備註／參考範圍原文<input value={r.note ?? ''} onChange={(e) => update(r.key, { note: e.target.value })} /></label>
+                </div></details>
               </li>
             );
           })}
@@ -372,6 +470,9 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
         )}
         <p className="muted small">清單裡沒有的項目，先到「項目清單」新增。</p>
       </section>
+      <section className="card"><h2>健檢量測（選填）</h2><p className="hint">數值會記到既有健康紀錄，並連結這份報告。</p>
+        <div className="form-grid">{([['kg', '體重 kg'], ['height', '身高 cm'], ['waist', '腰圍 cm'], ['systolic', '收縮壓'], ['diastolic', '舒張壓'], ['pulse', '脈搏']] as const).map(([key, label]) => <label key={key} className="field">{label}<input inputMode="decimal" type="number" step="any" value={measure[key]} onChange={(event) => setMeasure((old) => ({ ...old, [key]: event.target.value }))} /></label>)}</div>
+      </section>
       <div className="sticky-form-actions">
         <button className="primary" onClick={save} disabled={api.busy}>
           儲存
@@ -384,17 +485,43 @@ function ReportForm({ api, snap, nav, report, initialDate }: { api: HealthApi; s
 
 // ───────────── 各項趨勢 ─────────────
 
-function ItemTrend({ snap, nav }: { snap: HealthSnapshot; nav: Nav }) {
+function LabStatistics({ snap, nav }: { snap: HealthSnapshot; nav: Nav }) {
+  const [trend, setTrend] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [category, setCategory] = useState('');
+  const [query, setQuery] = useState('');
+  const reports = [...snap.labReports].sort((a, b) => a.date.localeCompare(b.date) || a.rowNumber - b.rowNumber);
+  const results = new Map<string, LabResult[]>();
+  for (const result of snap.labResults) {
+    const key = `${result.item}\u0000${result.reportId}`;
+    results.set(key, [...(results.get(key) ?? []), result]);
+  }
+  const names = new Set(snap.labResults.map((row) => row.item));
+  const items = snap.labItems.filter((item) => names.has(item.name) && (showAll || item.important) && (!category || item.category === category) && labItemMatches(item, query));
+  return <>
+    <div className="seg lab-stat-tabs"><button type="button" className={trend == null ? 'active' : ''} onClick={() => setTrend(null)}>歷年對照表</button><button type="button" className={trend != null ? 'active' : ''} onClick={() => setTrend('')}>各項趨勢</button></div>
+    {trend != null ? <ItemTrend key={trend} snap={snap} nav={nav} initialName={trend} /> : <section className="card">
+      <h2>歷年對照表</h2>
+      <div className="card-actions"><button type="button" className={!showAll ? 'primary' : ''} onClick={() => setShowAll(false)}>重點項目</button><button type="button" className={showAll ? 'primary' : ''} onClick={() => setShowAll(true)}>全部項目</button></div>
+      <div className="form-grid"><label className="field">分類<select value={category} onChange={(e) => setCategory(e.target.value)}><option value="">全部分類</option>{labCategories(snap.labItems).map((entry) => <option key={entry}>{entry}</option>)}</select></label><label className="field">搜尋<input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="名稱或別名" /></label></div>
+      {reports.length && items.length ? <div className="table-wrap lab-comparison-wrap"><table className="data-table lab-comparison"><thead><tr><th scope="col">項目</th>{reports.map((report) => <th scope="col" key={report.id}>{showDate(report.date)}<small>{report.place ?? report.kind}</small></th>)}</tr></thead><tbody>
+        {items.map((item) => <tr key={item.id}><th scope="row"><button className="link" onClick={() => setTrend(item.name)}>{item.name}</button>{item.unit && <small>{item.unit}</small>}</th>{reports.map((report) => <td key={report.id}>{(results.get(`${item.name}\u0000${report.id}`) ?? []).map((result) => <button className="link lab-comparison-result" key={result.id} onClick={() => nav.lab({ mode: 'detail', id: report.id })}><span>{showResult(result, item)}</span><Badge judge={judgeLab(result, item)} /></button>)}{!results.has(`${item.name}\u0000${report.id}`) && '—'}</td>)}</tr>)}
+      </tbody></table></div> : <p className="muted">{!reports.length ? '目前沒有健檢報告。' : '沒有符合的項目，可切換全部項目。'}</p>}
+    </section>}
+  </>;
+}
+
+function ItemTrend({ snap, nav, initialName }: { snap: HealthSnapshot; nav: Nav; initialName?: string }) {
   const reportOf = (id: string) => snap.labReports.find((r) => r.id === id);
   const dateOf = (r: LabResult) => r.date ?? reportOf(r.reportId)?.date ?? '';
   const withData = snap.labItems.filter((i) => snap.labResults.some((r) => r.item === i.name));
   const count = (name: string) => snap.labResults.filter((r) => r.item === name).length;
-  const [name, setName] = useState(() => [...withData].sort((a, b) => count(b.name) - count(a.name))[0]?.name ?? '');
+  const [name, setName] = useState(() => initialName || [...withData].sort((a, b) => count(b.name) - count(a.name))[0]?.name || '');
   const [query, setQuery] = useState('');
   const [attentionOnly, setAttentionOnly] = useState(false);
   const period = useStatsPeriod(0);
   if (!withData.length) return <p className="muted center-text">還沒有檢驗結果</p>;
-  const choices = withData.filter((entry) => !query.trim() || entry.name.includes(query.trim()));
+  const choices = withData.filter((entry) => labItemMatches(entry, query));
   const selectedName = withData.some((entry) => entry.name === name) ? name : choices[0]?.name ?? withData[0].name;
   const item = itemOf(snap, selectedName);
   const list = snap.labResults.filter((r) => r.item === selectedName).sort((a, b) => dateOf(a).localeCompare(dateOf(b)));
@@ -404,7 +531,8 @@ function ItemTrend({ snap, nav }: { snap: HealthSnapshot; nav: Nav }) {
     return level === 'warn' || level === 'bad';
   }) : records;
   const latest = list[list.length - 1];
-  const pts = records.filter((r) => r.value != null && dateOf(r)).map((r) => ({ time: startOfDay(dateOf(r)) + 12 * 3600e3, value: r.value! }));
+  const numericTrend = item?.type === '數字' && item.category !== '影像／其他檢查';
+  const pts = records.filter((r) => r.value != null && dateOf(r)).map((r) => ({ time: startOfDay(dateOf(r)) + 12 * 3600e3, value: r.value!, qualifier: r.qualifier, label: showDate(dateOf(r)) }));
   const refs = [
     ...(item?.refLow != null ? [{ value: item.refLow, label: `下限 ${item.refLow}` }] : []),
     ...(item?.refHigh != null ? [{ value: item.refHigh, label: `上限 ${item.refHigh}` }] : []),
@@ -421,8 +549,8 @@ function ItemTrend({ snap, nav }: { snap: HealthSnapshot; nav: Nav }) {
       </div>
       {latest && <section className="card"><h2>{selectedName}最近結果</h2><div className="big-num">{showResult(latest, item)} <Badge judge={judgeLab(latest, item)} /></div><p className="muted small">{showDate(dateOf(latest))}・參考範圍 {item?.type === '文字' ? '依文字判斷' : rangeText(rangeOf(latest, item).low, rangeOf(latest, item).high) || '未設定'}</p></section>}
       <section className="card">
-        <StatsPeriodHeading period={period} title={item?.type === '數字' ? selectedName : '統計期間'} />
-        {item?.type === '數字' && <>
+        <StatsPeriodHeading period={period} title={numericTrend ? selectedName : '統計期間'} />
+        {numericTrend && item && <>
           <TrendChart points={pts} unit={item.unit} format={(v) => String(Number(v.toFixed(2)))} refs={refs} dateRange={period.range} />
           <p className="muted small">虛線是項目清單的預設範圍；每次報告印的範圍可能不同，以下表為準。</p>
         </>}
@@ -479,7 +607,7 @@ function ItemsCard({ api, snap }: { api: HealthApi; snap: HealthSnapshot }) {
               <span className="grow">
                 {i.name} {i.unit && <span className="muted small">（{i.unit}）</span>}
                 <div className="tl-extra">
-                  {i.category} · {' '}
+                  {i.category} · {i.important && '重點 · '}{i.aliases?.length ? `別名：${i.aliases.join('、')} · ` : ''}
                   {i.type === '文字'
                     ? `選項：${i.options.join('、')}${i.badOptions.length ? `；異常：${i.badOptions.join('、')}` : ''}`
                     : rangeText(i.refLow, i.refHigh) || '沒有預設範圍'}
@@ -513,7 +641,9 @@ function LabItemEditor({ api, snap, item, onDone }: { api: HealthApi; snap: Heal
     options: item?.options.join(',') ?? '',
     warnOptions: item?.warnOptions.join(',') ?? '',
     badOptions: item?.badOptions.join(',') ?? '',
+    aliases: item?.aliases?.join(',') ?? '',
   });
+  const [important, setImportant] = useState(item?.important ?? false);
   const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV((s) => ({ ...s, [k]: e.target.value }));
   const split = (t: string) =>
     t
@@ -535,6 +665,7 @@ function LabItemEditor({ api, snap, item, onDone }: { api: HealthApi; snap: Heal
       options: v.type === '文字' ? split(v.options) : [],
       warnOptions: v.type === '文字' ? split(v.warnOptions) : [],
       badOptions: v.type === '文字' ? split(v.badOptions) : [],
+      aliases: split(v.aliases), important,
     };
     const ok = await api.run((s) => (item ? s.updateLabItem(item, input, snap.labItems) : s.addLabItem(input, snap.labItems)).then(() => true));
     if (ok) onDone();
@@ -563,6 +694,8 @@ function LabItemEditor({ api, snap, item, onDone }: { api: HealthApi; snap: Heal
           </datalist>
         </label>
       </div>
+      <label className="field">別名（逗號分隔）<input value={v.aliases} onChange={set('aliases')} /></label>
+      <label className="field"><input type="checkbox" checked={important} onChange={(event) => setImportant(event.target.checked)} /> 重點項目</label>
       <div className="field">
         結果是
         <Choice options={['數字', '文字'] as const} value={v.type} onChange={(t) => setV((s) => ({ ...s, type: t }))} />

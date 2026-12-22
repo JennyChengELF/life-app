@@ -149,7 +149,7 @@ export function healthEntries(snap: HealthSnapshot, date: string, { separateSize
       icon: 'testTube',
       name: rep.kind + (rep.place ? ` ${rep.place}` : ''),
       value: `${results.length} 項`,
-      judge: bad ? { level: judges.some((j) => j?.level === 'bad') ? 'bad' : 'warn', label: `${bad} 項異常` } : results.length ? { level: 'ok', label: '都正常' } : null,
+      judge: bad ? { level: judges.some((j) => j?.level === 'bad') ? 'bad' : 'warn', label: `${bad} 項異常` } : results.length && judges.every(Boolean) ? { level: 'ok', label: '都正常' } : null,
       extra: judged.filter((item) => item.judge && item.judge.level !== 'ok').map((item) => `${item.result.item}：${item.judge!.label}`).join('；') || undefined,
       note: rep.note,
       ref: { app: 'health', kind: 'lab', id: rep.id },

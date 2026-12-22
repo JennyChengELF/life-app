@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import type { BloodGlucose, GlucoseMeal, GlucoseTiming, HealthSnapshot } from '@life/db';
-import { GLUCOSE_MEALS, GLUCOSE_TIMINGS, glucoseAttentionReasons, guessTiming, HBA1C_CODE, judgeGlucose, judgeLab } from '@life/db';
+import type { BloodGlucose, GlucoseMeal, GlucoseTiming, HealthSnapshot, Judge, LabQualifier } from '@life/db';
+import { GLUCOSE_MEALS, GLUCOSE_TIMINGS, glucoseAttentionReasons, guessTiming, HBA1C_CODE, judgeGlucose, judgeLab, fastingLabResults, formatLabValue, startOfDay } from '@life/db';
 import type { HealthApi } from '../useHealth';
 import type { Nav, VitalForm } from '../App';
 import { fmtDateTime, parseNum } from '../format';
@@ -8,23 +8,33 @@ import { TrendChart } from './TrendChart';
 import { AttentionReasons, Badge, Choice, NumField, useTimeInput, VitalFormShell } from './vital';
 import { StatsPeriodHeading, useStatsPeriod } from './StatsPeriod';
 
+type GlucoseDisplay = BloodGlucose & { lab?: { reportId: string; place: string; judge: Judge | null; qualifier?: LabQualifier | null; unit: string } };
+function glucoseWithReports(snap: HealthSnapshot): GlucoseDisplay[] {
+  const labRows: GlucoseDisplay[] = fastingLabResults(snap.labItems, snap.labReports, snap.labResults).map(({ result, item, report, date, judge }) => ({
+    id: `lab-${result.id}`, rowNumber: result.rowNumber, date, time: startOfDay(date) + 12 * 3600e3, note: result.note, personId: report.personId ?? null,
+    timing: '空腹', meal: null, mgdl: result.value!, lab: { reportId: report.id, place: report.place ?? '', judge, qualifier: result.qualifier, unit: item.unit },
+  }));
+  return [...snap.glucose, ...labRows].sort((a, b) => a.time - b.time);
+}
+
 export function GlucoseView({ api, snap, nav, form }: { api: HealthApi; snap: HealthSnapshot; nav: Nav; form: VitalForm | null }) {
-  const used = GLUCOSE_TIMINGS.filter((t) => snap.glucose.some((x) => x.timing === t));
+  const combined = glucoseWithReports(snap);
+  const used = GLUCOSE_TIMINGS.filter((t) => combined.some((x) => x.timing === t));
   // 預設看最常量的時機（不同時機的標準不同，混在一起的趨勢圖看不出東西）
   const [timing, setTiming] = useState<GlucoseTiming | '全部'>(() => {
-    const count = (t: GlucoseTiming) => snap.glucose.filter((x) => x.timing === t).length;
+    const count = (t: GlucoseTiming) => combined.filter((x) => x.timing === t).length;
     return [...used].sort((a, b) => count(b) - count(a))[0] ?? '全部';
   });
   const [mealFilter, setMealFilter] = useState<GlucoseMeal | '全部' | '未指定'>('全部');
   const [selected, setSelected] = useState<BloodGlucose | null>(null);
   if (form) return <GlucoseForm api={api} nav={nav} rec={form.rec as BloodGlucose | null} initialTime={form.initialTime} />;
   if (selected) return <section className="card"><button type="button" className="link" onClick={() => setSelected(null)}>返回血糖統計</button><h2>血糖詳細內容</h2><p className="big-num">{selected.mgdl} <small>mg/dL</small></p><p>{selected.timing}{(selected.timing === '飯前' || selected.timing === '飯後2小時') && `・${selected.meal ?? '未指定'}`}</p><p className="muted">{fmtDateTime(selected.time)}</p><AttentionReasons reasons={glucoseAttentionReasons(selected.timing, selected.mgdl)} />{selected.note && <p>備註：{selected.note}</p>}<button type="button" className="primary" onClick={() => nav.vital('glucose', { rec: selected }, 'stats')}>編輯</button></section>;
-  const timingList = timing === '全部' ? snap.glucose : snap.glucose.filter((x) => x.timing === timing);
+  const timingList = timing === '全部' ? combined : combined.filter((x) => x.timing === timing);
   const list = mealFilter === '全部' || (timing !== '飯前' && timing !== '飯後2小時') ? timingList : timingList.filter((item) => mealFilter === '未指定' ? item.meal == null : item.meal === mealFilter);
   return (
     <div className="vital">
       <Hba1cCard snap={snap} nav={nav} />
-      {snap.glucose.length === 0 ? (
+      {combined.length === 0 ? (
         <p className="muted center-text">還沒有血糖紀錄</p>
       ) : (
         <>
@@ -39,33 +49,34 @@ export function GlucoseView({ api, snap, nav, form }: { api: HealthApi; snap: He
           )}
           {(timing === '飯前' || timing === '飯後2小時') && <div className="chips">{(['全部', ...GLUCOSE_MEALS, '未指定'] as const).map((meal) => <button key={meal} className={mealFilter === meal ? 'active' : ''} onClick={() => setMealFilter(meal)}>{meal === '全部' ? '全部餐別' : meal}</button>)}</div>}
           <GlucoseTrend list={list} mixed={timing === '全部' && used.length > 1} />
-          <GlucoseHistory list={list} onPick={setSelected} />
+          <GlucoseHistory list={list} onPick={(record) => record.lab ? nav.lab({ mode: 'detail', id: record.lab.reportId }, 'glucose') : setSelected(record)} />
         </>
       )}
     </div>
   );
 }
 
-function GlucoseTrend({ list, mixed }: { list: BloodGlucose[]; mixed: boolean }) {
+function GlucoseTrend({ list, mixed }: { list: GlucoseDisplay[]; mixed: boolean }) {
   const period = useStatsPeriod(90);
-  const pts = list.filter((x) => period.contains(x.time)).map((x) => ({ time: x.time, value: x.mgdl }));
+  const pts = list.filter((x) => period.contains(x.time) && (!x.lab || x.lab.unit.trim().toLowerCase() === 'mg/dl')).map((x) => ({ time: x.time, value: x.mgdl, source: x.lab ? 'lab' as const : undefined, qualifier: x.lab?.qualifier }));
   return (
     <section className="card">
       <StatsPeriodHeading period={period} />
       {mixed ? (
         <p className="muted small">不同測量時機的標準不一樣，點上面的時機分開看趨勢。</p>
       ) : (
-        <TrendChart points={pts} unit="mg/dL" format={(v) => String(Math.round(v))} dateRange={period.range} />
+        <><TrendChart points={pts} unit="mg/dL" format={(v) => String(Math.round(v))} dateRange={period.range} />
+          {list.some((record) => record.lab && record.lab.unit.trim().toLowerCase() !== 'mg/dl') && <p className="muted small">健檢中其他單位的血糖結果顯示於清單。</p>}</>
       )}
     </section>
   );
 }
 
-function GlucoseHistory({ list, onPick }: { list: BloodGlucose[]; onPick: (record: BloodGlucose) => void }) {
+function GlucoseHistory({ list, onPick }: { list: GlucoseDisplay[]; onPick: (record: GlucoseDisplay) => void }) {
   const [limit, setLimit] = useState(30);
   const [attentionOnly, setAttentionOnly] = useState(false);
   const allRows = [...list].reverse();
-  const rows = attentionOnly ? allRows.filter((x) => glucoseAttentionReasons(x.timing, x.mgdl).length > 0) : allRows;
+  const rows = attentionOnly ? allRows.filter((x) => x.lab ? x.lab.judge?.level === 'bad' || x.lab.judge?.level === 'warn' : glucoseAttentionReasons(x.timing, x.mgdl).length > 0) : allRows;
   return (
     <section className="card">
       <div className="chart-head">
@@ -91,13 +102,13 @@ function GlucoseHistory({ list, onPick }: { list: BloodGlucose[]; onPick: (recor
             {rows.slice(0, limit).map((x) => (
               <tr key={x.id} onClick={() => onPick(x)} title="點一下看詳細內容">
                 <td className="nowrap">
-                  {fmtDateTime(x.time)}
+                  {x.lab ? x.date : fmtDateTime(x.time)}
                   {x.note && ' 📝'}
                 </td>
-                <td className="num">{x.timing}{(x.timing === '飯前' || x.timing === '飯後2小時') && <small className="muted"> · {x.meal ?? '未指定'}</small>}</td>
-                <td className="num">{x.mgdl}</td>
+                <td className="num">{x.timing}{x.lab && <small className="muted"> ・ 健檢{x.lab.place && `・${x.lab.place}`}</small>}{(x.timing === '飯前' || x.timing === '飯後2小時') && <small className="muted"> · {x.meal ?? '未指定'}</small>}</td>
+                <td className="num">{x.lab?.qualifier ?? ''}{x.mgdl}{x.lab && x.lab.unit.toLowerCase() !== 'mg/dl' && <small> {x.lab.unit || '單位待補'}</small>}</td>
                 <td className="num">
-                  <Badge judge={judgeGlucose(x.timing, x.mgdl)} />
+                  <Badge judge={x.lab ? x.lab.judge : judgeGlucose(x.timing, x.mgdl)} />
                 </td>
               </tr>
             ))}
@@ -212,7 +223,7 @@ function Hba1cCard({ snap, nav }: { snap: HealthSnapshot; nav: Nav }) {
         <span className="muted small">{dateOf(last).replace(/-/g, '/')}</span>
       </div>
       <div className="big-num">
-        {last.value} <small>%{prev?.value != null && ` · 上次 ${prev.value}`}</small> <Badge judge={judgeLab(last, item)} />
+        {formatLabValue(last)} <small>%{prev?.value != null && ` · 上次 ${formatLabValue(prev)}`}</small> <Badge judge={judgeLab(last, item)} />
       </div>
     </section>
   );

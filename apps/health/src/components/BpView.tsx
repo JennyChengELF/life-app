@@ -91,7 +91,7 @@ function BpTrend({ snap }: { snap: HealthSnapshot }) {
       {showPulse ? (
         <TrendChart
           dateRange={period.range}
-          points={list.filter((x) => x.pulse != null).map((x) => ({ time: x.time, value: x.pulse! }))}
+          points={list.filter((x) => x.pulse != null).map((x) => ({ time: x.time, value: x.pulse!, source: x.labReportId ? 'lab' as const : undefined }))}
           unit="次/分"
           format={(v) => String(Math.round(v))}
         />
@@ -99,8 +99,8 @@ function BpTrend({ snap }: { snap: HealthSnapshot }) {
         <TrendChart
           dateRange={period.range}
           series={[
-            { label: '收縮壓', points: list.map((x) => ({ time: x.time, value: x.systolic })) },
-            { label: '舒張壓', points: list.map((x) => ({ time: x.time, value: x.diastolic })) },
+            { label: '收縮壓', points: list.map((x) => ({ time: x.time, value: x.systolic, source: x.labReportId ? 'lab' as const : undefined })) },
+            { label: '舒張壓', points: list.map((x) => ({ time: x.time, value: x.diastolic, source: x.labReportId ? 'lab' as const : undefined })) },
           ]}
           unit="mmHg"
           format={(v) => String(Math.round(v))}

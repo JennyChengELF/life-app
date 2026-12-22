@@ -34,7 +34,7 @@
 // 31：生活隨記獨立試算表（2026-12-13）
 // 32：記帳帳戶新增是否列入每月對帳清單（2026-12-16）
 // 33：投資現金股利保存產生記帳時的匯費分類（2026-12-16）
-export const SCHEMA_VERSION = 34;
+export const SCHEMA_VERSION = 35;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -388,6 +388,7 @@ export const TABLES = {
       { name: 'bodyAge', type: 'number', label: '身體年齡' },
       { name: 'bmrKcal', type: 'number', label: '基礎代謝 kcal' },
       { name: 'personId', type: 'text', label: '是誰的資料（空白 = 我自己）' },
+      { name: 'labReportId', type: 'text', label: '來源健檢報告編號（選填）' },
     ],
   },
   healthOccasionalItems: {
@@ -413,6 +414,7 @@ export const TABLES = {
       { name: 'createdVia', type: 'text', label: '在哪裡輸入（health、sheet）' },
       { name: 'personId', type: 'text', label: '是誰的資料（空白 = 我自己）' },
       ...systemCols,
+      { name: 'labReportId', type: 'text', label: '來源健檢報告編號（選填）' },
     ],
   },
   healthBloodPressure: {
@@ -428,6 +430,7 @@ export const TABLES = {
       { name: 'createdVia', type: 'text', label: '在哪裡輸入（health、sheet）' },
       { name: 'personId', type: 'text', label: '是誰的資料（空白 = 我自己）' },
       ...systemCols,
+      { name: 'labReportId', type: 'text', label: '來源健檢報告編號（選填）' },
     ],
   },
   healthBloodGlucose: {
@@ -491,6 +494,8 @@ export const TABLES = {
       { name: 'code', type: 'text', label: 'APP 內建項目的代號（hba1c = 糖化血色素，血糖頁會顯示；請勿修改）' },
       ...systemCols,
       { name: 'category', type: 'text', label: '檢驗分類（例：血糖、肝功能；可填「未分類」）' },
+      { name: 'aliases', type: 'text', label: '檢驗別名（逗號分隔）' },
+      { name: 'important', type: 'bool', label: '重點項目（TRUE）' },
     ],
   },
   healthLabResults: {
@@ -508,6 +513,8 @@ export const TABLES = {
       { name: 'createdVia', type: 'text', label: '在哪裡輸入（health、sheet）' },
       { name: 'personId', type: 'text', label: '是誰的資料（空白 = 我自己）' },
       ...systemCols,
+      { name: 'qualifier', type: 'text', label: '數值比較符號（< 或 >）' },
+      { name: 'interpretation', type: 'text', label: '報告判讀（正常、偏高、偏低、注意、異常）' },
     ],
   },
   healthSettings: {

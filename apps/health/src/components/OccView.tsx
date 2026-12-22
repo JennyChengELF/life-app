@@ -102,7 +102,7 @@ function OccTrend({ snap, onEdit }: { snap: HealthSnapshot; onEdit?: (record: Oc
   const selected = names.some((entry) => entry.name === item) ? item : names[0].name;
   const unit = names.find((entry) => entry.name === selected)?.unit ?? '';
   const records = snap.occ.filter((record) => record.item === selected && period.contains(record.time));
-  const points = records.map((record) => ({ time: record.time, value: record.value }));
+  const points = records.map((record) => ({ time: record.time, value: record.value, source: record.labReportId ? 'lab' as const : undefined }));
   return <section className="card">
     <StatsPeriodHeading period={period} lengths={[90, 365, 0]} />
     <div className="chips">{names.map((entry) => <button key={entry.id} className={entry.name === selected ? 'active' : ''} onClick={() => setItem(entry.name)}>{entry.name}</button>)}</div>
