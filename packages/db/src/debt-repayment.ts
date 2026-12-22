@@ -179,6 +179,11 @@ export function repaymentInput(form: EntryForm, ledger: Ledger & Pick<MoneySnaps
     { kind: '我還他', person: form.person, amount: offset }, { kind: '他還我', person: form.person, amount: offset },
   );
   if (!lines.length) throw new Error('請輸入實際收付金額，或確認抵銷／人情帳差額');
+  // 重新計算還款時，各種還款、差額明細依原本用途保留編號；用途消失才移除該明細。
+  for (const line of lines) {
+    const old = previous?.lines.find((item) => item.kind === line.kind && item.person === (line.person ?? null) && item.note === (line.note ?? null));
+    if (old) line.id = old.id;
+  }
   return {
     time: form.time, dateOnly: form.dateOnly, direction: amount === 0 ? null : side === '我還他' ? '出' : '入',
     account: amount === 0 ? null : account!.name, amount: amount === 0 ? null : amount, currency,

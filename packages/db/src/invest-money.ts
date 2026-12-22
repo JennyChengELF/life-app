@@ -461,7 +461,7 @@ export class InvestMoney {
         const previousIndex = i === 0 ? 0 : standard.lines.findIndex((old, index) => index > 0 && lineCategoryKey(prior, priorAsset, old, index) === field);
         const previous = existing.lines[previousIndex];
         if (!previous || previous.kind !== line.kind) return { ...line, category: i > 0 ? investmentCategoryRoot(field, ledger) : line.category };
-        return { ...line, category: i > 0 ? previous.category : line.category,
+        return { ...line, id: previous.id, category: i > 0 ? previous.category : line.category,
           budget: previous.budget, note: previous.note === standard.lines[previousIndex].note ? line.note : previous.note };
       }),
     };
@@ -613,6 +613,7 @@ export class InvestMoney {
       }
       const currency = ledger.accounts.find((account) => account.name === txn.account)?.currency ?? 'TWD';
       let total = 0;
+      const unused = new Map(txn.lines.map((line) => [line.id, line]));
       const lines = group.flatMap((event) => {
         const asset = snap.assets.find((row) => row.id === event.asset);
         if (!asset) throw new Error('找不到投資標的');
@@ -622,11 +623,12 @@ export class InvestMoney {
         const purchase = investmentCashInput({ ...event, cashAccount: txn.account!, cashDate: txn.date, cashCurrency: currency }, asset);
         total += purchase.amount ?? 0;
         return purchase.lines.map((line) => {
-          const old = txn.lines.find((prev) => prev.note && prev.note === line.note);
+          const old = [...unused.values()].find((prev) => prev.note && prev.note === line.note && prev.kind === line.kind);
+          if (old) unused.delete(old.id);
           const single = txn.lines.length === 1 ? txn.lines[0] : undefined;
           const retained = single?.category && line.category && single.category.startsWith(`${line.category} / `)
             ? single.category : line.category;
-          return { ...line, category: old?.category ?? retained, budget: old?.budget ?? single?.budget ?? null };
+          return { ...line, id: old?.id, category: old?.category ?? retained, budget: old?.budget ?? single?.budget ?? null };
         });
       });
       if (roundMoney(total, currency) !== txn.amount) {

@@ -513,7 +513,7 @@ describe('MoneyStore', () => {
     expect(snap.txns).toHaveLength(1);
     expect(accountBalance(snap.accounts[0], snap.txns)).toBe(9000);
 
-    await store.saveTxn(formToTxn({ ...f, shares: [] }), snap.txns[0]);
+    await store.saveTxn(formToTxn({ ...txnToForm(snap.txns[0]), shares: [] }), snap.txns[0]);
     snap = await store.load();
     expect(snap.txns[0].lines).toHaveLength(1);
     expect(snap.txns[0].amount).toBe(500);
@@ -629,6 +629,22 @@ describe('MoneyStore', () => {
     expect(related.rows.find((row) => row.txn.id === later)).toMatchObject({ remaining: 75, rate: 0.2, converted: 20, status: '部分結清' });
     expect(related.rows.find((row) => row.txn.id === id)?.status).toBe('已指定');
     expect(accountBalance(snap.accounts[0], snap.txns)).toBe(475);
+    const advanced = snap.txns.find((txn) => txn.id === later)!;
+    const advancedForm = txnToForm(advanced);
+    const debtId = advanced.lines.find((line) => line.kind === '我欠他')!.id;
+    await store.saveTxn(formToTxn({ ...advancedForm, cats: [
+      { category: '食 / 三餐', amount: 0 }, ...advancedForm.cats,
+    ] }), advanced);
+    snap = await store.load();
+    const updatedAdvance = snap.txns.find((txn) => txn.id === later)!;
+    expect(updatedAdvance.lines.find((line) => line.kind === '我欠他')?.id).toBe(debtId);
+    expect(updatedAdvance.debtRates).toEqual({ [debtId]: { TWD: 0.2 } });
+    expect(openRepaymentDebts(snap, '小明').map(({ remaining }) => remaining)).toEqual([75]);
+    const updatedForm = txnToForm(updatedAdvance);
+    await store.saveTxn(formToTxn({ ...updatedForm, cats: updatedForm.cats.slice(1) }), updatedAdvance);
+    snap = await store.load();
+    expect(snap.txns.find((txn) => txn.id === later)?.lines.find((line) => line.kind === '我欠他')?.id).toBe(debtId);
+    expect(snap.txns.find((txn) => txn.id === later)?.debtRates).toEqual({ [debtId]: { TWD: 0.2 } });
     await expect(store.deleteTxn(snap.txns.find((txn) => txn.id === earlier)!)).rejects.toThrow('先取消還款');
     const edit = txnToForm(saved);
     await store.saveDebtRepayment({ ...edit, note: '只補備註' }, saved);
@@ -1011,7 +1027,7 @@ describe('分期', () => {
       cats: [{ category: '食 / 三餐', amount: 1000 }, { category: '住 / 日用品', amount: 500 }] }));
     const id = await store.saveTxn(input);
     const original = (await store.load()).txns.find((txn) => txn.id === id)!;
-    return { backend, store, input, original };
+    return { backend, store, input: formToTxn(txnToForm(original)), original };
   }
 
   it('既有支出按修改後的第一期日期轉分期，原交易與原明細編號保留，總金額不重複', async () => {
@@ -1027,6 +1043,32 @@ describe('分期', () => {
     expect(new Set(rows.flatMap((row) => row.lines.map((line) => line.id))).size).toBe(6);
     expect(rows.reduce((total, row) => total + (row.amount ?? 0), 0)).toBe(1500);
     await expect(store.convertToInstallments(input, 3, original)).rejects.toThrow('不能再次改為分期');
+  });
+
+  it('明細依編號修改、排序與刪除，新增及複製使用新編號', async () => {
+    const { backend, store, original } = await setupConversion();
+    const edit = txnToForm(original);
+    const [first, second] = original.lines;
+    await store.saveTxn(formToTxn({ ...edit, cats: [
+      { ...edit.cats[1], amount: 450 }, { category: '食 / 三餐', amount: 25 }, edit.cats[0],
+    ] }), original);
+    let saved = (await store.load()).txns[0];
+    expect(saved.lines.map((line) => line.amount)).toEqual([450, 25, 1000]);
+    const added = saved.lines[1].id;
+    expect(saved.lines.map((line) => line.id)).toEqual([second.id, added, first.id]);
+    expect([first.id, second.id]).not.toContain(added);
+    const reordered = txnToForm(saved);
+    await store.saveTxn(formToTxn({ ...reordered, cats: reordered.cats.slice(1) }), saved);
+    saved = (await store.load()).txns[0];
+    expect(saved.lines.map((line) => line.id)).toEqual([added, first.id]);
+    expect((await backend.read('moneyLines')).find((row) => row.values.id === second.id)?.values.deletedAt).toBeTruthy();
+    const copied = copyTxnForm(saved, saved.time);
+    expect(copied.cats.every((line) => !line.id)).toBe(true);
+    const copyId = await store.saveTxn(formToTxn(copied));
+    const copy = (await store.load()).txns.find((txn) => txn.id === copyId)!;
+    expect(copy.lines.every((line) => ![added, first.id, second.id].includes(line.id))).toBe(true);
+    const current = txnToForm(saved);
+    await expect(store.saveTxn(formToTxn({ ...current, cats: [current.cats[0], current.cats[0]] }), saved)).rejects.toThrow('明細編號');
   });
 
   it('轉分期須先解除帳單配對，取消配對後清除原入帳日且保留原交易編號', async () => {
@@ -1159,7 +1201,8 @@ describe('整批補齊（2026-11-19）', () => {
     expect(snap.txns.find((txn) => txn.id === incomeId)?.amount).toBe(100);
     const expense = snap.txns.find((txn) => txn.id === expenseId)!;
     expect(expense.amount).toBe(70);
-    await store.saveTxn(formToTxn({ ...txnToForm(expense), cats: [{ category: '食 / 三餐', amount: 50 }, { category: '住 / 日用品', amount: 20 }] }), expense);
+    const edit = txnToForm(expense);
+    await store.saveTxn(formToTxn({ ...edit, cats: edit.cats.map((line, i) => i === 1 ? { ...line, category: '住 / 日用品' } : line) }), expense);
     expect(txnMissingCategory((await store.load()).txns.find((txn) => txn.id === expenseId)!)).toBe(false);
   });
 

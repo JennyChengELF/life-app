@@ -242,7 +242,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
     setAutoStoreCategory(null);
     setSplitPayment(false);
     if (mode !== '支出') setInstallOn(false);
-    set({ mode, sub: mode === '還款' ? '他還我' : null, cats: [{ category: null, amount: null }], counterCats: [], shares: [], paidBy: null, agreedRate: null, settles: [], debtDraft: undefined, origCurrency: null, twdAmount: null, twdStatus: null, manualFxRate: null, payments: [] });
+    set({ mode, sub: mode === '還款' ? '他還我' : null, cats: [{ category: null, amount: null }], counterCats: [], shares: [], personLineId: undefined, paidBy: null, agreedRate: null, settles: [], debtDraft: undefined, origCurrency: null, twdAmount: null, twdStatus: null, manualFxRate: null, payments: [] });
   };
 
   const save = async () => {
@@ -351,7 +351,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
       {f.shares.length || paidByMode ? '我的部分' : '分類'}
       <div className="split-rows">
         {f.cats.map((c, i) => (
-          <div className="cat-line" key={i}>
+          <div className="cat-line" key={c.id ?? i}>
             <div className="row">
               <AmountInput signed value={c.amount} onChange={(n) => set({ cats: f.cats.map((x, j) => (j === i ? { ...x, amount: n } : x)) })} />
               {f.cats.length > 1 && (
@@ -409,7 +409,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
         {f.counterCats.length > 0 && title}
         <div className="split-rows">
           {f.counterCats.map((c, i) => (
-            <div className="cat-line" key={i}>
+            <div className="cat-line" key={c.id ?? i}>
               <div className="row">
                 <AmountInput value={c.amount} onChange={(n) => set({ counterCats: f.counterCats.map((x, j) => (j === i ? { ...x, amount: n } : x)) })} />
                 <button className="x-btn" onClick={() => set({ counterCats: f.counterCats.filter((_, j) => j !== i) })} aria-label="移除">
@@ -455,7 +455,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
       {f.shares.length > 0 && (kind === '支出' ? '人物（他欠我：代墊、借給他；不算我的支出）' : '人物（我欠他：向他借；不算我的收入）')}
       <div className="split-rows">
         {f.shares.map((s, i) => (
-          <div className="cat-line" key={i}>
+          <div className="cat-line" key={s.id ?? i}>
             <PersonSelect
               people={snap.people}
               value={s.person}
@@ -773,7 +773,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                       set({ account: null, shares: [] });
                     } else {
                       setPaidByMode(false);
-                      setFunding(v, { account: v, paidBy: null, currency: null, agreedRate: null });
+                      setFunding(v, { account: v, paidBy: null, personLineId: undefined, currency: null, agreedRate: null });
                     }
                   }}
                   extraChoices={[{ value: PAID_BY, label: '朋友先幫我付⋯' }]}
@@ -963,7 +963,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                       snap={snap}
                       kind={f.sub === '我還他' ? '收入' : '支出'}
                       value={f.cats[0]?.category ?? null}
-                      onChange={(v) => set({ cats: [withBudget({ category: v, amount: null })] })}
+                      onChange={(v) => set({ cats: [withBudget({ id: f.cats[0]?.id, category: v, amount: null })] })}
                     />
                   </label>
                   <CurrencySelect value={f.currency ?? 'TWD'} currencies={currencies}

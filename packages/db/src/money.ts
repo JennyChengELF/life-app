@@ -5,7 +5,7 @@
  * - 金額一律正數，出 / 入另一欄；參照其他表存名稱（改名時一起改）
  * - 選項直接存中文（和排便 APP 一樣，試算表上看得懂）
  */
-import type { Backend, RowUpdate, RowValues, TableRow } from './backend';
+import type { Backend, RowUpdate, RowValues, TableRow, TableWrite } from './backend';
 import { newId } from './ids';
 import { TABLES, type TableName } from './schema';
 import { startOfDay, todayKey, toDateKey } from './time';
@@ -111,6 +111,7 @@ export interface Org extends RowRef {
 }
 
 export interface LineInput {
+  id?: string;
   kind: LineKind;
   amount: number;
   category?: string | null;
@@ -119,7 +120,7 @@ export interface LineInput {
   note?: string | null;
 }
 
-export interface Line extends RowRef, Required<LineInput> {
+export interface Line extends RowRef, Required<Omit<LineInput, 'id'>> {
   transaction: string;
   sort: number | null;
 }
@@ -1310,17 +1311,19 @@ export interface EntryForm {
   rewardFor?: string | null;
   payments?: PaymentInput[];
   /** 我的部分：分類＋金額（支出 / 收入可拆成好幾筆） */
-  cats: { category: string | null; amount: number | null; note?: string | null; budget?: string | null }[];
+  cats: { id?: string; category: string | null; amount: number | null; note?: string | null; budget?: string | null }[];
   /**
    * 同一筆裡方向相反的分類明細：支出畫面是折抵／收入，收入畫面是扣除／支出。
    * （2026-11-21 使用者決定：不另設混合模式，帳戶只依收入與支出的淨額增減。）
    */
-  counterCats: { category: string | null; amount: number | null; note?: string | null; budget?: string | null }[];
+  counterCats: EntryForm['cats'];
   /**
    * 選人物的明細（2026-11-19）：支出 = 他欠我（代墊、借給他）；收入 = 我欠他（向他借）。
    * 不算收支、不扣預算、不選分類，可以填備註。
    */
-  shares: { person: string | null; amount: number | null; note?: string | null }[];
+  shares: { id?: string; person: string | null; amount: number | null; note?: string | null }[];
+  /** 朋友代付、一般還款及免除欠款自動產生的人物明細。 */
+  personLineId?: string;
   /** 還款、不用還了的對象 */
   person: string | null;
   /** 還款：他還我 / 我還他；不用還了：他欠我的不收了 / 我欠他的不用還了 */
@@ -1388,9 +1391,10 @@ export function formToTxn(f: EntryForm): TxnInput {
   const cats = (items: EntryForm['cats'], kind: '支出' | '收入'): LineInput[] =>
     items
       .filter((c) => c.category || c.amount != null)
-      .map((c) => ({ kind, amount: c.amount ?? Number.NaN, category: c.category, note: c.note ?? null, budget: c.budget ?? null }));
+      .map((c) => ({ ...(c.id ? { id: c.id } : {}), kind, amount: c.amount ?? Number.NaN, category: c.category, note: c.note ?? null, budget: c.budget ?? null }));
   const shareLines = (kind: '他欠我' | '我欠他'): LineInput[] =>
-    f.shares.filter((s) => s.person || s.amount).map((s) => ({ kind, amount: s.amount ?? 0, person: s.person, note: s.note?.trim() || null }));
+    f.shares.filter((s) => s.person || s.amount).map((s) => ({ ...(s.id ? { id: s.id } : {}), kind, amount: s.amount ?? 0, person: s.person, note: s.note?.trim() || null }));
+  const personLine = f.personLineId ? { id: f.personLineId } : {};
   switch (f.mode) {
     case '支出': {
       if (f.paidBy) {
@@ -1404,7 +1408,7 @@ export function formToTxn(f: EntryForm): TxnInput {
           currency: f.currency,
           agreedRate: f.currency && f.currency !== 'TWD' ? f.agreedRate : null,
           // 朋友先付的退款（我的部分是負的）→ 變成他欠我
-          lines: [...mine, { kind: sum(mine.map((l) => l.amount)) < 0 ? '他欠我' : '我欠他', amount: Math.abs(sum(mine.map((l) => l.amount))), person: f.paidBy }],
+          lines: [...mine, { ...personLine, kind: sum(mine.map((l) => l.amount)) < 0 ? '他欠我' : '我欠他', amount: Math.abs(sum(mine.map((l) => l.amount))), person: f.paidBy }],
         };
       }
       // 加總是負的（退款）→ 錢回到帳戶
@@ -1442,7 +1446,7 @@ export function formToTxn(f: EntryForm): TxnInput {
         account: f.account,
         amount: f.amount,
         settles: toMe ? [] : f.settles,
-        lines: [{ kind: toMe ? '他還我' : '我還他', amount: f.amount ?? 0, person: f.person }],
+        lines: [{ ...personLine, kind: toMe ? '他還我' : '我還他', amount: f.amount ?? 0, person: f.person }],
       };
     }
     case '不用還了': {
@@ -1456,8 +1460,8 @@ export function formToTxn(f: EntryForm): TxnInput {
         amount: null,
         currency: f.currency,
         lines: [
-          { kind: heOwes ? '支出' : '收入', amount, category: f.cats[0]?.category ?? null, budget: f.cats[0]?.budget ?? null },
-          { kind: heOwes ? '他還我' : '我還他', amount, person: f.person },
+          { ...(f.cats[0]?.id ? { id: f.cats[0].id } : {}), kind: heOwes ? '支出' : '收入', amount, category: f.cats[0]?.category ?? null, budget: f.cats[0]?.budget ?? null },
+          { ...personLine, kind: heOwes ? '他還我' : '我還他', amount, person: f.person },
         ],
       };
     }
@@ -1546,7 +1550,8 @@ export function installmentTxns(tx: TxnInput, n: number, accounts: Pick<Account,
   const date = toDateKey(tx.time);
   const timeOfDay = tx.time - startOfDay(date);
   return Array.from({ length: n }, (_, k) => {
-    const lines = tx.lines.map((l, i) => ({ ...l, amount: parts[i][k] }));
+    // （2026-12-22 使用者決定：原交易改分期時，第一期保留原明細編號，後續各期另建。）
+    const lines = tx.lines.map(({ id, ...l }, i) => ({ ...l, ...(k === 0 && id ? { id } : {}), amount: parts[i][k] }));
     const total = lineBalance(lines).out;
     return {
       ...tx,
@@ -1582,7 +1587,7 @@ export function txnToForm(t: Txn): EntryForm {
   const L = t.lines;
   const only = (...kinds: LineKind[]) => L.length > 0 && L.every((l) => kinds.includes(l.kind));
   const has = (kind: LineKind) => L.some((l) => l.kind === kind);
-  const catsOf = (kind: LineKind) => L.filter((l) => l.kind === kind).map((l) => ({ category: l.category, amount: l.amount, note: l.note, budget: l.budget }));
+  const catsOf = (kind: LineKind) => L.filter((l) => l.kind === kind).map((l) => ({ id: l.id, category: l.category, amount: l.amount, note: l.note, budget: l.budget }));
   if (t.direction === '轉帳') {
     return {
       ...f,
@@ -1595,7 +1600,7 @@ export function txnToForm(t: Txn): EntryForm {
       cardPaymentOrg: null,
     };
   }
-  const sharesOf = (kind: LineKind) => L.filter((l) => l.kind === kind).map((l) => ({ person: l.person, amount: l.amount, note: l.note }));
+  const sharesOf = (kind: LineKind) => L.filter((l) => l.kind === kind).map((l) => ({ id: l.id, person: l.person, amount: l.amount, note: l.note }));
   // 支出＋選人物的明細（代墊、借給別人；只有人物也可以）
   if (t.direction === '出' && only('支出', '他欠我')) return { ...f, mode: '支出', cats: catsOf('支出'), shares: sharesOf('他欠我') };
   // 收入＋選人物的明細（向別人借）
@@ -1616,23 +1621,23 @@ export function txnToForm(t: Txn): EntryForm {
   if (!t.direction && t.paidBy && only('支出', '我欠他') && L.filter((l) => l.kind === '我欠他').length === 1) {
     const debt = L.find((l) => l.kind === '我欠他')!;
     const mine = catsOf('支出');
-    if (debt.person === t.paidBy && same(debt.amount, sum(mine.map((c) => c.amount)))) return { ...f, mode: '支出', paidBy: t.paidBy, cats: mine };
+    if (debt.person === t.paidBy && same(debt.amount, sum(mine.map((c) => c.amount)))) return { ...f, mode: '支出', paidBy: t.paidBy, cats: mine, personLineId: debt.id };
   }
   // 退款（負的支出）、負的收入
   if (t.direction === '入' && only('支出')) return { ...f, mode: '支出', cats: catsOf('支出') };
   if (t.direction === '出' && only('收入')) return { ...f, mode: '收入', cats: catsOf('收入') };
   if (L.length === 1) {
     const l = L[0];
-    if (t.direction === '入' && l.kind === '他還我') return { ...f, mode: '還款', sub: '他還我', person: l.person, amount: l.amount };
-    if (t.direction === '出' && l.kind === '我還他') return { ...f, mode: '還款', sub: '我還他', person: l.person, amount: l.amount };
+    if (t.direction === '入' && l.kind === '他還我') return { ...f, mode: '還款', sub: '他還我', person: l.person, amount: l.amount, personLineId: l.id };
+    if (t.direction === '出' && l.kind === '我還他') return { ...f, mode: '還款', sub: '我還他', person: l.person, amount: l.amount, personLineId: l.id };
   }
   if (!t.direction && L.length === 2) {
     const exp = L.find((l) => l.kind === '支出');
     const inc = L.find((l) => l.kind === '收入');
     const back = L.find((l) => l.kind === '他還我');
     const pay = L.find((l) => l.kind === '我還他');
-    if (exp && back && same(exp.amount, back.amount)) return { ...f, mode: '不用還了', sub: '他還我', person: back.person, amount: back.amount, cats: [{ category: exp.category, amount: exp.amount, budget: exp.budget }] };
-    if (inc && pay && same(inc.amount, pay.amount)) return { ...f, mode: '不用還了', sub: '我還他', person: pay.person, amount: pay.amount, cats: [{ category: inc.category, amount: inc.amount, budget: inc.budget }] };
+    if (exp && back && same(exp.amount, back.amount)) return { ...f, mode: '不用還了', sub: '他還我', person: back.person, amount: back.amount, personLineId: back.id, cats: [{ id: exp.id, category: exp.category, amount: exp.amount, budget: exp.budget }] };
+    if (inc && pay && same(inc.amount, pay.amount)) return { ...f, mode: '不用還了', sub: '我還他', person: pay.person, amount: pay.amount, personLineId: pay.id, cats: [{ id: inc.id, category: inc.category, amount: inc.amount, budget: inc.budget }] };
   }
   if (only('調整')) return { ...f, mode: '調整', amount: t.amount };
   return f;
@@ -1675,6 +1680,8 @@ export function copyTxnForm(t: Txn, time: number): EntryForm {
   // 多筆外幣付款金額取自原入帳，複製時回到單一帳戶、等待新的台幣金額。
   // （2026-11-26 使用者決定：複製交易仍帶入現在時間。）
   return { ...f, time, dateOnly: false, settles: [], debtDraft: undefined, statement: null, statementText: null, tagIds: [], rewardFor: null,
+    cats: f.cats.map(({ id, ...line }) => line), counterCats: f.counterCats.map(({ id, ...line }) => line),
+    shares: f.shares.map(({ id, ...line }) => line), personLineId: undefined,
     ...(f.origCurrency ? { twdAmount: null, twdStatus: 'pending' as const, manualFxRate: null, payments: [] } : {}) };
 }
 
@@ -1798,6 +1805,28 @@ function transactionLineValues(l: LineInput, i: number, cur: string, now: number
     sort: i + 1,
     updatedAt: now,
   };
+}
+
+/** （2026-12-22 使用者決定：明細的修改、刪除、排序以固定編號為準。） */
+function transactionLineChanges(lines: LineInput[], old: Line[], transaction: string, currency: string, now: number) {
+  const remaining = new Map(old.map((line) => [line.id, line]));
+  const update: RowUpdate[] = [];
+  const append: RowValues[] = [];
+  lines.forEach((line, index) => {
+    const values = transactionLineValues(line, index, currency, now);
+    if (!line.id) {
+      append.push({ ...values, transaction, id: newId(now), createdAt: now });
+      return;
+    }
+    const row = remaining.get(line.id);
+    if (!row) throw new Error('記帳明細編號已變更或重複，請重新整理後再試');
+    remaining.delete(line.id);
+    update.push({ rowNumber: row.rowNumber, expectId: row.id, values });
+  });
+  for (const row of remaining.values()) {
+    update.push({ rowNumber: row.rowNumber, expectId: row.id, values: { deletedAt: now, updatedAt: now } });
+  }
+  return { update, append };
 }
 
 export class MoneyStore {
@@ -2276,7 +2305,7 @@ export class MoneyStore {
 
   // ── 交易 ──
 
-  /** 新增或修改一筆交易（含明細）。修改時：明細依順序覆蓋，多的標記刪除 */
+  /** 新增或修改一筆交易（含明細）。修改時按明細編號更新，移除的明細標記刪除。 */
   async saveTxn(input: TxnInput, existing?: Txn, investmentTransactionId?: string): Promise<string> {
     return this.saveTxnWithSnapshot(input, await this.fresh(), existing, investmentTransactionId);
   }
@@ -2307,10 +2336,8 @@ export class MoneyStore {
       const firstCurrency = txnCurrency(first, snap.accounts);
       const transactions: RowValues[] = [];
       const lines: RowValues[] = [];
-      const firstLines = first.lines.map((line, index) => transactionLineValues(line, index, firstCurrency, now));
-      for (let index = current.lines.length; index < firstLines.length; index++) {
-        lines.push({ ...firstLines[index], transaction: current.id, id: newId(now), createdAt: now });
-      }
+      const firstChanges = transactionLineChanges(first.lines, current.lines, current.id, firstCurrency, now);
+      lines.push(...firstChanges.append);
       for (const period of additional) {
         const id = newId(now);
         transactions.push({ ...transactionRowValues(period, snap, now), id, createdVia: this.via, createdAt: now });
@@ -2320,8 +2347,7 @@ export class MoneyStore {
       await this.b.writeBatch([
         { table: 'moneyTransactions', update: [{ rowNumber: current.rowNumber, expectId: current.id,
           values: { ...transactionRowValues(first, snap, now, current), postedDate: null } }], append: transactions },
-        { table: 'moneyLines', update: current.lines.map((line, index) => ({ rowNumber: line.rowNumber, expectId: line.id,
-          values: firstLines[index] ?? { deletedAt: now, updatedAt: now } })), append: lines },
+        { table: 'moneyLines', update: firstChanges.update, append: lines },
       ], { atomic: true });
       return current.id;
     };
@@ -2336,21 +2362,27 @@ export class MoneyStore {
     const p = checkTxn(input, { ...snap, statements: snap.statements }, { allowNoCategory: true });
     if (p.length) throw new Error(p.join('；'));
     const linked = settlementsByAdvance(snap.txns, existing?.id);
-    const current = existing && snap.txns.find((t) => t.id === existing.id);
+    const current = existing && snap.txns.find((t) => t.id === existing?.id);
+    if (current && existing && (current.lines.length !== existing.lines.length ||
+      current.lines.some((line) => !existing!.lines.some((old) => old.id === line.id)))) {
+      throw new Error('記帳明細已變更，請重新整理後再試');
+    }
+    if (current) existing = current;
     if (input.debtRepayment && existing && !current) throw new Error('這筆記帳已變更，請重新整理');
     if (current?.debtRepayment && !input.debtRepayment) throw new Error('請保留結清明細，或刪除這筆還款來取消結清');
+    const inputById = new Map(input.lines.filter((line) => line.id).map((line) => [line.id!, line]));
     const allocated = debtAllocatedAmounts(snap.txns, existing?.id);
     if (current && txnDebtLines(current).some((line) => allocated.has(line.id))) {
       const sameCurrency = txnCurrency(input, snap.accounts) === txnCurrency(current, snap.accounts);
-      const sameDebts = current.lines.every((line, index) => {
-        const next = input.lines[index];
+      const sameDebts = current.lines.every((line) => {
+        const next = inputById.get(line.id);
         return !allocated.has(line.id) || (next && line.kind === next.kind && line.person === next.person && line.amount === next.amount);
       });
       if (!sameCurrency || !sameDebts) throw new Error('這筆欠款已有還款，請先調整相關還款再修改人物、幣別或欠款金額');
     }
     const sameCurrency = current && txnCurrency(input, snap.accounts) === txnCurrency(current, snap.accounts);
-    const savedRates = sameCurrency && current?.debtRates ? Object.fromEntries(current.lines.flatMap((line, index) => {
-      const next = input.lines[index];
+    const savedRates = sameCurrency && current?.debtRates ? Object.fromEntries(current.lines.flatMap((line) => {
+      const next = inputById.get(line.id);
       const rates = current.debtRates?.[line.id];
       return rates && next && next.kind === line.kind && next.person === line.person ? [[line.id, rates]] : [];
     })) : {};
@@ -2393,6 +2425,7 @@ export class MoneyStore {
     const cur = txnCurrency(input, snap.accounts);
     const txValues = transactionRowValues(input, snap, now, existing, savedRates);
     const lineValues = (line: LineInput, i: number) => transactionLineValues(line, i, cur, now);
+    const lineChanges = existing ? transactionLineChanges(input.lines, existing.lines, existing.id, cur, now) : null;
     const paymentValues = (x: CardPaymentInput, i: number): RowValues => ({
       account: x.account,
       statement: x.statement,
@@ -2408,7 +2441,6 @@ export class MoneyStore {
     if ((investmentTransactionId || input.debtRepayment) && this.b.writeBatch) {
       // （2026-11-27 使用者決定：同步重試使用同一個記帳編號，不重複入帳。）
       const id = investmentTransactionId ?? existing?.id ?? newId(now);
-      const old = existing?.lines ?? [];
       const oldFunding = existing?.payments ?? [];
       await this.b.writeBatch([
         { table: 'moneyTransactions', append: existing ? undefined : [{ ...txValues, id, createdVia: this.via, createdAt: now }],
@@ -2417,17 +2449,14 @@ export class MoneyStore {
               rowNumber: txn.rowNumber, expectId: txn.id,
               values: { settles: JSON.stringify({ repayment: txn.debtRepayment, rates }), updatedAt: now },
             }))] },
-        { table: 'moneyLines', update: old.map((row, i) => ({
-          rowNumber: row.rowNumber, expectId: row.id,
-          values: input.lines[i] ? lineValues(input.lines[i], i) : { deletedAt: now, updatedAt: now },
-        })), append: input.lines.slice(old.length).map((l, i) => ({
-          ...lineValues(l, i + old.length), transaction: id, id: newId(now), createdAt: now,
-        })) },
+        { table: 'moneyLines', ...(lineChanges ?? { append: input.lines.map((l, i) => ({
+          ...lineValues(l, i), transaction: id, id: newId(now), createdAt: now,
+        })) }) },
         { table: 'moneyPayments', update: oldFunding.map((row, i) => ({
           rowNumber: row.rowNumber, expectId: row.id,
           values: funding[i] ? fundingValues(funding[i], i) : { deletedAt: now, updatedAt: now },
         })), append: appendFunding(id, oldFunding.length) },
-      ]);
+      ], { atomic: true });
       return id;
     }
     if (!existing) {
@@ -2448,19 +2477,6 @@ export class MoneyStore {
       if (funding.length) await this.b.append('moneyPayments', appendFunding(id, 0));
       return id;
     }
-    // 修改：先寫交易（確認那一列還是這筆），再更新明細
-    await this.b.update('moneyTransactions', [{ rowNumber: existing.rowNumber, values: txValues, expectId: existing.id }]);
-    const old = existing.lines;
-    const updates: RowUpdate[] = [];
-    const appends: RowValues[] = [];
-    input.lines.forEach((l, i) => {
-      const o = old[i];
-      if (o) updates.push({ rowNumber: o.rowNumber, values: lineValues(l, i), expectId: o.id });
-      else appends.push({ ...lineValues(l, i), transaction: existing.id, id: newId(now), createdAt: now });
-    });
-    for (const o of old.slice(input.lines.length)) updates.push({ rowNumber: o.rowNumber, values: { deletedAt: now, updatedAt: now }, expectId: o.id });
-    if (updates.length) await this.b.update('moneyLines', updates);
-    if (appends.length) await this.b.append('moneyLines', appends);
     // 「需要補齊」會用舊交易列組成暫時 existing；它沒有完整的巢狀資料。
     const oldPayments = existing.cardPayments ?? [];
     const paymentUpdates: RowUpdate[] = [];
@@ -2471,15 +2487,23 @@ export class MoneyStore {
       else paymentAppends.push({ ...paymentValues(x, i), transaction: existing.id, id: newId(now), createdAt: now });
     });
     for (const old of oldPayments.slice(payments.length)) paymentUpdates.push({ rowNumber: old.rowNumber, values: { deletedAt: now, updatedAt: now }, expectId: old.id });
-    if (paymentUpdates.length) await this.b.update('moneyCardPayments', paymentUpdates);
-    if (paymentAppends.length) await this.b.append('moneyCardPayments', paymentAppends);
     const oldFunding = existing.payments ?? [];
-    if (oldFunding.length) await this.b.update('moneyPayments', oldFunding.map((x, i) => ({
+    const fundingUpdates = oldFunding.map((x, i) => ({
       rowNumber: x.rowNumber,
       values: i < funding.length ? fundingValues(funding[i], i) : { deletedAt: now, updatedAt: now },
       expectId: x.id,
-    })));
-    if (funding.length > oldFunding.length) await this.b.append('moneyPayments', appendFunding(existing.id, oldFunding.length));
+    }));
+    const writes: TableWrite[] = [
+      { table: 'moneyTransactions', update: [{ rowNumber: existing.rowNumber, values: txValues, expectId: existing.id }] },
+      { table: 'moneyLines', ...lineChanges! },
+      { table: 'moneyCardPayments', update: paymentUpdates, append: paymentAppends },
+      { table: 'moneyPayments', update: fundingUpdates, append: appendFunding(existing.id, oldFunding.length) },
+    ];
+    if (this.b.writeBatch) await this.b.writeBatch(writes, { atomic: true });
+    else for (const write of writes) {
+      if (write.update?.length) await this.b.update(write.table, write.update);
+      if (write.append?.length) await this.b.append(write.table, write.append);
+    }
     return existing.id;
   }
 
