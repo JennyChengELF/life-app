@@ -147,7 +147,7 @@ export class SheetsBackend implements Backend {
     return id ? `https://docs.google.com/spreadsheets/d/${id}/edit` : null;
   }
 
-  async init(files: readonly FileKey[] = (Object.keys(FILES) as FileKey[]).filter((file) => file !== 'meds' && file !== 'bujo' && file !== 'invest' && file !== 'notes')) {
+  async init(files: readonly FileKey[] = (Object.keys(FILES) as FileKey[]).filter((file) => file !== 'meds' && file !== 'bujo' && file !== 'invest' && file !== 'notes' && file !== 'expiry')) {
     const folder = await this.safely(() => this.ensureFolder());
     for (const file of files) {
       const sheetTitles = await this.ensureFile(file);
@@ -161,7 +161,7 @@ export class SheetsBackend implements Backend {
   /** 新增版本的日期欄套用一致格式；每個 schema 版本每份檔案只做一次。 */
   private async ensureDateFormats(file: FileKey) {
     const id = this.sid(file);
-    const formatVersion = file === 'notes' ? 31 : file === 'invest' || file === 'money' ? 23 : file === 'bujo' ? 22 : file === 'meds' ? 20 : 19;
+    const formatVersion = file === 'expiry' ? 36 : file === 'notes' ? 31 : file === 'invest' || file === 'money' ? 23 : file === 'bujo' ? 22 : file === 'meds' ? 20 : 19;
     const done = `life.dateFormats.${id}.${formatVersion}`;
     if (localStorage.getItem(done)) return;
     // 只處理本輪新增的表，不覆蓋使用者在既有 APP 試算表自行選的日期顯示格式。

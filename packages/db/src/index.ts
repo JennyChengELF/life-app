@@ -32,6 +32,7 @@ export * from './bujo';
 export * from './invest';
 export * from './invest-money';
 export * from './life-notes';
+export * from './expiry';
 export { loadSharedPeople } from './shared-people';
 export * from './conditions';
 export * from './money';

@@ -34,7 +34,8 @@
 // 31：生活隨記獨立試算表（2026-12-13）
 // 32：記帳帳戶新增是否列入每月對帳清單（2026-12-16）
 // 33：投資現金股利保存產生記帳時的匯費分類（2026-12-16）
-export const SCHEMA_VERSION = 35;
+// 36：效期追蹤獨立試算表（2026-12-22）
+export const SCHEMA_VERSION = 36;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -47,7 +48,7 @@ export interface ColumnDef {
   legacyRead?: boolean;
 }
 
-export type FileKey = 'water' | 'health' | 'bowel' | 'hub' | 'money' | 'calendar' | 'period' | 'meds' | 'bujo' | 'invest' | 'notes';
+export type FileKey = 'water' | 'health' | 'bowel' | 'hub' | 'money' | 'calendar' | 'period' | 'meds' | 'bujo' | 'invest' | 'notes' | 'expiry';
 
 export interface FileDef {
   /** 試算表檔名（不加版本號） */
@@ -73,6 +74,7 @@ export const FILES: Record<FileKey, FileDef> = {
   bujo: { title: '生活APP-子彈筆記', description: '一般待辦、每週待辦排程與各次完成紀錄' },
   invest: { title: '生活APP-投資', description: '投資標的、交易、基金換購、保單基金、股利及估值' },
   notes: { title: '生活APP-生活隨記', description: '生活隨記、相關人物與關注日期' },
+  expiry: { title: '生活APP-效期追蹤', description: '物品、會員及訂閱的效期、商品標籤與分類提醒' },
 };
 
 export interface TableDef {
@@ -97,6 +99,58 @@ export const RETIRED_INVEST_PASTE_SHEETS = [
 ] as const;
 
 export const TABLES = {
+  expiryBatches: {
+    file: 'expiry', description: '一盒、一包、一份或一個會員期間一列；效期可留空待補。',
+    columns: [
+      { name: 'recordDate', type: 'date', label: '取得日期（必填）' },
+      { name: 'name', type: 'text', label: '顯示名稱' },
+      { name: 'customName', type: 'text', label: '自訂名稱（選填）' },
+      { name: 'categoryId', type: 'text', label: '記帳分類編號（APP 維護）' },
+      { name: 'categoryPath', type: 'text', label: '完整記帳分類路徑（選填）' },
+      { name: 'categoryInactive', type: 'bool', label: '分類已停用或刪除（APP 維護）' },
+      { name: 'productTagId', type: 'text', label: '商品標籤編號（選填）' },
+      { name: 'productTagSnapshot', type: 'text', label: '結束時的商品標籤名稱' },
+      { name: 'expiryDate', type: 'date', label: '有效期限（年月以月底保存，可留白）' },
+      { name: 'expiryPrecision', type: 'text', label: '日期精度（day 或 month）' },
+      { name: 'quantity', type: 'number', label: '每盒或每包數量（選填）' },
+      { name: 'unit', type: 'text', label: '數量單位（選填）' },
+      { name: 'kind', type: 'text', label: '實體物品、會員／訂閱或留白' },
+      { name: 'endedDate', type: 'date', label: '結束日期（APP 維護）' },
+      { name: 'endReason', type: 'text', label: '結束原因（APP 維護）' },
+      { name: 'note', type: 'text', label: '備註與效期修正、延長紀錄' },
+      { name: 'amount', type: 'number', label: '此份的金額（選填）' },
+      { name: 'currency', type: 'text', label: '幣別（預設 TWD）' },
+      { name: 'nameSnapshot', type: 'text', label: '結束時顯示名稱' },
+      { name: 'categoryPathSnapshot', type: 'text', label: '結束時完整分類名稱' },
+      { name: 'createdVia', type: 'text', label: '輸入來源（expiry 或 sheet）' },
+      ...systemCols,
+    ],
+  },
+  expiryProductTags: {
+    file: 'expiry', description: '同款商品分組標籤。',
+    columns: [
+      { name: 'name', type: 'text', label: '商品標籤名稱' },
+      { name: 'sort', type: 'number', label: '管理頁排序' },
+      { name: 'createdVia', type: 'text', label: '輸入來源' }, ...systemCols,
+    ],
+  },
+  expiryReminderRules: {
+    file: 'expiry', description: '各記帳分類的提前提醒天數。',
+    columns: [
+      { name: 'categoryId', type: 'text', label: '記帳分類編號' },
+      { name: 'categoryPath', type: 'text', label: '完整記帳分類路徑' },
+      { name: 'days', type: 'number', label: '提前天數（0 代表到期當天）' },
+      { name: 'createdVia', type: 'text', label: '輸入來源' }, ...systemCols,
+    ],
+  },
+  expirySettings: {
+    file: 'expiry', description: '效期追蹤設定。',
+    columns: [
+      { name: 'key', type: 'text', label: '設定名稱' },
+      { name: 'value', type: 'number', label: '設定值' },
+      { name: 'createdVia', type: 'text', label: '輸入來源' }, ...systemCols,
+    ],
+  },
   lifeNotes: {
     file: 'notes', description: '一筆隨記一列。直接補登可填 date 和 content，回 APP 重新整理。',
     columns: [

@@ -14,6 +14,7 @@
     "dev:bujo": "pnpm --filter bujo dev",
     "dev:invest": "pnpm --filter invest dev",
     "dev:notes": "pnpm --filter notes dev",
+    "dev:expiry": "pnpm --filter expiry dev",
     "build": "pnpm -r --filter ./apps/* build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck"
