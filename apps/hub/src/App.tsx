@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Icon } from '@life/ui/icon';
 import type { TimelineEntry } from '@life/db';
-import { bowelEntries, bowelHomeMessage, editHash, fmtMoney, depositsDue, healthEntries, loanReminders, moneyDayTotals, moneyEntries, stocktakeStatus, sortEntries, todayKey, waterEntries, waterSummary } from '@life/db';
+import { bowelEntries, bowelHomeMessage, cardDueReminders, editHash, fmtMoney, depositsDue, healthEntries, loanReminders, moneyDayTotals, moneyEntries, stocktakeStatus, sortEntries, todayKey, voucherExpiryReminders, waterEntries, waterSummary } from '@life/db';
 import { DateNav, Timeline } from '@life/ui/timeline';
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
@@ -33,6 +33,8 @@ function appUrl(app: AppKey, hash = '', date?: string) {
   const q = params.size ? `?${params.toString()}` : '';
   return import.meta.env.DEV ? `http://${location.hostname}:${DEV_PORTS[app]}/${q}${hash}` : `${app}/${q}${hash}`;
 }
+
+const shortDate = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
 
 function requestedDate() {
   const value = new URLSearchParams(location.search).get('date');
@@ -104,6 +106,9 @@ function Day({ hub, date, setDate }: { hub: ReturnType<typeof useHub>; date: str
   const loans = loanReminders(hub.moneySnap);
   // 定存 7 天內到期、或已到期還沒處理（2026-11-18）
   const deps = depositsDue(hub.moneySnap.deposits, todayKey());
+  // 信用卡 3 天內要繳、禮券／儲值卡 30 天內到期，過期後保留 30 天（2026-12-23 使用者決定）
+  const cardsDue = cardDueReminders(hub.moneySnap, todayKey());
+  const vouchers = voucherExpiryReminders(hub.moneySnap, todayKey());
   // 月底盤點：每月最後一天起，到盤點完或下個月 10 號（2026-11-18 確認）
   const stocktake = stocktakeStatus(hub.moneySnap, todayKey());
   const depCur = (name: string) => hub.moneySnap!.accounts.find((a) => a.name === name)?.currency ?? 'TWD';
@@ -127,6 +132,27 @@ function Day({ hub, date, setDate }: { hub: ReturnType<typeof useHub>; date: str
             <Icon name="calculator" size={18} className="inline-icon" />
             <span>{Number(stocktake.month.slice(5))} 月底盤點：還有 {stocktake.pending.length} 個帳戶沒盤點（{stocktake.to.slice(5).replace('-', '/')} 前）</span>
           </a>
+        </div>
+      )}
+      {cardsDue.length > 0 && (
+        <div className="messages">
+          {cardsDue.map((c) => (
+            <a key={`${c.account.id}:${c.closeDate}`} className="msg warn with-icon" href={appUrl('money', `#account/${encodeURIComponent(c.account.id)}`)}>
+              <Icon name="creditCard" size={18} className="inline-icon" />
+              <span>{c.account.name} {c.overdue ? `已過繳款日（${shortDate(c.dueDate)}），還沒繳` : `${shortDate(c.dueDate)} 前要繳`}
+              {c.amount != null ? `${c.overdue ? '清' : ''} ${fmtMoney(c.amount, c.account.currency)}` : c.hasStatement ? '款，帳單還沒填應繳金額' : '款，還沒建立帳單'}</span>
+            </a>
+          ))}
+        </div>
+      )}
+      {vouchers.length > 0 && (
+        <div className="messages">
+          {vouchers.map((v) => (
+            <a key={v.account.id} className="msg warn with-icon" href={appUrl('money', `#account/${encodeURIComponent(v.account.id)}`)}>
+              <Icon name="gift" size={18} className="inline-icon" />
+              <span>{v.account.name} {shortDate(v.expiryDate)} {v.expired ? '已過期' : '到期'}{v.balance != null && `，還有 ${fmtMoney(v.balance, v.account.currency)}`}</span>
+            </a>
+          ))}
         </div>
       )}
       {deps.length > 0 && (
