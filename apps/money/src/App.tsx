@@ -181,6 +181,7 @@ export function App() {
           </div>
         ) : api.snap ? (
           <>
+            {api.snap.expirySyncIssues?.map((issue, index) => <p className="msg warn" role="alert" key={index}>{issue}</p>)}
             {tab === 'calendar' && stocktakeStatus(api.snap, todayKey())?.pending.length ? (
               <div className="messages">
                 <button className="msg warn with-icon" onClick={() => (setTabState('accounts'), setAccPage({ view: 'stocktake' }))}>

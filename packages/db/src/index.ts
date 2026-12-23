@@ -33,6 +33,8 @@ export * from './invest';
 export * from './invest-money';
 export * from './life-notes';
 export * from './expiry';
+export * from './expiry-link';
+export * from './expiry-money';
 export { loadSharedPeople } from './shared-people';
 export * from './conditions';
 export * from './money';

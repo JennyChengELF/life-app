@@ -15,6 +15,8 @@ import { addSharedOrganization } from './shared-organizations';
 import { OrganizationDirectoryStore } from './organization-directory';
 import { debtAllocatedAmounts, openRepaymentDebts, parseDebtDetails, repaymentInput,
   type DebtRates, type DebtRepayment, type DebtRepaymentDraft } from './debt-repayment';
+import { expiryTrackingFrom, expiryTrackingValues, type ExpiryTracking } from './expiry-link';
+import { markExpiryPending, pendingExpiryRows, planMoneyExpiry, retryMoneyExpiry, syncChangedExpirySources, syncExpiryCategorySettings, type ExpiryMoneyPlan } from './expiry-money';
 
 // ───────────── 選項 ─────────────
 
@@ -118,9 +120,11 @@ export interface LineInput {
   person?: string | null;
   budget?: string | null;
   note?: string | null;
+  expiry?: ExpiryTracking | null;
 }
 
-export interface Line extends RowRef, Required<Omit<LineInput, 'id'>> {
+export interface Line extends RowRef, Required<Omit<LineInput, 'id' | 'expiry'>> {
+  expiry?: ExpiryTracking | null;
   transaction: string;
   sort: number | null;
 }
@@ -396,6 +400,7 @@ export interface MoneySnapshot {
   balanceChecks: BalanceCheck[];
   settings: MoneySettings;
   issues: MoneyIssue[];
+  expirySyncIssues?: string[];
 }
 
 // ───────────── 金額、幣別 ─────────────
@@ -767,6 +772,7 @@ function toLine(r: TableRow): Line {
     budget: str(v.budget),
     note: str(v.note),
     sort: num(v.sort),
+    ...(expiryTrackingFrom(v) ? { expiry: expiryTrackingFrom(v) } : {}),
   };
 }
 
@@ -1311,7 +1317,7 @@ export interface EntryForm {
   rewardFor?: string | null;
   payments?: PaymentInput[];
   /** 我的部分：分類＋金額（支出 / 收入可拆成好幾筆） */
-  cats: { id?: string; category: string | null; amount: number | null; note?: string | null; budget?: string | null }[];
+  cats: { id?: string; category: string | null; amount: number | null; note?: string | null; budget?: string | null; expiry?: ExpiryTracking | null }[];
   /**
    * 同一筆裡方向相反的分類明細：支出畫面是折抵／收入，收入畫面是扣除／支出。
    * （2026-11-21 使用者決定：不另設混合模式，帳戶只依收入與支出的淨額增減。）
@@ -1390,8 +1396,9 @@ export function formToTxn(f: EntryForm): TxnInput {
   const funding = { ...exchange, payments, account: payments.length ? payments[0].account : f.account };
   const cats = (items: EntryForm['cats'], kind: '支出' | '收入'): LineInput[] =>
     items
-      .filter((c) => c.category || c.amount != null)
-      .map((c) => ({ ...(c.id ? { id: c.id } : {}), kind, amount: c.amount ?? Number.NaN, category: c.category, note: c.note ?? null, budget: c.budget ?? null }));
+      .filter((c) => c.category || c.amount != null || c.expiry)
+      .map((c) => ({ ...(c.id ? { id: c.id } : {}), kind, amount: c.amount ?? Number.NaN, category: c.category, note: c.note ?? null, budget: c.budget ?? null,
+        ...(c.expiry !== undefined ? { expiry: c.expiry } : {}) }));
   const shareLines = (kind: '他欠我' | '我欠他'): LineInput[] =>
     f.shares.filter((s) => s.person || s.amount).map((s) => ({ ...(s.id ? { id: s.id } : {}), kind, amount: s.amount ?? 0, person: s.person, note: s.note?.trim() || null }));
   const personLine = f.personLineId ? { id: f.personLineId } : {};
@@ -1547,11 +1554,13 @@ export function installmentTxns(tx: TxnInput, n: number, accounts: Pick<Account,
   if (tx.origCurrency || tx.payments?.length) throw new Error('分期請使用單一帳戶幣別與付款帳戶');
   const cur = txnCurrency(tx, accounts);
   const parts = tx.lines.map((l) => splitEven(l.amount, n, 0, cur));
+  const tracking = tx.lines.map((line) => line.expiry ? { ...line.expiry, groupId: line.expiry.groupId || newId(), installment: true } : line.expiry);
   const date = toDateKey(tx.time);
   const timeOfDay = tx.time - startOfDay(date);
   return Array.from({ length: n }, (_, k) => {
     // （2026-12-22 使用者決定：原交易改分期時，第一期保留原明細編號，後續各期另建。）
-    const lines = tx.lines.map(({ id, ...l }, i) => ({ ...l, ...(k === 0 && id ? { id } : {}), amount: parts[i][k] }));
+    const lines = tx.lines.map(({ id, ...l }, i) => ({ ...l, ...(k === 0 && id ? { id } : {}), amount: parts[i][k],
+      ...(tracking[i] ? { expiry: k === 0 ? tracking[i] : { groupId: tracking[i]!.groupId, primary: false, installment: true } } : {}) }));
     const total = lineBalance(lines).out;
     return {
       ...tx,
@@ -1587,7 +1596,7 @@ export function txnToForm(t: Txn): EntryForm {
   const L = t.lines;
   const only = (...kinds: LineKind[]) => L.length > 0 && L.every((l) => kinds.includes(l.kind));
   const has = (kind: LineKind) => L.some((l) => l.kind === kind);
-  const catsOf = (kind: LineKind) => L.filter((l) => l.kind === kind).map((l) => ({ id: l.id, category: l.category, amount: l.amount, note: l.note, budget: l.budget }));
+  const catsOf = (kind: LineKind) => L.filter((l) => l.kind === kind).map((l) => ({ id: l.id, category: l.category, amount: l.amount, note: l.note, budget: l.budget, ...(l.expiry ? { expiry: l.expiry } : {}) }));
   if (t.direction === '轉帳') {
     return {
       ...f,
@@ -1680,7 +1689,7 @@ export function copyTxnForm(t: Txn, time: number): EntryForm {
   // 多筆外幣付款金額取自原入帳，複製時回到單一帳戶、等待新的台幣金額。
   // （2026-11-26 使用者決定：複製交易仍帶入現在時間。）
   return { ...f, time, dateOnly: false, settles: [], debtDraft: undefined, statement: null, statementText: null, tagIds: [], rewardFor: null,
-    cats: f.cats.map(({ id, ...line }) => line), counterCats: f.counterCats.map(({ id, ...line }) => line),
+    cats: f.cats.map(({ id, expiry, ...line }) => line), counterCats: f.counterCats.map(({ id, expiry, ...line }) => line),
     shares: f.shares.map(({ id, ...line }) => line), personLineId: undefined,
     ...(f.origCurrency ? { twdAmount: null, twdStatus: 'pending' as const, manualFxRate: null, payments: [] } : {}) };
 }
@@ -1804,24 +1813,26 @@ function transactionLineValues(l: LineInput, i: number, cur: string, now: number
     note: l.note ?? null,
     sort: i + 1,
     updatedAt: now,
+    ...(l.expiry !== undefined ? expiryTrackingValues(l.expiry) : {}),
   };
 }
 
 /** （2026-12-22 使用者決定：明細的修改、刪除、排序以固定編號為準。） */
-function transactionLineChanges(lines: LineInput[], old: Line[], transaction: string, currency: string, now: number) {
+function transactionLineChanges(lines: LineInput[], old: Line[], transaction: string, currency: string, now: number, assignedIds?: string[]) {
   const remaining = new Map(old.map((line) => [line.id, line]));
   const update: RowUpdate[] = [];
   const append: RowValues[] = [];
   lines.forEach((line, index) => {
     const values = transactionLineValues(line, index, currency, now);
     if (!line.id) {
-      append.push({ ...values, transaction, id: newId(now), createdAt: now });
+      append.push({ ...values, transaction, id: assignedIds?.[index] ?? newId(now), createdAt: now });
       return;
     }
     const row = remaining.get(line.id);
     if (!row) throw new Error('記帳明細編號已變更或重複，請重新整理後再試');
     remaining.delete(line.id);
-    update.push({ rowNumber: row.rowNumber, expectId: row.id, values });
+    update.push({ rowNumber: row.rowNumber, expectId: row.id, values,
+      ...(line.expiry !== undefined || row.expiry ? { expectRaw: { expiryGroupId: row.expiry?.groupId ?? null, expiryCount: row.expiry?.primary ? row.expiry.count ?? null : null } } : {}) });
   });
   for (const row of remaining.values()) {
     update.push({ rowNumber: row.rowNumber, expectId: row.id, values: { deletedAt: now, updatedAt: now } });
@@ -2279,13 +2290,39 @@ export class MoneyStore {
     const late = fixes.get('moneyBalanceChecks');
     if (late) await this.b.update('moneyBalanceChecks', late);
 
-    const snap: MoneySnapshot = { loadedAt: now, accounts, categories, people, orgs, sharedTags, txns, budgets, allocations, deposits, statements, statementItems, balanceChecks, settings: parseMoneySettings(setRows), issues };
+    const pending = pendingExpiryRows(txRows);
+    const expirySyncIssues = pending.length ? await retryMoneyExpiry(this.b, pending) : [];
+    const categoryPending = setRows.find((row) => row.values.key === 'expiry.categoriesPending' && String(row.values.value).toUpperCase() === 'TRUE');
+    if (categoryPending) {
+      try {
+        await syncExpiryCategorySettings(this.b, categories);
+        await this.b.update('moneySettings', [{ rowNumber: categoryPending.rowNumber, expectRaw: categoryPending.raw, values: { value: '' } }]);
+      } catch (error) { expirySyncIssues.push(`記帳分類已儲存，效期分類尚未同步：${error instanceof Error ? error.message : String(error)}`); }
+    }
+    const snap: MoneySnapshot = { loadedAt: now, accounts, categories, people, orgs, sharedTags, txns, budgets, allocations, deposits, statements, statementItems, balanceChecks, settings: parseMoneySettings(setRows), issues,
+      ...(expirySyncIssues.length ? { expirySyncIssues } : {}) };
+    if (this.last && !pending.length && !expirySyncIssues.length) {
+      const changedIssues = await syncChangedExpirySources(this.b, this.last, snap);
+      if (changedIssues.length) snap.expirySyncIssues = changedIssues;
+    }
     this.last = snap;
     return snap;
   }
 
   private async fresh(): Promise<MoneySnapshot> {
     return this.load();
+  }
+
+  /** 來源已原子寫入。效期失敗時保留命令，下一次載入會重試並顯示訊息。 */
+  private async finishExpiry(expiry: ExpiryMoneyPlan | null, id: string, rowNumber?: number) {
+    if (!expiry) return;
+    this.last = null; // 已有明確同步命令，下一次載入不再用快照差異重複同步。
+    markExpiryPending();
+    try {
+      const pending = rowNumber == null ? pendingExpiryRows(await this.b.read('moneyTransactions')).filter((row) => row.id === id) :
+        [{ id, rowNumber, pending: expiry.pending }];
+      await retryMoneyExpiry(this.b, pending);
+    } catch { /* 來源已儲存；保留待同步命令供下一次載入處理 */ }
   }
 
   /** 重新以最新餘額計算並提交。付款、結清關聯與約定匯率在同一批保存。 */
@@ -2336,22 +2373,47 @@ export class MoneyStore {
       const firstCurrency = txnCurrency(first, snap.accounts);
       const transactions: RowValues[] = [];
       const lines: RowValues[] = [];
-      const firstChanges = transactionLineChanges(first.lines, current.lines, current.id, firstCurrency, now);
+      const firstIds = first.lines.map((line) => line.id ?? newId(now));
+      const entries = additional.map((period) => ({ id: newId(now), input: period, lineIds: period.lines.map(() => newId(now)) }));
+      const expiry = await planMoneyExpiry(this.b, snap, [current], [{ id: current.id, input: first, lineIds: firstIds, existing: current }, ...entries]);
+      const firstChanges = transactionLineChanges(first.lines, current.lines, current.id, firstCurrency, now, firstIds);
       lines.push(...firstChanges.append);
-      for (const period of additional) {
-        const id = newId(now);
+      for (const { id, input: period, lineIds } of entries) {
         transactions.push({ ...transactionRowValues(period, snap, now), id, createdVia: this.via, createdAt: now });
         const currency = txnCurrency(period, snap.accounts);
-        lines.push(...period.lines.map((line, index) => ({ ...transactionLineValues(line, index, currency, now), transaction: id, id: newId(now), createdAt: now })));
+        lines.push(...period.lines.map((line, index) => ({ ...transactionLineValues(line, index, currency, now), transaction: id, id: lineIds[index], createdAt: now })));
       }
       await this.b.writeBatch([
         { table: 'moneyTransactions', update: [{ rowNumber: current.rowNumber, expectId: current.id,
-          values: { ...transactionRowValues(first, snap, now, current), postedDate: null } }], append: transactions },
-        { table: 'moneyLines', update: firstChanges.update, append: lines },
+          values: { ...transactionRowValues(first, snap, now, current), postedDate: null, ...(expiry ? { expiryPending: expiry.pending } : {}) } }], append: transactions },
+        { table: 'moneyLines', update: [...firstChanges.update, ...(expiry?.otherUpdates ?? [])], append: lines },
       ], { atomic: true });
+      await this.finishExpiry(expiry, current.id, current.rowNumber);
       return current.id;
     };
     return globalThis.navigator?.locks ? globalThis.navigator.locks.request(`life-money-installments-${existing.id}`, convert) : convert();
+  }
+
+  /** 含效期追蹤的新分期一起寫入，各期同一明細歸入同組。 */
+  async saveExpiryInstallments(parts: TxnInput[]): Promise<string> {
+    if (!this.b.writeBatch || parts.length < 2) throw new Error('資料來源不支援一次儲存分期');
+    const snap = await this.fresh(), now = Date.now();
+    for (const input of parts) {
+      const errors = checkTxn(input, snap, { allowNoCategory: true });
+      if (errors.length) throw new Error(errors.join('；'));
+    }
+    for (const store of new Set(parts.map((part) => part.store).filter((name): name is string => !!name))) {
+      if (!snap.orgs.some((item) => item.name === store)) await this.addOrg(store);
+    }
+    const entries = parts.map((input) => ({ id: newId(now), input: { ...input, lines: input.lines.map((line) => ({ ...line })) }, lineIds: input.lines.map(() => newId(now)) }));
+    const expiry = await planMoneyExpiry(this.b, snap, [], entries);
+    await this.b.writeBatch([{ table: 'moneyTransactions', append: entries.map(({ id, input }, index) => ({ ...transactionRowValues(input, snap, now),
+      id, createdVia: this.via, createdAt: now, ...(index === 0 && expiry ? { expiryPending: expiry.pending } : {}) })) },
+    { table: 'moneyLines', update: expiry?.otherUpdates, append: entries.flatMap(({ id, input, lineIds }) => input.lines.map((line, index) => ({
+      ...transactionLineValues(line, index, txnCurrency(input, snap.accounts), now), transaction: id, id: lineIds[index], createdAt: now,
+    }))) }], { atomic: true });
+    await this.finishExpiry(expiry, entries[0].id);
+    return entries[0].id;
   }
 
   private async saveTxnWithSnapshot(input: TxnInput, snap: MoneySnapshot, existing?: Txn, investmentTransactionId?: string): Promise<string> {
@@ -2366,6 +2428,9 @@ export class MoneyStore {
     if (current && existing && (current.lines.length !== existing.lines.length ||
       current.lines.some((line) => !existing!.lines.some((old) => old.id === line.id)))) {
       throw new Error('記帳明細已變更，請重新整理後再試');
+    }
+    if (current && existing && current.lines.some((line) => JSON.stringify(line.expiry) !== JSON.stringify(existing?.lines.find((prior) => prior.id === line.id)?.expiry))) {
+      throw new Error('效期追蹤設定已變更，請重新整理後再試');
     }
     if (current) existing = current;
     if (input.debtRepayment && existing && !current) throw new Error('這筆記帳已變更，請重新整理');
@@ -2423,9 +2488,15 @@ export class MoneyStore {
     if (input.store && !snap.orgs.some((o) => o.name === input.store)) await this.addOrg(input.store);
     const now = Date.now();
     const cur = txnCurrency(input, snap.accounts);
+    const saveId = investmentTransactionId ?? existing?.id ?? newId(now);
+    const assignedIds = input.lines.map((line) => line.id ?? newId(now));
+    input = { ...input, lines: input.lines.map((line) => ({ ...line })) };
+    const expiry = await planMoneyExpiry(this.b, snap, existing ? [existing] : [], [{ id: saveId, input, lineIds: assignedIds, existing }]);
+    if (expiry && !this.b.writeBatch) throw new Error('資料來源不支援一次儲存效期連動');
     const txValues = transactionRowValues(input, snap, now, existing, savedRates);
+    if (expiry) txValues.expiryPending = expiry.pending;
     const lineValues = (line: LineInput, i: number) => transactionLineValues(line, i, cur, now);
-    const lineChanges = existing ? transactionLineChanges(input.lines, existing.lines, existing.id, cur, now) : null;
+    const lineChanges = existing ? transactionLineChanges(input.lines, existing.lines, existing.id, cur, now, assignedIds) : null;
     const paymentValues = (x: CardPaymentInput, i: number): RowValues => ({
       account: x.account,
       statement: x.statement,
@@ -2438,9 +2509,9 @@ export class MoneyStore {
     const fundingValues = (x: PaymentInput, i: number): RowValues => ({ account: x.account, amount: x.amount, sort: i + 1, updatedAt: now });
     const appendFunding = (id: string, start: number) => funding.slice(start).map((x, i) => ({ ...fundingValues(x, start + i), transaction: id, id: newId(now), createdAt: now }));
 
-    if ((investmentTransactionId || input.debtRepayment) && this.b.writeBatch) {
+    if ((investmentTransactionId || input.debtRepayment || (expiry && !existing)) && this.b.writeBatch) {
       // （2026-11-27 使用者決定：同步重試使用同一個記帳編號，不重複入帳。）
-      const id = investmentTransactionId ?? existing?.id ?? newId(now);
+      const id = saveId;
       const oldFunding = existing?.payments ?? [];
       await this.b.writeBatch([
         { table: 'moneyTransactions', append: existing ? undefined : [{ ...txValues, id, createdVia: this.via, createdAt: now }],
@@ -2449,23 +2520,23 @@ export class MoneyStore {
               rowNumber: txn.rowNumber, expectId: txn.id,
               values: { settles: JSON.stringify({ repayment: txn.debtRepayment, rates }), updatedAt: now },
             }))] },
-        { table: 'moneyLines', ...(lineChanges ?? { append: input.lines.map((l, i) => ({
-          ...lineValues(l, i), transaction: id, id: newId(now), createdAt: now,
-        })) }) },
+        { table: 'moneyLines', update: [...(lineChanges?.update ?? []), ...(expiry?.otherUpdates ?? [])],
+          append: lineChanges?.append ?? input.lines.map((l, i) => ({ ...lineValues(l, i), transaction: id, id: assignedIds[i], createdAt: now })) },
         { table: 'moneyPayments', update: oldFunding.map((row, i) => ({
           rowNumber: row.rowNumber, expectId: row.id,
           values: funding[i] ? fundingValues(funding[i], i) : { deletedAt: now, updatedAt: now },
         })), append: appendFunding(id, oldFunding.length) },
       ], { atomic: true });
+      await this.finishExpiry(expiry, id, existing?.rowNumber);
       return id;
     }
     if (!existing) {
-      const id = investmentTransactionId ?? newId(now);
+      const id = saveId;
       await this.b.append('moneyTransactions', [{ ...txValues, id, createdVia: this.via, createdAt: now }]);
       if (input.lines.length) {
         await this.b.append(
           'moneyLines',
-          input.lines.map((l, i) => ({ ...lineValues(l, i), transaction: id, id: newId(now), createdAt: now })),
+          input.lines.map((l, i) => ({ ...lineValues(l, i), transaction: id, id: assignedIds[i], createdAt: now })),
         );
       }
       if (payments.length) {
@@ -2495,7 +2566,7 @@ export class MoneyStore {
     }));
     const writes: TableWrite[] = [
       { table: 'moneyTransactions', update: [{ rowNumber: existing.rowNumber, values: txValues, expectId: existing.id }] },
-      { table: 'moneyLines', ...lineChanges! },
+      { table: 'moneyLines', update: [...lineChanges!.update, ...(expiry?.otherUpdates ?? [])], append: lineChanges!.append },
       { table: 'moneyCardPayments', update: paymentUpdates, append: paymentAppends },
       { table: 'moneyPayments', update: fundingUpdates, append: appendFunding(existing.id, oldFunding.length) },
     ];
@@ -2504,6 +2575,7 @@ export class MoneyStore {
       if (write.update?.length) await this.b.update(write.table, write.update);
       if (write.append?.length) await this.b.append(write.table, write.append);
     }
+    await this.finishExpiry(expiry, existing.id, existing.rowNumber);
     return existing.id;
   }
 
@@ -2547,6 +2619,20 @@ export class MoneyStore {
       }
     }
     const now = Date.now();
+    if (t.lines.some((line) => line.expiry)) {
+      if (!this.b.writeBatch) throw new Error('資料來源不支援效期同步');
+      const snap = await this.fresh();
+      const current = snap.txns.find((txn) => txn.id === t.id);
+      if (!current) throw new Error('找不到原交易，請重新整理');
+      const expiry = await planMoneyExpiry(this.b, snap, [current], []);
+      const deleted = (rows: RowRef[]) => rows.map((row) => ({ rowNumber: row.rowNumber, expectId: row.id, values: { deletedAt: now, updatedAt: now } }));
+      await this.b.writeBatch([{ table: 'moneyTransactions', update: [{ rowNumber: current.rowNumber, expectId: current.id,
+        values: { deletedAt: now, updatedAt: now, ...(expiry ? { expiryPending: expiry.pending } : {}) } }] },
+        { table: 'moneyLines', update: [...deleted(current.lines), ...(expiry?.otherUpdates ?? [])] },
+        { table: 'moneyPayments', update: deleted(current.payments ?? []) }, { table: 'moneyCardPayments', update: deleted(current.cardPayments) }], { atomic: true });
+      await this.finishExpiry(expiry, current.id, current.rowNumber);
+      return;
+    }
     if (t.debtRepayment && this.b.writeBatch) {
       await this.b.writeBatch([
         { table: 'moneyTransactions', update: [{ rowNumber: t.rowNumber, expectId: t.id, values: { deletedAt: now, updatedAt: now } }] },
@@ -2754,6 +2840,7 @@ export class MoneyStore {
     us.unshift({ rowNumber: c.rowNumber, values: v, expectId: c.id });
     await this.b.update('moneyCategories', us);
     if (to !== c.path) await this.renameInTxns(snap, 'category', c.path, to);
+    if (to !== c.path || patch.archived !== undefined) await this.saveSettingsValues({ 'expiry.categoriesPending': 'TRUE' });
   }
 
   // ── 人物、機構（在綜合 APP 的試算表） ──

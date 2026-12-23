@@ -2,6 +2,7 @@ import type { Backend, RowUpdate, RowValues, TableRow, TableWrite } from './back
 import { newId } from './ids';
 import { addDays, parseDateText, todayKey } from './time';
 import { addMonthsToDate, lastName, normPath, parentPath, roundMoney, splitEven } from './money';
+import { readExpiryAmounts, type ExpiryAmount } from './expiry-link';
 
 export const EXPIRY_KINDS = ['實體物品', '會員／訂閱'] as const;
 export type ExpiryKind = (typeof EXPIRY_KINDS)[number] | '';
@@ -36,6 +37,13 @@ export interface ExpiryBatch extends ExpiryDraft, ExpiryRow {
   nameSnapshot: string;
   categoryPathSnapshot: string;
   productTagSnapshot: string;
+  expiryGroupId: string;
+  moneyTransactionId: string;
+  moneyLineId: string;
+  sourceSlot: number | null;
+  sourceCount: number | null;
+  sourceAmounts: ExpiryAmount[];
+  amountParts: ExpiryAmount[];
 }
 export interface ExpiryTag extends ExpiryRow { name: string; sort: number | null }
 export interface ExpiryRule extends ExpiryRow { categoryId: string; categoryPath: string; days: number }
@@ -47,6 +55,8 @@ export interface ExpirySnapshot {
   defaultDays: number;
   defaultSetting: ExpiryRow | null;
   issues: string[];
+  /** 包含軟刪除批次，避免重試或增加份數時重用序號。 */
+  groupSlots: Record<string, number>;
 }
 
 const text = (value: unknown) => String(value ?? '').trim();
@@ -167,7 +177,7 @@ function validateDraft(draft: ExpiryDraft) {
 
 const systemValues = (now: number) => ({ id: newId(now), createdAt: now, updatedAt: now, createdVia: 'expiry' });
 const rowUpdate = (row: ExpiryRow, values: RowValues, now = Date.now()): RowUpdate => ({ rowNumber: row.rowNumber, expectId: row.id, values: { ...values, updatedAt: now } });
-function draftValues(draft: ExpiryDraft): RowValues {
+export function expiryDraftValues(draft: ExpiryDraft): RowValues {
   validateDraft(draft);
   const expiry = parseExpiryDate(draft.expiryDate, draft.expiryPrecision)!;
   return {
@@ -217,7 +227,11 @@ export class ExpiryStore {
   async load(now = Date.now(), today = todayKey()): Promise<ExpirySnapshot> {
     const tables = ['expiryBatches', 'expiryProductTags', 'expiryReminderRules', 'expirySettings'] as const;
     const [batchRows, tagRows, ruleRows, settingRows] = await Promise.all(tables.map((table) => this.backend.read(table)));
-    const snapshot: ExpirySnapshot = { batches: [], tags: [], rules: [], defaultDays: 30, defaultSetting: null, issues: [] };
+    const snapshot: ExpirySnapshot = { batches: [], tags: [], rules: [], defaultDays: 30, defaultSetting: null, issues: [], groupSlots: Object.create(null) as Record<string, number> };
+    for (const row of batchRows) {
+      const group = text(row.values.expiryGroupId), slot = number(row.values.sourceSlot);
+      if (group && slot != null) snapshot.groupSlots[group] = Math.max(snapshot.groupSlots[group] ?? 0, slot);
+    }
     const writes: TableWrite[] = tables.map((table) => ({ table, update: [] }));
     const seen = tables.map(() => new Set<string>());
     const issue = (index: number, row: TableRow, reason: string) => snapshot.issues.push(`${tables[index]} 第 ${row.rowNumber} 列：${reason}`);
@@ -283,6 +297,8 @@ export class ExpiryStore {
         endedDate: text(ended.endedDate ?? v.endedDate), endReason: text(ended.endReason ?? v.endReason) as ExpiryEndReason | '',
         nameSnapshot: text(ended.nameSnapshot ?? v.nameSnapshot), categoryPathSnapshot: text(ended.categoryPathSnapshot ?? v.categoryPathSnapshot),
         productTagSnapshot: text(ended.productTagSnapshot ?? v.productTagSnapshot),
+        expiryGroupId: text(v.expiryGroupId), moneyTransactionId: text(v.moneyTransactionId), moneyLineId: text(v.moneyLineId),
+        sourceSlot: number(v.sourceSlot), sourceCount: number(v.sourceCount), sourceAmounts: readExpiryAmounts(v.sourceAmounts), amountParts: readExpiryAmounts(v.amountParts),
       };
       if (batch.endReason && !batch.nameSnapshot) {
         batch.nameSnapshot = expiryName(batch);
@@ -296,23 +312,44 @@ export class ExpiryStore {
       if (!batch.endReason && batch.productTagId && !snapshot.tags.some((tag) => tag.id === batch.productTagId)) issue(0, row, '找不到商品標籤，可在編輯頁重新選擇');
       snapshot.batches.push(batch);
     }
+    const linkedGroups = new Map<string, ExpiryBatch[]>();
+    for (const batch of snapshot.batches) if (batch.expiryGroupId) linkedGroups.set(batch.expiryGroupId, [...(linkedGroups.get(batch.expiryGroupId) ?? []), batch]);
+    for (const [groupId, batches] of linkedGroups) {
+      const missing = batches.filter((item) => item.sourceSlot == null);
+      const slots = batches.flatMap((item) => item.sourceSlot == null ? [] : [item.sourceSlot]).sort((a, b) => a - b);
+      const valid = slots.every((slot) => Number.isInteger(slot) && slot > 0) && new Set(slots).size === slots.length;
+      if (missing.length === 1 && valid && slots.every((slot, index) => slot === index + 1) && (snapshot.groupSlots[groupId] ?? 0) === slots.length) {
+        // （2026-12-17 使用者決定：只自動補唯一能推得的批次序號。）
+        const item = missing[0], row = batchRows.find((entry) => entry.rowNumber === item.rowNumber)!;
+        item.sourceSlot = slots.length + 1; snapshot.groupSlots[groupId] = item.sourceSlot;
+        const previous = writes[0].update!.find((update) => update.rowNumber === item.rowNumber);
+        if (previous) Object.assign(previous.values, { sourceSlot: item.sourceSlot, updatedAt: now });
+        else writes[0].update!.push({ rowNumber: item.rowNumber, expectId: item.id, expectRaw: row.raw, values: { sourceSlot: item.sourceSlot, updatedAt: now } });
+      } else if (!valid || missing.length) snapshot.issues.push(`效期群組 ${groupId}：批次序號重複、缺漏或格式有誤，請確認試算表`);
+    }
     await this.write(writes);
     return snapshot;
   }
 
   async add(draft: ExpiryDraft, count: number, tags: ExpiryTag[], today = todayKey()) {
     if (!Number.isInteger(count) || count < 1 || count > 100) throw new Error('份數請填 1～100 的整數');
-    const values = draftValues(draft);
+    const values = expiryDraftValues(draft);
     const amounts = draft.amount == null ? Array<number | null>(count).fill(null) : splitEven(draft.amount, count, count - 1, draft.currency);
     const now = Date.now();
     const normalized = { ...draft, expiryDate: text(values.expiryDate) };
-    await this.write([{ table: 'expiryBatches', append: amounts.map((amount) => ({ ...values, ...systemValues(now), amount, ...autoEnd(normalized, tags, today) })) }], true);
+    const rows = amounts.map((amount) => ({ ...values, ...systemValues(now), amount, ...autoEnd(normalized, tags, today) }));
+    await this.write([{ table: 'expiryBatches', append: rows }], true);
+    return rows.map((row) => row.id);
   }
 
   async edit(item: ExpiryBatch, draft: ExpiryDraft, tags: ExpiryTag[], today = todayKey()) {
     if (item.endReason) throw new Error('已結束的紀錄不能編輯');
-    const values = draftValues(draft);
-    await this.write([{ table: 'expiryBatches', update: [rowUpdate(item, { ...values, ...autoEnd({ ...draft, expiryDate: text(values.expiryDate) }, tags, today) })] }]);
+    if (item.expiryGroupId) draft = { ...draft, recordDate: item.recordDate, categoryId: item.categoryId, categoryPath: item.categoryPath,
+      categoryInactive: item.categoryInactive, name: item.name, currency: item.currency, amount: item.amount };
+    const values = expiryDraftValues(draft);
+    await this.write([{ table: 'expiryBatches', update: [rowUpdate(item, { ...values,
+      ...(!item.expiryGroupId && (draft.amount !== item.amount || draft.currency !== item.currency) ? { amountParts: null } : {}),
+      ...autoEnd({ ...draft, expiryDate: text(values.expiryDate) }, tags, today) })] }]);
   }
 
   async finish(item: ExpiryBatch, tags: ExpiryTag[], today = todayKey()) {
@@ -322,6 +359,7 @@ export class ExpiryStore {
 
   async remove(item: ExpiryBatch) {
     if (item.endReason) throw new Error('歷史紀錄不能刪除');
+    if (item.expiryGroupId) throw new Error('請透過記帳連動刪除這筆批次');
     await this.write([{ table: 'expiryBatches', update: [rowUpdate(item, { deletedAt: Date.now() })] }]);
   }
 
@@ -329,7 +367,7 @@ export class ExpiryStore {
     if (!items.length || items.some((item) => item.endReason)) throw new Error('請選擇使用中紀錄');
     const updates = items.map((item) => {
       const draft = { ...item, ...patch };
-      const values = draftValues(draft);
+      const values = expiryDraftValues(draft);
       const changes: RowValues = {};
       for (const key of Object.keys(patch)) changes[key] = values[key];
       return rowUpdate(item, { ...changes, ...autoEnd({ ...draft, expiryDate: text(values.expiryDate) }, tags, today) });

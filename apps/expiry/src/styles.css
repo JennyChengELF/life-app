@@ -42,6 +42,12 @@
 .expiry-setting-row .field { flex: 1; min-width: 0; margin: 0; }
 .expiry-setting-row input { width: 100%; }
 .expiry-setting-row button { flex: 0 0 auto; }
+.expiry-money-row { display: flex; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.expiry-money-row input[type='checkbox'] { flex: none; width: auto; }
+.expiry-money-row span { flex: 1; min-width: 0; }
+.expiry-money-row small { display: block; color: var(--muted); }
+.expiry-issue { padding: 12px 0; border-top: 1px solid var(--line); }
+.expiry-issue > button { margin: 4px 4px 4px 0; }
 @media (max-width: 600px) {
   .expiry-fields { grid-template-columns: minmax(0, 1fr); }
   .expiry-group { padding: 0 10px; }

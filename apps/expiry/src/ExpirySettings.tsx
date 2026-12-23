@@ -3,6 +3,8 @@ import { expiryReminderDays, type ExpiryCategory, type ExpiryRule, type ExpirySn
 import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
 import { categoryOptions } from './ExpiryFields';
 import type { ExpiryApi } from './useExpiry';
+import { MoneyLinkIssues } from './MoneyLink';
+import type { ExpiryBatch } from '@life/db';
 
 export type ExpiryPanel = 'menu' | 'tags' | 'rules' | 'issues' | 'data';
 
@@ -73,11 +75,11 @@ function Rules({ api, snapshot }: { api: ExpiryApi; snapshot: ExpirySnapshot }) 
   </section>;
 }
 
-export function ExpirySettings({ panel, open, api, snapshot }: { panel: ExpiryPanel; open: (panel: ExpiryPanel) => void; api: ExpiryApi; snapshot: ExpirySnapshot }) {
+export function ExpirySettings({ panel, open, api, snapshot, onRelink }: { panel: ExpiryPanel; open: (panel: ExpiryPanel) => void; api: ExpiryApi; snapshot: ExpirySnapshot; onRelink: (items: ExpiryBatch[]) => void }) {
   if (panel === 'menu') return <div className="card">
     <MoreMenuRow icon="tag" title="商品標籤" detail={`${snapshot.tags.length} 個`} onClick={() => open('tags')} />
     <MoreMenuRow icon="settings" title="分類提醒設定" detail={`全域預設 ${snapshot.defaultDays} 天`} onClick={() => open('rules')} />
-    <MoreMenuRow icon="alert" title="需要處理" detail={snapshot.issues.length ? `${snapshot.issues.length} 筆需要確認` : '目前沒有異常'} warn={snapshot.issues.length > 0} onClick={() => open('issues')} />
+    <MoreMenuRow icon="alert" title="需要處理" detail={snapshot.issues.length || api.syncIssues.length ? `${snapshot.issues.length + api.syncIssues.length} 筆需要確認` : '核對效期資料與記帳連動'} warn={snapshot.issues.length > 0 || api.syncIssues.length > 0} onClick={() => open('issues')} />
     <MoreMenuRow icon="book" title="資料與試算表" detail={api.local ? '本機測試資料' : '開啟效期追蹤試算表'} onClick={() => open('data')} />
     <VersionMenuRow />
   </div>;
@@ -86,6 +88,7 @@ export function ExpirySettings({ panel, open, api, snapshot }: { panel: ExpiryPa
     {panel === 'rules' && <Rules key={snapshot.defaultDays} api={api} snapshot={snapshot} />}
     {panel === 'issues' && <section className="card"><h2>需要處理</h2>{snapshot.issues.length ? <><p className="muted">請依工作表及列號確認資料，修改後按重新整理。</p><ul>{snapshot.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul></> : <p className="muted">目前沒有需要處理的資料。</p>}
       {api.fileUrl && <a href={api.fileUrl} target="_blank" rel="noreferrer">開啟效期追蹤試算表</a>}</section>}
+    {panel === 'issues' && <MoneyLinkIssues api={api} snapshot={snapshot} onRelink={onRelink} />}
     {panel === 'data' && <section className="card"><h2>資料與試算表</h2><p>{api.local ? '目前使用本機測試模式。' : '生活APP-效期追蹤'}</p>
       {api.fileUrl && <a href={api.fileUrl} target="_blank" rel="noreferrer">開啟 Google 試算表</a>}
       <p className="muted">可直接在試算表新增或修改資料，回到 APP 重新整理即可。</p><button type="button" disabled={api.busy} onClick={() => void api.refresh()}>重新整理</button></section>}

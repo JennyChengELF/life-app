@@ -35,7 +35,8 @@
 // 32：記帳帳戶新增是否列入每月對帳清單（2026-12-16）
 // 33：投資現金股利保存產生記帳時的匯費分類（2026-12-16）
 // 36：效期追蹤獨立試算表（2026-12-22）
-export const SCHEMA_VERSION = 36;
+// 37：效期追蹤與記帳雙向連動（2026-12-23）
+export const SCHEMA_VERSION = 37;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -122,6 +123,13 @@ export const TABLES = {
       { name: 'currency', type: 'text', label: '幣別（預設 TWD）' },
       { name: 'nameSnapshot', type: 'text', label: '結束時顯示名稱' },
       { name: 'categoryPathSnapshot', type: 'text', label: '結束時完整分類名稱' },
+      { name: 'moneyTransactionId', type: 'text', label: '主要記帳交易編號（APP 維護）' },
+      { name: 'moneyLineId', type: 'text', label: '主要記帳明細編號（APP 維護）' },
+      { name: 'expiryGroupId', type: 'text', label: '效期群組編號（APP 維護）' },
+      { name: 'sourceSlot', type: 'number', label: '群組內批次序號（APP 維護）' },
+      { name: 'sourceCount', type: 'number', label: '來源記帳份數（APP 維護）' },
+      { name: 'sourceAmounts', type: 'text', label: '來源總金額及幣別（APP 維護）' },
+      { name: 'amountParts', type: 'text', label: '多幣別分攤金額（APP 維護）' },
       { name: 'createdVia', type: 'text', label: '輸入來源（expiry 或 sheet）' },
       ...systemCols,
     ],
@@ -910,6 +918,7 @@ export const TABLES = {
       { name: 'agreedRate', type: 'number', label: '外幣代付約定匯率：1 單位原幣值多少台幣（選填）' },
       { name: 'settles', type: 'text', label: '還款與欠款的結清明細、當次匯率及約定匯率（APP 自動填）' },
       { name: 'manualFxRate', type: 'number', label: '外幣收支手動輸入的匯率（選填；不影響實際台幣金額）' },
+      { name: 'expiryPending', type: 'text', label: '效期追蹤待同步命令（APP 維護，勿手動修改）' },
     ],
   },
   moneyLines: {
@@ -926,6 +935,13 @@ export const TABLES = {
       { name: 'note', type: 'text', label: '備註' },
       { name: 'sort', type: 'number', label: '同一筆交易內的順序' },
       ...systemCols,
+      { name: 'expiryTracked', type: 'bool', label: '是否加入效期追蹤（APP 維護）' },
+      { name: 'expiryGroupId', type: 'text', label: '效期群組編號（APP 維護）' },
+      { name: 'expiryPrimary', type: 'bool', label: '是否為主要記帳明細' },
+      { name: 'expiryCount', type: 'number', label: '效期份數（主要明細）' },
+      { name: 'expiryDefaultDate', type: 'date', label: '新增批次的預設效期' },
+      { name: 'expiryDefaultPrecision', type: 'text', label: '預設效期精度（day 或 month）' },
+      { name: 'expiryInstallment', type: 'bool', label: '是否屬於分期效期群組' },
     ],
   },
   moneyPayments: {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Backend, MoneySnapshot, TxnInput } from '@life/db';
-import { AuthError, GoogleAuth, InvestMoney, InvestStore, investmentsForMoney, LocalBackend, SheetsBackend, MoneyStore, type Txn } from '@life/db';
+import { AuthError, GoogleAuth, InvestMoney, InvestStore, investmentsForMoney, LocalBackend, SheetsBackend, MoneyStore, ExpiryStore, type ExpirySnapshot, type Txn } from '@life/db';
 
 const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? '';
 /** 網址加 ?local 可強制用本機測試模式 */
@@ -31,6 +31,14 @@ export function useMoney() {
   const initPromise = useRef<Promise<void> | null>(null);
   const toastTimer = useRef<number>();
   const investInit = useRef<Promise<void> | null>(null);
+  const expirySnapshot = useRef<Promise<ExpirySnapshot> | null>(null);
+  const expiryGroup = useCallback(async (groupId: string) => {
+    expirySnapshot.current ??= (async () => {
+      if (backend instanceof SheetsBackend && !backend.fileUrl('expiry')) await backend.init(['expiry']);
+      return new ExpiryStore(backend).load();
+    })().catch((cause) => { expirySnapshot.current = null; throw cause; });
+    return (await expirySnapshot.current).batches.filter((item) => item.expiryGroupId === groupId);
+  }, [backend]);
 
   const connectInvest = useCallback(async () => {
     investInit.current ??= (backend instanceof SheetsBackend ? backend.init(['invest']) : backend.init())
@@ -82,6 +90,7 @@ export function useMoney() {
   );
 
   const load = useCallback(async () => {
+    expirySnapshot.current = null;
     if (!initPromise.current) {
       initPromise.current = (backend instanceof SheetsBackend ? backend.init(['hub', 'money', 'health']) : backend.init()).catch((e) => {
         initPromise.current = null; // 失敗的話下次再試
@@ -189,6 +198,7 @@ export function useMoney() {
     refresh,
     run,
     investmentDetail,
+    expiryGroup,
     saveInvestmentCash,
     deleteLinkedTxn,
     signOut,
