@@ -150,7 +150,7 @@ body:has(.app-switcher-layer) .topbar { z-index: 30; }
 .row input.narrow { flex: 0 0 90px; }
 
 /* （2026-11-30 使用者決定：各功能 APP 的下拉選單和多行備註欄沿用共用輸入欄樣式。） */
-input[type='number'], input[type='text'], input:not([type]), input[type='datetime-local'], input[type='date'], input[type='time'],
+input[type='number'], input[type='text'], input[type='tel'], input:not([type]), input[type='datetime-local'], input[type='date'], input[type='time'],
 :where(.app:not(.hub)) :is(select, textarea) {
   border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 9px 11px; width: 100%; min-width: 0;
 }

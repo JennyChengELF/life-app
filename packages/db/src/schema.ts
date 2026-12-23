@@ -766,7 +766,7 @@ export const TABLES = {
     description: '機構（銀行、證券商、電子支付、商店、醫院⋯⋯）。記帳的帳戶掛在機構底下。可以直接新增一列，只要填 name。',
     columns: [
       { name: 'name', type: 'text', label: '名稱（必填，不可重複；例：永豐銀行）' },
-      { name: 'kind', type: 'text', label: '類別（商店、餐飲、銀行、證券、保險、電子支付、醫療、公司、政府、其他）' },
+      { name: 'kind', type: 'text', label: '類別（商店、餐飲、銀行、證券、保險、電子支付、醫療、公司、政府、交通、藝文場館、運動場館、教育機構、宗教團體、旅遊服務、售票平台、數位服務、美容美髮、其他）' },
       { name: 'foreign', type: 'bool', label: '國外的店家 / 機構（TRUE；刷卡時自動勾國外交易手續費）' },
       { name: 'sort', type: 'number', label: '排序' },
       { name: 'archived', type: 'bool', label: '停用（TRUE）' },

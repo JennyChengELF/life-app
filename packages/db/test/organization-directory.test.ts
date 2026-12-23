@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { addSharedOrganization, blankOrganization, LocalBackend, memoryStorage, OrganizationDirectoryStore } from '../src';
+import { addSharedOrganization, blankOrganization, LocalBackend, memoryStorage, ORG_KINDS, OrganizationDirectoryStore, TABLES } from '../src';
 
 describe('店家／機構清單', () => {
+  it('類別共 19 種、不重複、「其他」在最後，試算表欄位說明同步（2026-12-23 使用者決定）', () => {
+    expect(ORG_KINDS).toHaveLength(19);
+    expect(new Set(ORG_KINDS).size).toBe(19);
+    expect(ORG_KINDS.slice(9)).toEqual(['交通', '藝文場館', '運動場館', '教育機構', '宗教團體', '旅遊服務', '售票平台', '數位服務', '美容美髮', '其他']);
+    expect(TABLES.hubOrganizations.columns.find((column) => column.name === 'kind')?.label).toBe(`類別（${ORG_KINDS.join('、')}）`);
+  });
+
   it('儲存選填資訊、停用及恢復，保留同一機構編號與原始資料', async () => {
     const backend = new LocalBackend(memoryStorage());
     const directory = new OrganizationDirectoryStore(backend);
