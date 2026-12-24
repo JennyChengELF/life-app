@@ -231,6 +231,12 @@ button.bt-row:hover, .bt-row.open { background: var(--bg); }
 .stmt-row { width: 100%; display: flex; align-items: baseline; gap: 10px; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 9px 4px; color: var(--text); text-align: left; }
 .stmt-row:hover { background: var(--bg); }
 .stmt-row .grow { flex: 1; }
+.autopay .stmt-row .grow { min-width: 0; overflow-wrap: anywhere; }
+.autopay .stmt-row small { display: block; font-size: 0.82rem; margin-top: 2px; }
+.autopay .stmt-row .num { white-space: nowrap; }
+.autopay dl { margin: 10px 4px; }
+.autopay dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.autopay dd { margin: 0; }
 .note-chips { margin: -4px 0 10px; }
 .line-note { margin-top: 6px; }
 .line-note input { width: 100%; box-sizing: border-box; }

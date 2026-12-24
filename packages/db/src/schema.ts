@@ -36,7 +36,8 @@
 // 33：投資現金股利保存產生記帳時的匯費分類（2026-12-16）
 // 36：效期追蹤獨立試算表（2026-12-22）
 // 37：效期追蹤與記帳雙向連動（2026-12-23）
-export const SCHEMA_VERSION = 37;
+// 38：信用卡可指定自動扣款帳戶（2026-12-24）
+export const SCHEMA_VERSION = 38;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -865,6 +866,7 @@ export const TABLES = {
       { name: 'note', type: 'text', label: '備註' },
       ...systemCols,
       { name: 'monthlyReconcile', type: 'bool', label: '列入每月對帳清單（TRUE = 列入；空白 = 未勾選）' },
+      { name: 'autoPayAccount', type: 'text', label: '信用卡自動扣款的銀行帳戶名稱（選填；空白 = 不檢查餘額）' },
     ],
   },
   moneyCategories: {

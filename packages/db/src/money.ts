@@ -82,6 +82,8 @@ export interface Account extends RowRef {
   expiryDate: string | null;
   monthlyCheck: boolean;
   monthlyReconcile?: boolean;
+  /** 信用卡自動扣款的銀行帳戶名稱；同一帳戶可對應多張卡（2026-12-24 使用者決定） */
+  autoPayAccount?: string | null;
   archived: boolean;
   sort: number | null;
   note: string | null;
@@ -665,6 +667,7 @@ function toAccount(r: TableRow): Account {
     expiryDate: str(v.expiryDate),
     monthlyCheck: v.monthlyCheck !== false,
     monthlyReconcile: v.monthlyReconcile === true,
+    autoPayAccount: str(v.autoPayAccount),
     archived: v.archived === true,
     sort: num(v.sort),
     note: str(v.note),
@@ -2684,6 +2687,17 @@ export class MoneyStore {
       const d = input[k];
       if (d != null && (!Number.isInteger(d) || d < 1 || d > 31)) throw new Error(`${label}請填 1–31`);
     }
+    // 沒有傳入這個欄位時保留原本的設定
+    const autoPayAccount = input.type === '信用卡' ? (input.autoPayAccount === undefined ? existing?.autoPayAccount : input.autoPayAccount)?.trim() || null : null;
+    if (autoPayAccount) {
+      const bank = snap.accounts.find((a) => a.name === autoPayAccount);
+      if (!bank || bank.type !== '銀行') throw new Error(`自動扣款帳戶「${autoPayAccount}」不是銀行帳戶，請重新選擇`);
+      if (bank.currency !== currency) throw new Error('自動扣款帳戶的幣別要和信用卡相同');
+    }
+    if (existing?.type === '銀行' && (input.type !== '銀行' || currency !== existing.currency)) {
+      const card = snap.accounts.find((a) => a.type === '信用卡' && a.autoPayAccount === existing.name);
+      if (card) throw new Error(`這是「${card.name}」的自動扣款帳戶，請先到該信用卡更換，再改類型或幣別`);
+    }
     const org = input.org?.trim() || null;
     if (org && !snap.orgs.some((o) => o.name === org)) await this.addOrg(org, input.type === '電子支付' ? '電子支付' : '銀行');
     const now = Date.now();
@@ -2702,6 +2716,7 @@ export class MoneyStore {
       monthlyCheck: input.monthlyCheck ? null : false,
       // （使用者決定：新銀行／信用卡帳戶預設列入，舊帳戶由使用者自行勾選。）
       monthlyReconcile: isMonthlyReconcileAccount(input) && (input.monthlyReconcile ?? (existing ? existing.monthlyReconcile : true)) ? true : null,
+      autoPayAccount,
       archived: input.archived || null,
       note: input.note?.trim() || null,
       updatedAt: now,
@@ -2727,6 +2742,8 @@ export class MoneyStore {
         if (Object.keys(v).length) us.push({ rowNumber: t.rowNumber, values: { ...v, updatedAt: now }, expectId: t.id });
       }
       if (us.length) await this.b.update('moneyTransactions', us);
+      const cards = snap.accounts.filter((a) => a.autoPayAccount === from).map((a) => ({ rowNumber: a.rowNumber, values: { autoPayAccount: to, updatedAt: now }, expectId: a.id }));
+      if (cards.length) await this.b.update('moneyAccounts', cards);
       // 帳單、帳單明細、盤點、定存單也一起改
       const rename = async (table: TableName, list: { rowNumber: number; id: string; account: string }[]) => {
         const xs = list.filter((x) => x.account === from).map((x) => ({ rowNumber: x.rowNumber, values: { account: to, updatedAt: now }, expectId: x.id }));

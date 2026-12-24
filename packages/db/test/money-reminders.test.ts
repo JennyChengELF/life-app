@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardDueReminders, voucherExpiryReminders, type Account, type Statement, type StatementItem, type Txn } from '../src';
+import { autoPayCheck, autoPayShortages, cardDueReminders, LocalBackend, memoryStorage, MoneyStore, voucherExpiryReminders, type Account, type Statement, type StatementItem, type Txn } from '../src';
 
 const acc = (patch: Partial<Account> = {}) => ({ rowNumber: 2, id: 'card', name: '大戶卡', type: '信用卡', currency: 'TWD', org: null, last4: null,
   openingDate: null, openingBalance: null, closingDay: 25, dueDay: 10, fxFeeRate: null, expiryDate: null, monthlyCheck: false, archived: false, sort: null, note: null, ...patch }) as Account;
@@ -74,5 +74,75 @@ describe('禮券／儲值卡到期提醒（2026-12-23 使用者決定）', () =>
     expect(vouchers('2027-01-10', gift({ archived: true }))).toEqual([]);
     expect(vouchers('2027-01-10', gift({ type: '現金' }))).toEqual([]);
     expect(vouchers('2027-01-10', gift({ type: '儲值卡', openingBalance: null }))).toEqual([[null, false]]);
+  });
+});
+
+describe('信用卡自動扣款餘額檢查（2026-12-24 使用者決定）', () => {
+  const bank = (patch: Partial<Account> = {}) => acc({ id: 'bank', name: '銀行', type: '銀行', openingDate: '2026-11-30', openingBalance: 20000, closingDay: null, dueDay: null, ...patch });
+  const card = (patch: Partial<Account> = {}) => acc({ autoPayAccount: '銀行', ...patch });
+  const second = card({ id: 'card2', name: '第二張', closingDay: 20, dueDay: 5 });
+  const bills = [bill(), bill({ id: 't12', account: '第二張', closeDate: '2026-12-20', dueDate: null, amountDue: 9000 })];
+  const check = (patch: { accounts?: Account[]; statements?: Statement[]; txns?: Txn[]; statementItems?: StatementItem[] } = {}, today = '2026-12-28') => {
+    const snap = { accounts: [bank(), card(), second], statements: bills, statementItems: [] as StatementItem[], txns: [] as Txn[], ...patch };
+    return { result: autoPayCheck(snap, snap.accounts[0], today), shortages: autoPayShortages(snap, today) };
+  };
+
+  it('多張卡合計，餘額不足算出需補金額與最早繳款日', () => {
+    const { result, shortages } = check();
+    expect(result).toMatchObject({ balance: 20000, total: 21350, after: -1350, shortage: 1350, unknown: 0, nextDue: '2027-01-05' });
+    expect(result!.cards.map((c) => c.billed)).toEqual([12350, 9000]);
+    expect(shortages).toHaveLength(1);
+  });
+
+  it('剛好夠扣不提醒；部分繳款後餘額與待扣一起減少', () => {
+    expect(check({ accounts: [bank({ openingBalance: 21350 }), card(), second] })).toMatchObject({ result: { after: 0, shortage: 0 }, shortages: [] });
+    expect(check({ txns: [pay('2026-12-27', 2350, 's12')] }).result).toMatchObject({ balance: 17650, total: 19000, shortage: 1350 });
+    expect(check({ txns: [pay('2026-12-27', 12350, 's12')] }).result).toMatchObject({ balance: 7650, total: 9000, shortage: 1350 });
+  });
+
+  it('未出帳消費另列：不含已結帳、繳款轉帳、未來分期與已在帳單上的', () => {
+    const txns = [txn('2026-12-10'), txn('2026-12-26', { amount: 300 }), txn('2026-12-27', { direction: '入', amount: 100 }), txn('2027-01-26', { amount: 999 }),
+      txn('2026-12-28', { id: 'matched', amount: 70 }), txn('2026-12-27', { id: 'fx', origCurrency: 'JPY' }), pay('2026-12-27', 50)];
+    const statementItems = [{ account: '大戶卡', closeDate: '2026-12-25', matched: ['matched'] }] as unknown as StatementItem[];
+    const { result } = check({ txns, statementItems });
+    expect(result!.cards[0]).toMatchObject({ unbilled: 200, unbilledPending: 1, billed: 12350 });
+    expect(result!.total).toBe(21350);
+    expect(check({ accounts: [bank(), card({ closingDay: null })], statements: [] }).result!.cards[0].unbilled).toBeNull();
+  });
+
+  it('已結帳但不知道應繳金額：標示未知，不算進合計', () => {
+    const { result, shortages } = check({ accounts: [bank(), card()], statements: [], txns: [txn('2026-12-10')] });
+    expect(result).toMatchObject({ total: 0, unknown: 1, shortage: 0 });
+    expect(result!.cards[0].periods).toEqual([{ closeDate: '2026-12-25', dueDate: '2027-01-10', amount: null }]);
+    expect(shortages).toEqual([]);
+  });
+
+  it('不知道餘額、停用、沒有待扣時不提醒；沒有對應的卡不顯示', () => {
+    expect(check({ accounts: [bank({ openingDate: null, openingBalance: null }), card()] })).toMatchObject({ result: { after: null, shortage: 0 }, shortages: [] });
+    expect(check({ accounts: [bank({ archived: true }), card()] }).shortages).toEqual([]);
+    expect(check({ accounts: [bank({ openingBalance: -100 }), card()], statements: [] }).shortages).toEqual([]);
+    expect(check({ accounts: [bank(), card({ archived: true })] }).result).toBeNull();
+    expect(check({ accounts: [bank(), card({ autoPayAccount: null })] }).result).toBeNull();
+  });
+
+  it('儲存設定、銀行改名一起改、擋下不同幣別與不是銀行的帳戶', async () => {
+    const store = new MoneyStore(new LocalBackend(memoryStorage()));
+    const input = { currency: 'TWD', org: null, openingDate: null, openingBalance: null, closingDay: null, dueDay: null, fxFeeRate: null, expiryDate: null, monthlyCheck: true, archived: false, note: null };
+    await store.load();
+    await store.saveAccount({ ...input, name: '活存', type: '銀行' });
+    await store.saveAccount({ ...input, name: '美金', type: '銀行', currency: 'USD' });
+    await store.saveAccount({ ...input, name: '錢包', type: '現金' });
+    for (const name of ['卡一', '卡二']) await store.saveAccount({ ...input, name, type: '信用卡', autoPayAccount: '活存' });
+    await expect(store.saveAccount({ ...input, name: '卡三', type: '信用卡', autoPayAccount: '美金' })).rejects.toThrow('幣別');
+    await expect(store.saveAccount({ ...input, name: '卡三', type: '信用卡', autoPayAccount: '錢包' })).rejects.toThrow('不是銀行帳戶');
+    const find = async (name: string) => (await store.load()).accounts.find((a) => a.name === name)!;
+    const old = await find('活存');
+    await expect(store.saveAccount({ ...old, currency: 'USD' }, old)).rejects.toThrow('自動扣款帳戶');
+    await store.saveAccount({ ...old, name: '大戶活存' }, old);
+    expect((await find('卡一')).autoPayAccount).toBe('大戶活存');
+    expect((await find('卡二')).autoPayAccount).toBe('大戶活存');
+    const cardOne = await find('卡一');
+    await store.saveAccount({ ...cardOne, autoPayAccount: null }, cardOne);
+    expect((await find('卡一')).autoPayAccount).toBeNull();
   });
 });

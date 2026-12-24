@@ -1,5 +1,5 @@
 /**
- * 綜合首頁的記帳提醒：信用卡繳款（#9）、禮券／儲值卡到期（#10）。只用已載入的快照計算，不讀寫試算表。
+ * 記帳提醒：信用卡繳款（#9）、禮券／儲值卡到期（#10）、信用卡自動扣款餘額（#67）。只用已載入的快照計算，不讀寫試算表。
  * （2026-12-23 使用者決定：繳款期限 3 天前、到期 30 天前開始提醒；過期後最多再顯示 30 天。）
  */
 import type { Account, MoneySnapshot, Statement, Txn } from './money';
@@ -44,49 +44,152 @@ const hasSpending = (txns: Txn[], account: Account, start: string, closeDate: st
   return stmtAmount(t, account) > 0 || (t.direction === '出' && t.account === account.name && !t.payments?.length && !!t.origCurrency && t.twdAmount == null && !!t.amount);
 });
 
-/** 快到繳款期限（或已過期限）還沒繳清的信用卡，期限早的在前 */
-export function cardDueReminders({ accounts, statements, statementItems, txns }: Pick<MoneySnapshot, 'accounts' | 'statements' | 'statementItems' | 'txns'>, today: string): CardDueReminder[] {
-  const out: CardDueReminder[] = [];
-  for (const account of accounts) {
-    if (account.type !== '信用卡' || account.archived) continue;
-    const bills = statements.filter((s) => s.account === account.name);
-    const add = (closeDate: string, dueDate: string, bill: Statement | null) => out.push({
-      account, closeDate, dueDate, hasStatement: !!bill, overdue: dueDate < today,
-      amount: bill?.amountDue == null ? null : roundMoney(bill.amountDue - statementPaid(bill, txns), account.currency),
+type CardSnapshot = Pick<MoneySnapshot, 'accounts' | 'statements' | 'statementItems' | 'txns'>;
+
+interface OpenPeriod {
+  closeDate: string;
+  dueDate: string | null;
+  bill: Statement | null;
+  /** 還要繳多少；還沒建立帳單、或帳單沒填應繳金額 → null */
+  amount: number | null;
+}
+
+/** 往前 back 個月的推估結帳日 */
+const estimatedClose = (account: Account, today: string, back: number) => {
+  const [year, month] = today.split('-').map(Number);
+  const n = year * 12 + month - 1 - back;
+  return monthlyCloseDate(account, `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, '0')}`);
+};
+const samePeriod = (a: string, b: string) => a >= addDays(b, -SAME_PERIOD_DAYS) && a <= addDays(b, SAME_PERIOD_DAYS);
+
+/** 這張卡還沒繳清的各期；還沒建立帳單的只往前推估 3 個月 */
+function openPeriods({ statements, statementItems, txns }: Omit<CardSnapshot, 'accounts'>, account: Account, today: string): OpenPeriod[] {
+  const out: OpenPeriod[] = [];
+  const bills = statements.filter((s) => s.account === account.name);
+  for (const bill of bills) {
+    if (isStatementPaid(bill, txns)) continue;
+    if (bill.amountDue == null) {
+      // 沒填應繳金額的帳單，比照還沒建立帳單判斷
+      const used = statementItems.some((i) => i.account === account.name && i.closeDate === bill.closeDate) ||
+        hasSpending(txns, account, periodStart(statements, account.name, bill.closeDate), bill.closeDate);
+      if (!used || paidAfterClose(txns, account.name, bill.closeDate)) continue;
+    }
+    out.push({
+      closeDate: bill.closeDate, dueDate: bill.dueDate ?? dueDateFor(account, bill.closeDate), bill,
+      amount: bill.amountDue == null ? null : roundMoney(bill.amountDue - statementPaid(bill, txns), account.currency),
     });
-    for (const bill of bills) {
-      const due = bill.dueDate ?? dueDateFor(account, bill.closeDate);
-      if (!due || !inWindow(due, today, CARD_DUE_LEAD_DAYS) || isStatementPaid(bill, txns)) continue;
-      if (bill.amountDue == null) {
-        // 沒填應繳金額的帳單，比照還沒建立帳單判斷
-        const used = statementItems.some((i) => i.account === account.name && i.closeDate === bill.closeDate) ||
-          hasSpending(txns, account, periodStart(statements, account.name, bill.closeDate), bill.closeDate);
-        if (!used || paidAfterClose(txns, account.name, bill.closeDate)) continue;
-      }
-      add(bill.closeDate, due, bill);
-    }
-    // （2026-12-23 使用者決定：還沒建立帳單也提醒；那期沒有刷卡，或結帳後已記繳款就不提醒。）
-    if (!account.closingDay || !account.dueDay) continue;
-    const [year, month] = today.split('-').map(Number);
-    // 繳款期限最晚在結帳日後一個月，加上過期後保留 30 天，往前看 3 個月就夠
-    const monthKey = (back: number) => {
-      const n = year * 12 + month - 1 - back;
-      return `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, '0')}`;
-    };
-    for (let back = 0; back <= 3; back++) {
-      const closeDate = monthlyCloseDate(account, monthKey(back));
-      if (closeDate >= today) continue;
-      const due = dueDateFor(account, closeDate)!;
-      if (!inWindow(due, today, CARD_DUE_LEAD_DAYS)) continue;
-      if (bills.some((s) => s.closeDate >= addDays(closeDate, -SAME_PERIOD_DAYS) && s.closeDate <= addDays(closeDate, SAME_PERIOD_DAYS))) continue;
-      // 上一期有實際帳單就從它的結帳日算起，沒有就用推估的上期結帳日
-      const estimated = monthlyCloseDate(account, monthKey(back + 1));
-      const previous = bills.map((s) => s.closeDate).filter((d) => d < closeDate && d >= addDays(estimated, -SAME_PERIOD_DAYS)).sort().at(-1);
-      if (!hasSpending(txns, account, previous ?? estimated, closeDate) || paidAfterClose(txns, account.name, closeDate)) continue;
-      add(closeDate, due, null);
-    }
   }
-  return out.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  // （2026-12-23 使用者決定：還沒建立帳單也提醒；那期沒有刷卡，或結帳後已記繳款就不提醒。）
+  if (!account.closingDay) return out;
+  // 繳款期限最晚在結帳日後一個月，加上過期後保留 30 天，往前看 3 個月就夠
+  for (let back = 0; back <= 3; back++) {
+    const closeDate = estimatedClose(account, today, back);
+    if (closeDate >= today || bills.some((s) => samePeriod(s.closeDate, closeDate))) continue;
+    // 上一期有實際帳單就從它的結帳日算起，沒有就用推估的上期結帳日
+    const estimated = estimatedClose(account, today, back + 1);
+    const previous = bills.map((s) => s.closeDate).filter((d) => d < closeDate && d >= addDays(estimated, -SAME_PERIOD_DAYS)).sort().at(-1);
+    if (!hasSpending(txns, account, previous ?? estimated, closeDate) || paidAfterClose(txns, account.name, closeDate)) continue;
+    out.push({ closeDate, dueDate: dueDateFor(account, closeDate), bill: null, amount: null });
+  }
+  return out;
+}
+
+/** 快到繳款期限（或已過期限）還沒繳清的信用卡，期限早的在前 */
+export function cardDueReminders(snap: CardSnapshot, today: string): CardDueReminder[] {
+  return snap.accounts.filter((account) => account.type === '信用卡' && !account.archived)
+    .flatMap((account) => openPeriods(snap, account, today).flatMap(({ closeDate, dueDate, bill, amount }) =>
+      dueDate && inWindow(dueDate, today, CARD_DUE_LEAD_DAYS) ? [{ account, closeDate, dueDate, amount, hasStatement: !!bill, overdue: dueDate < today }] : []))
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+}
+
+// ───────────── 信用卡自動扣款餘額檢查（#67） ─────────────
+
+export interface AutoPayPeriod {
+  closeDate: string;
+  dueDate: string | null;
+  /** 不知道應繳金額 → null，沒有算進待扣合計 */
+  amount: number | null;
+}
+
+export interface AutoPayCard {
+  card: Account;
+  /** 已出帳、還沒繳清的各期，舊的在前 */
+  periods: AutoPayPeriod[];
+  /** 已出帳未繳合計（只含知道金額的） */
+  billed: number;
+  /** 最近一次結帳後的消費；沒有結帳日也沒有帳單 → null */
+  unbilled: number | null;
+  /** 未出帳消費中，還沒補台幣金額、沒有算進去的外幣筆數 */
+  unbilledPending: number;
+}
+
+export interface AutoPayCheck {
+  account: Account;
+  /** 沒填期初餘額 → null */
+  balance: number | null;
+  cards: AutoPayCard[];
+  /** 待扣合計 */
+  total: number;
+  /** 預計扣款後餘額 */
+  after: number | null;
+  /** 還要補多少；夠扣、沒有待扣或不知道餘額 → 0 */
+  shortage: number;
+  /** 有幾期不知道應繳金額 */
+  unknown: number;
+  /** 待扣款項中最早的繳款日 */
+  nextDue: string | null;
+}
+
+/** 最近一次結帳日之後的消費；繳款轉帳、之後才發生的分期、已在帳單上的都不算 */
+function unbilledSpending({ statements, statementItems, txns }: CardSnapshot, card: Account, today: string) {
+  const bills = statements.filter((s) => s.account === card.name);
+  const closes = bills.map((s) => s.closeDate).filter((d) => d <= today);
+  if (card.closingDay) {
+    const estimated = [0, 1].map((back) => estimatedClose(card, today, back)).find((d) => d < today);
+    if (estimated && !bills.some((s) => samePeriod(s.closeDate, estimated))) closes.push(estimated);
+  }
+  const last = closes.sort().at(-1);
+  if (!last) return { unbilled: null, unbilledPending: 0 };
+  const billed = new Set(statementItems.filter((i) => i.account === card.name && i.closeDate <= last).flatMap((i) => i.matched));
+  const recent = txns.filter((t) => t.direction !== '轉帳' && (t.postedDate ?? t.date) > last && t.date <= today && !billed.has(t.id));
+  return {
+    unbilled: roundMoney(recent.reduce((n, t) => n + stmtAmount(t, card), 0), card.currency),
+    unbilledPending: recent.filter((t) => t.account === card.name && !!t.origCurrency && t.twdAmount == null && !!t.amount).length,
+  };
+}
+
+/**
+ * 銀行帳戶的餘額夠不夠扣信用卡；沒有卡片指定這個帳戶 → null。
+ * （2026-12-24 使用者決定：只計入已出帳尚未繳清的金額，未出帳消費另列。）
+ */
+export function autoPayCheck(snap: CardSnapshot, account: Account, today: string): AutoPayCheck | null {
+  if (account.type !== '銀行') return null;
+  const cards = snap.accounts
+    .filter((card) => card.type === '信用卡' && !card.archived && card.autoPayAccount === account.name && card.currency === account.currency)
+    .map((card): AutoPayCard => {
+      const periods = openPeriods(snap, card, today).filter((p) => p.closeDate <= today)
+        .map(({ closeDate, dueDate, amount }) => ({ closeDate, dueDate, amount })).sort((a, b) => a.closeDate.localeCompare(b.closeDate));
+      return { card, periods, billed: roundMoney(periods.reduce((n, p) => n + (p.amount ?? 0), 0), card.currency), ...unbilledSpending(snap, card, today) };
+    });
+  if (!cards.length) return null;
+  const periods = cards.flatMap((c) => c.periods);
+  const total = roundMoney(cards.reduce((n, c) => n + c.billed, 0), account.currency);
+  const balance = accountBalance(account, snap.txns);
+  const after = balance == null ? null : roundMoney(balance - total, account.currency);
+  return {
+    account, balance, cards, total, after,
+    shortage: total > 0 && after != null && after < 0 ? -after : 0,
+    unknown: periods.filter((p) => p.amount == null).length,
+    nextDue: periods.flatMap((p) => (p.amount != null && p.dueDate ? [p.dueDate] : [])).sort()[0] ?? null,
+  };
+}
+
+/** 餘額不夠扣信用卡的銀行帳戶，繳款日早的在前 */
+export function autoPayShortages(snap: CardSnapshot, today: string): AutoPayCheck[] {
+  return snap.accounts.filter((account) => !account.archived)
+    .flatMap((account) => autoPayCheck(snap, account, today) ?? [])
+    .filter((check) => check.shortage > 0)
+    .sort((a, b) => (a.nextDue ?? '9999').localeCompare(b.nextDue ?? '9999'));
 }
 
 /** 快到期（或剛過期）還有餘額的禮券、儲值卡，到期早的在前 */

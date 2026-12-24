@@ -312,6 +312,7 @@ function AccountsTab({
   if (page?.view === 'detail' && acc) {
     return (
       <AccountDetail
+        key={acc.id}
         api={api}
         snap={snap}
         acc={acc}
@@ -322,6 +323,7 @@ function AccountsTab({
         setMonth={(month) => setPage({ ...page, month, reconcileCloseDate: undefined })}
         reconcileCloseDate={page.fromMonthly ? page.reconcileCloseDate : undefined}
         fromMonthly={page.fromMonthly}
+        onOpenAccount={(account) => setPage({ view: 'detail', account })}
         openReconcile={(closeDate) => setPage({ view: 'reconcile', account: acc.name, closeDate,
           fromMonthly: page.fromMonthly ? 'detail' : undefined, month: page.month ?? todayKey().slice(0, 7) })}
       />

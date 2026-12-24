@@ -26,6 +26,7 @@ import { DepositList } from './Deposits';
 import { CheckForm, defaultCheckDate, DiffText } from './Stocktake';
 import { dayLabel, subText } from './LedgerView';
 import { MonthNav } from './common';
+import { AutoPayCard } from './AutoPayCard';
 
 /**
  * 帳戶明細頁（2026-11-18 確認：點帳戶進來）：餘額、這個帳戶的交易、修改帳戶 / 帳單對帳 / 盤點
@@ -38,6 +39,7 @@ export function AccountDetail({
   backLabel = '帳戶',
   onEdit,
   openReconcile,
+  onOpenAccount,
   month,
   setMonth,
   fromMonthly,
@@ -50,6 +52,7 @@ export function AccountDetail({
   backLabel?: string;
   onEdit: (e: Editing) => void;
   openReconcile: (closeDate: string) => void;
+  onOpenAccount: (name: string) => void;
   month: string;
   setMonth: (month: string) => void;
   fromMonthly?: boolean;
@@ -67,6 +70,7 @@ export function AccountDetail({
   const closeDate = fromMonthly
     ? (reconcileCloseDate?.startsWith(month) ? reconcileCloseDate : monthStatements.find((s) => s.doneAt == null)?.closeDate ?? monthStatements[0]?.closeDate ?? monthlyCloseDate(acc, month))
     : statements[0] && !statements[0].doneAt ? statements[0].closeDate : defaultCloseDate(acc, todayKey());
+  const payFrom = card && acc.autoPayAccount ? snap.accounts.find((a) => a.name === acc.autoPayAccount) : undefined;
   const checks = snap.balanceChecks.filter((c) => c.account === acc.name).reverse();
   const txns = snap.txns.filter((t) => t.date.startsWith(month) && stmtAmount(t, acc) !== 0);
   const back: Editing['back'] = { tab: 'accounts' };
@@ -88,6 +92,11 @@ export function AccountDetail({
             .filter(Boolean)
             .join('・')}
         </p>
+        {card && acc.autoPayAccount && (
+          payFrom?.type === '銀行' && payFrom.currency === acc.currency && !payFrom.archived
+            ? <p className="muted small">自動扣款：<button className="link small" onClick={() => onOpenAccount(payFrom.name)}>{accountLabel(payFrom)}</button></p>
+            : <p className="warn-text small">自動扣款帳戶「{acc.autoPayAccount}」找不到、已停用，或類型、幣別不符，請在「修改帳戶」重新選擇</p>
+        )}
         <div className="big-balance">
           {bal == null ? (
             <span className="muted">沒設期初餘額</span>
@@ -121,6 +130,8 @@ export function AccountDetail({
         )}
         {acc.type === '定存' && <DepositList api={api} snap={snap} acc={acc} />}
       </section>
+
+      <AutoPayCard snap={snap} acc={acc} onOpenAccount={onOpenAccount} />
 
       {checks.length > 0 && (
         <section className="card">

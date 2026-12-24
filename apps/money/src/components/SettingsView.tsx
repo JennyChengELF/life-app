@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Account, AccountType, MoneySnapshot } from '@life/db';
 import { ACCOUNT_TYPES, isMonthlyReconcileAccount } from '@life/db';
 import type { MoneyApi } from '../useMoney';
-import { amountText, moneyPersonChoice, parseAmount } from './common';
+import { AccountSelect, amountText, moneyPersonChoice, parseAmount } from './common';
 import { Icon } from '@life/ui/icon';
 import { AddPersonFields } from '@life/ui/people-fields';
 import { OrganizationPicker } from '@life/ui/organization-picker';
@@ -21,6 +21,7 @@ const blankAccount = (): AccountDraft => ({
   dueDay: null,
   fxFeeRate: null,
   expiryDate: null,
+  autoPayAccount: null,
   monthlyCheck: true,
   archived: false,
   note: null,
@@ -104,6 +105,14 @@ export function AccountForm({
           </label>
         </div>
       )}
+      {d.type === '信用卡' && <>
+        {/* （2026-12-24 使用者決定：同一個銀行帳戶可對應多張卡。） */}
+        <AccountSelect label="自動扣款帳戶（選填）" placeholder="選擇銀行帳戶"
+          snap={{ ...snap, accounts: snap.accounts.filter((a) => a.type === '銀行' && a.currency === d.currency.trim().toUpperCase()) }}
+          value={d.autoPayAccount ?? null} onChange={(name) => set({ autoPayAccount: name || null })}
+          extraChoices={d.autoPayAccount ? [{ value: '', label: '不設定' }] : []} />
+        <p className="field-help">設定後會檢查餘額夠不夠繳已出帳的卡費，不夠時在首頁提醒；不會自動記帳。只列出相同幣別的銀行帳戶。</p>
+      </>}
       {(d.type === '禮券' || d.type === '儲值卡') && (
         <label className="field">
           到期日（選填）
