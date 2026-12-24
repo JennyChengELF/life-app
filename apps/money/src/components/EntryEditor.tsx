@@ -46,6 +46,7 @@ import { AccountSelect, amountText, parseAmount, PersonSelect } from './common';
 import { CategoryPicker } from './CategoryPicker';
 import { StorePicker } from './StorePicker';
 import { ExpiryLineFields } from './ExpiryLineFields';
+import { UsageLineField } from './UsageLineField';
 import { Icon } from '@life/ui/icon';
 import { BudgetSelect } from '@life/ui/budget-select';
 import { TimeField } from '@life/ui/time-field';
@@ -296,7 +297,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
         if (feeTx) await s.ensureCategories(feeTx.lines.map((l) => l.category ?? ''), '支出');
         purchaseId = await s.convertToInstallments(tx, installN, txn, feeTx ?? undefined);
       } else if (parts) {
-        if (parts.some((part) => part.lines.some((line) => line.expiry))) purchaseId = await s.saveExpiryInstallments(parts);
+        if (parts.some((part) => part.lines.some((line) => line.expiry || line.usageItemId))) purchaseId = await s.saveExpiryInstallments(parts);
         else for (const part of parts) {
           const id = await s.saveTxn(part);
           purchaseId ??= id;
@@ -389,6 +390,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
               <LineNote snap={snap} category={c.category} value={c.note ?? null} onChange={(v) => set({ cats: f.cats.map((x, j) => (j === i ? { ...x, note: v } : x)) })} />
             )}
             {kind === '支出' && <ExpiryLineFields line={c} snap={snap} api={api} onChange={(expiry) => set({ cats: f.cats.map((x, j) => j === i ? { ...x, expiry } : x) })} />}
+            {kind === '支出' && <UsageLineField line={c} snap={snap} onChange={(usageItemId) => set({ cats: f.cats.map((x, j) => j === i ? { ...x, usageItemId } : x) })} />}
           </div>
         ))}
       </div>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { GoogleAuth, HubStore, LocalBackend, SheetsBackend } from '@life/db';
 import { Icon, type IconName } from './Icon';
 
-export type LifeAppKey = 'hub' | 'water' | 'health' | 'bowel' | 'money' | 'calendar' | 'period' | 'meds' | 'bujo' | 'invest' | 'notes' | 'expiry';
+export type LifeAppKey = 'hub' | 'water' | 'health' | 'bowel' | 'money' | 'calendar' | 'period' | 'meds' | 'bujo' | 'invest' | 'notes' | 'expiry' | 'usage';
 
 export interface AppDefinition {
   key: LifeAppKey;
@@ -26,6 +26,7 @@ export const LIFE_APPS: readonly AppDefinition[] = [
   { key: 'invest', label: '投資', path: 'invest/', icon: 'chart' },
   { key: 'notes', label: '生活隨記', path: 'notes/', icon: 'book' },
   { key: 'expiry', label: '效期追蹤', path: 'expiry/', icon: 'hourglass' },
+  { key: 'usage', label: '使用追蹤', path: 'usage/', icon: 'laptop' },
 ];
 
 export function resolveAppOrder(keys: readonly string[] | null): AppDefinition[] {
@@ -64,6 +65,7 @@ const DEV_PORTS: Record<LifeAppKey, number> = {
   invest: 5181,
   notes: 5182,
   expiry: 5183,
+  usage: 5184,
 };
 
 function appUrl(app: AppDefinition, homeUrl: string, date?: string) {

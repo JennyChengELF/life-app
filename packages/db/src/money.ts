@@ -16,7 +16,7 @@ import { OrganizationDirectoryStore } from './organization-directory';
 import { debtAllocatedAmounts, openRepaymentDebts, parseDebtDetails, repaymentInput,
   type DebtRates, type DebtRepayment, type DebtRepaymentDraft } from './debt-repayment';
 import { expiryTrackingFrom, expiryTrackingValues, type ExpiryTracking } from './expiry-link';
-import { markExpiryPending, pendingExpiryRows, planMoneyExpiry, retryMoneyExpiry, syncChangedExpirySources, syncExpiryCategorySettings, type ExpiryMoneyPlan } from './expiry-money';
+import { markExpiryPending, pendingExpiryRows, expiryEligible, planMoneyExpiry, retryMoneyExpiry, syncChangedExpirySources, syncExpiryCategorySettings, type ExpiryMoneyPlan } from './expiry-money';
 
 // ───────────── 選項 ─────────────
 
@@ -127,9 +127,12 @@ export interface LineInput {
   budget?: string | null;
   note?: string | null;
   expiry?: ExpiryTracking | null;
+  /** 使用追蹤的物品編號；分期各期用同一個。undefined = 不更動 */
+  usageItemId?: string | null;
 }
 
-export interface Line extends RowRef, Required<Omit<LineInput, 'id' | 'expiry'>> {
+export interface Line extends RowRef, Required<Omit<LineInput, 'id' | 'expiry' | 'usageItemId'>> {
+  usageItemId?: string | null;
   expiry?: ExpiryTracking | null;
   transaction: string;
   sort: number | null;
@@ -780,6 +783,7 @@ function toLine(r: TableRow): Line {
     note: str(v.note),
     sort: num(v.sort),
     ...(expiryTrackingFrom(v) ? { expiry: expiryTrackingFrom(v) } : {}),
+    ...(str(v.usageItemId) ? { usageItemId: str(v.usageItemId) } : {}),
   };
 }
 
@@ -1324,7 +1328,7 @@ export interface EntryForm {
   rewardFor?: string | null;
   payments?: PaymentInput[];
   /** 我的部分：分類＋金額（支出 / 收入可拆成好幾筆） */
-  cats: { id?: string; category: string | null; amount: number | null; note?: string | null; budget?: string | null; expiry?: ExpiryTracking | null }[];
+  cats: { id?: string; category: string | null; amount: number | null; note?: string | null; budget?: string | null; expiry?: ExpiryTracking | null; usageItemId?: string | null }[];
   /**
    * 同一筆裡方向相反的分類明細：支出畫面是折抵／收入，收入畫面是扣除／支出。
    * （2026-11-21 使用者決定：不另設混合模式，帳戶只依收入與支出的淨額增減。）
@@ -1403,9 +1407,9 @@ export function formToTxn(f: EntryForm): TxnInput {
   const funding = { ...exchange, payments, account: payments.length ? payments[0].account : f.account };
   const cats = (items: EntryForm['cats'], kind: '支出' | '收入'): LineInput[] =>
     items
-      .filter((c) => c.category || c.amount != null || c.expiry)
+      .filter((c) => c.category || c.amount != null || c.expiry || c.usageItemId)
       .map((c) => ({ ...(c.id ? { id: c.id } : {}), kind, amount: c.amount ?? Number.NaN, category: c.category, note: c.note ?? null, budget: c.budget ?? null,
-        ...(c.expiry !== undefined ? { expiry: c.expiry } : {}) }));
+        ...(c.expiry !== undefined ? { expiry: c.expiry } : {}), ...(c.usageItemId !== undefined ? { usageItemId: c.usageItemId } : {}) }));
   const shareLines = (kind: '他欠我' | '我欠他'): LineInput[] =>
     f.shares.filter((s) => s.person || s.amount).map((s) => ({ ...(s.id ? { id: s.id } : {}), kind, amount: s.amount ?? 0, person: s.person, note: s.note?.trim() || null }));
   const personLine = f.personLineId ? { id: f.personLineId } : {};
@@ -1603,7 +1607,7 @@ export function txnToForm(t: Txn): EntryForm {
   const L = t.lines;
   const only = (...kinds: LineKind[]) => L.length > 0 && L.every((l) => kinds.includes(l.kind));
   const has = (kind: LineKind) => L.some((l) => l.kind === kind);
-  const catsOf = (kind: LineKind) => L.filter((l) => l.kind === kind).map((l) => ({ id: l.id, category: l.category, amount: l.amount, note: l.note, budget: l.budget, ...(l.expiry ? { expiry: l.expiry } : {}) }));
+  const catsOf = (kind: LineKind) => L.filter((l) => l.kind === kind).map((l) => ({ id: l.id, category: l.category, amount: l.amount, note: l.note, budget: l.budget, ...(l.expiry ? { expiry: l.expiry } : {}), ...(l.usageItemId ? { usageItemId: l.usageItemId } : {}) }));
   if (t.direction === '轉帳') {
     return {
       ...f,
@@ -1696,7 +1700,7 @@ export function copyTxnForm(t: Txn, time: number): EntryForm {
   // 多筆外幣付款金額取自原入帳，複製時回到單一帳戶、等待新的台幣金額。
   // （2026-11-26 使用者決定：複製交易仍帶入現在時間。）
   return { ...f, time, dateOnly: false, settles: [], debtDraft: undefined, statement: null, statementText: null, tagIds: [], rewardFor: null,
-    cats: f.cats.map(({ id, expiry, ...line }) => line), counterCats: f.counterCats.map(({ id, expiry, ...line }) => line),
+    cats: f.cats.map(({ id, expiry, usageItemId, ...line }) => line), counterCats: f.counterCats.map(({ id, expiry, usageItemId, ...line }) => line),
     shares: f.shares.map(({ id, ...line }) => line), personLineId: undefined,
     ...(f.origCurrency ? { twdAmount: null, twdStatus: 'pending' as const, manualFxRate: null, payments: [] } : {}) };
 }
@@ -1821,6 +1825,7 @@ function transactionLineValues(l: LineInput, i: number, cur: string, now: number
     sort: i + 1,
     updatedAt: now,
     ...(l.expiry !== undefined ? expiryTrackingValues(l.expiry) : {}),
+    ...(l.usageItemId !== undefined ? { usageItemId: l.usageItemId || null } : {}),
   };
 }
 
@@ -1839,7 +1844,9 @@ function transactionLineChanges(lines: LineInput[], old: Line[], transaction: st
     if (!row) throw new Error('記帳明細編號已變更或重複，請重新整理後再試');
     remaining.delete(line.id);
     update.push({ rowNumber: row.rowNumber, expectId: row.id, values,
-      ...(line.expiry !== undefined || row.expiry ? { expectRaw: { expiryGroupId: row.expiry?.groupId ?? null, expiryCount: row.expiry?.primary ? row.expiry.count ?? null : null } } : {}) });
+      ...(line.expiry !== undefined || row.expiry || line.usageItemId !== undefined ? { expectRaw: {
+        ...(line.expiry !== undefined || row.expiry ? { expiryGroupId: row.expiry?.groupId ?? null, expiryCount: row.expiry?.primary ? row.expiry.count ?? null : null } : {}),
+        ...(line.usageItemId !== undefined ? { usageItemId: row.usageItemId ?? null } : {}) } } : {}) });
   });
   for (const row of remaining.values()) {
     update.push({ rowNumber: row.rowNumber, expectId: row.id, values: { deletedAt: now, updatedAt: now } });
@@ -2401,7 +2408,7 @@ export class MoneyStore {
     return globalThis.navigator?.locks ? globalThis.navigator.locks.request(`life-money-installments-${existing.id}`, convert) : convert();
   }
 
-  /** 含效期追蹤的新分期一起寫入，各期同一明細歸入同組。 */
+  /** 含效期追蹤或使用追蹤的新分期一起寫入，各期同一明細歸入同組、同一件物品。 */
   async saveExpiryInstallments(parts: TxnInput[]): Promise<string> {
     if (!this.b.writeBatch || parts.length < 2) throw new Error('資料來源不支援一次儲存分期');
     const snap = await this.fresh(), now = Date.now();
@@ -2438,6 +2445,9 @@ export class MoneyStore {
     }
     if (current && existing && current.lines.some((line) => JSON.stringify(line.expiry) !== JSON.stringify(existing?.lines.find((prior) => prior.id === line.id)?.expiry))) {
       throw new Error('效期追蹤設定已變更，請重新整理後再試');
+    }
+    if (current && existing && current.lines.some((line) => (line.usageItemId ?? null) !== (existing?.lines.find((prior) => prior.id === line.id)?.usageItemId ?? null))) {
+      throw new Error('使用追蹤設定已變更，請重新整理後再試');
     }
     if (current) existing = current;
     if (input.debtRepayment && existing && !current) throw new Error('這筆記帳已變更，請重新整理');
@@ -2497,7 +2507,9 @@ export class MoneyStore {
     const cur = txnCurrency(input, snap.accounts);
     const saveId = investmentTransactionId ?? existing?.id ?? newId(now);
     const assignedIds = input.lines.map((line) => line.id ?? newId(now));
-    input = { ...input, lines: input.lines.map((line) => ({ ...line })) };
+    // 改成收入、轉帳或退款的明細不再算進使用追蹤的成本。
+    input = { ...input, lines: input.lines.map((line) => ({ ...line,
+      ...((line.usageItemId || existing?.lines.find((old) => old.id === line.id)?.usageItemId) && !expiryEligible(input, line) ? { usageItemId: null } : {}) })) };
     const expiry = await planMoneyExpiry(this.b, snap, existing ? [existing] : [], [{ id: saveId, input, lineIds: assignedIds, existing }]);
     if (expiry && !this.b.writeBatch) throw new Error('資料來源不支援一次儲存效期連動');
     const txValues = transactionRowValues(input, snap, now, existing, savedRates);

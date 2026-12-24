@@ -3,7 +3,7 @@
 > 2026-11-19 從 Claude Code 改用 Codex 開發。**開工前先讀 `docs/交接清單.md`**（目前狀況、待辦、開發注意事項）。
 > `CLAUDE.md` 是給 Claude 的說明，規則和這份相同；改規則時兩份一起改（`CLAUDE_舊.md` 是規劃階段的舊版，已過時）。
 
-一系列生活小 APP（網頁版）：🏠 綜合首頁、💧 喝水、🩺 健康、🚽 廁所大事、💰 記帳、📅 行事曆、🌸 生理期、💊 用藥記錄、📓 子彈筆記、📈 投資、📝 生活隨記、⌛ 效期追蹤（APP 一覽及進度見 `規劃.md` 第 2 節）。資料存在使用者自己的 Google 試算表；程式碼放**公開** GitHub，推送到 main 自動部署到 GitHub Pages。
+一系列生活小 APP（網頁版）：🏠 綜合首頁、💧 喝水、🩺 健康、🚽 廁所大事、💰 記帳、📅 行事曆、🌸 生理期、💊 用藥記錄、📓 子彈筆記、📈 投資、📝 生活隨記、⌛ 效期追蹤、💻 使用追蹤（APP 一覽及進度見 `規劃.md` 第 2 節）。資料存在使用者自己的 Google 試算表；程式碼放**公開** GitHub，推送到 main 自動部署到 GitHub Pages。
 
 ## 絕對不可以
 
@@ -55,7 +55,7 @@
 
 ## 開發
 
-- pnpm monorepo：`apps/{hub,water,health,bowel,money,calendar,period,meds,bujo,invest,notes,expiry}`、`packages/db`（資料、規則、測試）、`packages/ui`（共用樣式與元件）
+- pnpm monorepo：`apps/{hub,water,health,bowel,money,calendar,period,meds,bujo,invest,notes,expiry,usage}`、`packages/db`（資料、規則、測試）、`packages/ui`（共用樣式與元件）
 - `pnpm install`、`pnpm test`（vitest）、`pnpm typecheck`、`pnpm build`；改完三個都要過
-- 本機開發：`pnpm dev:hub|dev|dev:health|dev:bowel|dev:money|dev:calendar|dev:period|dev:meds|dev:bujo|dev:invest|dev:notes|dev:expiry`（port 依序 5172 / 5173 / 5174 / 5175 / 5176 / 5177 / 5178 / 5179 / 5180 / 5181 / 5182 / 5183；喝水是 `pnpm dev`），網址加 `?local` = 本機測試模式（資料存在瀏覽器）
+- 本機開發：`pnpm dev:hub|dev|dev:health|dev:bowel|dev:money|dev:calendar|dev:period|dev:meds|dev:bujo|dev:invest|dev:notes|dev:expiry|dev:usage`（port 依序 5172 / 5173 / 5174 / 5175 / 5176 / 5177 / 5178 / 5179 / 5180 / 5181 / 5182 / 5183 / 5184；喝水是 `pnpm dev`），網址加 `?local` = 本機測試模式（資料存在瀏覽器）
 - Windows 環境；commit 訊息用中文，一行說清楚改了什麼

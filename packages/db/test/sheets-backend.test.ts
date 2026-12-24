@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { blankAsset, InvestStore, memoryStorage, RETIRED_INVEST_PASTE_SHEETS, SCHEMA_VERSION, SheetsBackend, TABLES, tablesOfFile, type GoogleAuth } from '../src';
+import { blankAsset, InvestStore, memoryStorage, RETIRED_INVEST_PASTE_SHEETS, SCHEMA_VERSION, SheetsBackend, TABLES, tablesOfFile, UsageStore, type GoogleAuth } from '../src';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -45,6 +45,28 @@ it('舊行事曆工作表先擴充欄數，再寫入缺漏的欄名', async () =
   ] } });
   const result = calls.find(({ operation }) => operation === '/values:batchUpdate');
   expect(result?.body.data[0]).toEqual({ range: "'calendarEvents'!AI1", values: [eventColumns.slice(initialColumns)] });
+});
+
+it('使用追蹤讀取記帳前，會先補上舊記帳試算表缺少的連結欄位', async () => {
+  const storage = memoryStorage();
+  storage.setItem('life.sheetId.money', 'test-id');
+  vi.stubGlobal('localStorage', storage);
+  const tables = tablesOfFile('money'), written: { range: string; values: unknown[][] }[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init: RequestInit) => {
+    const url = new URL(input);
+    if (url.hostname !== 'sheets.googleapis.com') return Response.json({ id: 'test-folder', trashed: false, parents: [] });
+    const operation = url.pathname.split('/test-id').at(-1)!;
+    if (operation === '') return Response.json({ sheets: [...tables, '說明'].map((title, sheetId) => ({ properties: { title, sheetId, gridProperties: { columnCount: 60 } } })) });
+    if (operation === '/values:batchGet') return Response.json({ valueRanges: url.searchParams.getAll('ranges').map((range) => {
+      const table = tables.find((name) => range.includes(`'${name}'`))!;
+      return { values: [TABLES[table].columns.map(({ name }) => name).filter((name) => name !== 'usageItemId')] };
+    }) });
+    if (operation === '/values:batchUpdate') written.push(...JSON.parse(String(init.body)).data);
+    return Response.json({});
+  }));
+  const ledger = await new UsageStore(new SheetsBackend({ getToken: () => 'test-token' } as GoogleAuth)).loadLedger();
+  expect(ledger.available).toBe(true);
+  expect(written.filter(({ range }) => range.startsWith("'moneyLines'"))).toEqual([{ range: expect.any(String), values: [['usageItemId']] }]);
 });
 
 it('Google 只回傳寫入索引時，也會顯示試算表與工作表名稱', async () => {

@@ -1,0 +1,31 @@
+@import '@life/ui/base.css';
+
+.usage-app .topbar h1 { white-space: nowrap; }
+.usage-tools h2 { margin-top: 0; }
+.usage-tools > input[type='search'] { display: block; width: 100%; min-width: 0; margin: 10px 0; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.usage-filters, .usage-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
+.usage-filters .field { margin-bottom: 0; }
+.usage-fields > *, .usage-filters > * { min-width: 0; }
+.usage-app :is(.usage-fields, .usage-filters) :is(input, select), .usage-app form textarea { width: 100%; min-width: 0; }
+.usage-list { padding: 4px 16px; }
+.usage-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 12px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--text); text-align: left; }
+.usage-row + .usage-row { border-top: 1px solid var(--line); }
+.usage-row small { display: block; margin-top: 3px; color: var(--muted); font-size: .85rem; }
+.usage-row-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.usage-row-side { flex: none; max-width: 45%; text-align: right; font-variant-numeric: tabular-nums; }
+.usage-back { margin: 0 0 12px; }
+.usage-stats { --stat-min-width: 140px; }
+.usage-detail { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 18px; margin: 16px 0; }
+.usage-detail dt { color: var(--muted); }
+.usage-detail dd { margin: 0; overflow-wrap: anywhere; }
+.usage-note { white-space: pre-wrap; }
+.usage-money-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.usage-money-row > :is(a, span) { flex: 1; min-width: 0; }
+.usage-money-row > button { flex: none; }
+.usage-money-row input { flex: none; width: auto; }
+.usage-money-row small { display: block; color: var(--muted); }
+.usage-money-row + button { margin-top: 12px; }
+.usage-choice { border: 1px solid var(--line); border-radius: 10px; margin: 12px 0; padding: 8px 12px; }
+.usage-issue { border-bottom: 1px solid var(--line); padding: 8px 0; }
+.usage-alert { display: block; width: 100%; text-align: left; }
+@media (max-width: 600px) { .usage-fields { grid-template-columns: minmax(0, 1fr); } }

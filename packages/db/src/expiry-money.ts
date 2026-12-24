@@ -11,10 +11,17 @@ export interface ExpirySource {
   date: string; time: number; name: string; store: string; categoryId: string; categoryPath: string; categoryInactive: boolean;
   amount: number; currency: string; twdAmount: number | null; eligible: boolean; tracking?: ExpiryTracking;
   trackingRaw?: Record<string, unknown>;
+  /** 使用追蹤的物品編號（一筆明細最多連到一件物品） */
+  usageItemId?: string; usageRaw?: unknown;
 }
 export interface ExpiryMoneyLedger {
   sources: ExpirySource[];
   transactions: { id: string; rowNumber: number; pending: string }[];
+  /** 有沒有找到記帳試算表 */
+  available?: boolean;
+  categories?: { id: string; path: string; archived: boolean; kind: string }[];
+  /** 勾了使用追蹤、但交易或金額讀不出來的物品編號；不可當成已取消 */
+  usageUnreadable?: string[];
 }
 export interface ExpiryPending { id: string; rowNumber: number; pending: string }
 interface GroupSource {
@@ -87,10 +94,10 @@ export function pendingExpiryRows(rows: TableRow[]): ExpiryPending[] {
   });
 }
 
-/** 只在使用效期連結或處理異常時載入記帳必要四張表。 */
+/** 只在使用效期連結、處理異常或開啟使用追蹤時，載入記帳必要四張表。 */
 export async function loadExpiryMoneyLedger(backend: Backend): Promise<ExpiryMoneyLedger> {
   if (backend instanceof SheetsBackend && !moneyReady.has(backend)) {
-    if (!backend.fileUrl('money') && !await backend.openExisting('money')) return { sources: [], transactions: [] };
+    if (!backend.fileUrl('money') && !await backend.openExisting('money')) return { sources: [], transactions: [], available: false };
     await backend.init(['money']);
     moneyReady.add(backend);
   }
@@ -100,22 +107,26 @@ export async function loadExpiryMoneyLedger(backend: Backend): Promise<ExpiryMon
   const heads = new Map(transactions.filter(live).map((row) => [text(row.values.id), row]));
   const accountMap = new Map(accounts.filter(live).map((row) => [text(row.values.name), text(row.values.currency)]));
   const categoryMap = new Map(categories.filter(live).map((row) => [normPath(text(row.values.path)), row.values]));
+  const usageUnreadable: string[] = [];
   const sources = lines.filter(live).flatMap((row): ExpirySource[] => {
     const v = row.values, id = text(v.id), transactionId = text(v.transaction), head = heads.get(transactionId);
-    if (!head || !id) return [];
+    const usageItemId = text(v.usageItemId) || undefined;
+    const skip = () => { if (usageItemId) usageUnreadable.push(usageItemId); return []; };
+    if (!head || !id) return skip();
     const tx = head.values, amount = num(v.amount);
-    if (amount == null) return [];
+    if (amount == null) return skip();
     const currency = text(tx.origCurrency) || accountMap.get(text(tx.account)) || text(tx.currency) || 'TWD';
     const path = normPath(text(v.category)), category = categoryMap.get(path);
     const date = asDate(tx.date) || (typeof tx.time === 'number' ? toDateKey(tx.time) : '');
-    if (!date) return [];
+    if (!date) return skip();
     return [{ transactionId, transactionRow: head.rowNumber, lineId: id, rowNumber: row.rowNumber, date, time: num(tx.time) ?? Date.parse(date),
       name: text(v.note) || text(tx.note) || lastName(path) || '未分類', store: text(tx.store), categoryPath: path, categoryId: text(category?.id),
       categoryInactive: !!path && (!category || category.archived === true), amount, currency, twdAmount: sourceTwd(currency, amount, num(tx.amount), num(tx.twdAmount)),
       eligible: v.kind === '支出' && amount >= 0 && (tx.direction === '出' || (!tx.direction && !!tx.paidBy)) && !text(tx.settles).includes('"repayment"'), tracking: expiryTrackingFrom(v),
-      trackingRaw: { expiryGroupId: row.raw.expiryGroupId, expiryTracked: row.raw.expiryTracked, expiryCount: row.raw.expiryCount } }];
+      trackingRaw: { expiryGroupId: row.raw.expiryGroupId, expiryTracked: row.raw.expiryTracked, expiryCount: row.raw.expiryCount }, usageItemId, usageRaw: row.raw.usageItemId }];
   });
-  return { sources, transactions: transactions.flatMap((row) => text(row.values.id) ? [{ id: text(row.values.id), rowNumber: row.rowNumber, pending: text(row.values.expiryPending) }] : []) };
+  return { available: true, usageUnreadable, categories: categories.filter(live).flatMap((row) => { const path = normPath(text(row.values.path));
+    return path ? [{ id: text(row.values.id), path, archived: row.values.archived === true, kind: text(row.values.kind) }] : []; }), sources, transactions: transactions.flatMap((row) => text(row.values.id) ? [{ id: text(row.values.id), rowNumber: row.rowNumber, pending: text(row.values.expiryPending) }] : []) };
 }
 
 function byDate(a: ExpirySource, b: ExpirySource) { return a.date.localeCompare(b.date) || a.time - b.time || a.lineId.localeCompare(b.lineId); }

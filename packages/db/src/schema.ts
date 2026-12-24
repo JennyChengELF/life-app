@@ -37,7 +37,8 @@
 // 36：效期追蹤獨立試算表（2026-12-22）
 // 37：效期追蹤與記帳雙向連動（2026-12-23）
 // 38：信用卡可指定自動扣款帳戶（2026-12-24）
-export const SCHEMA_VERSION = 38;
+// 39：使用追蹤獨立試算表，記帳明細可連到物品（2026-12-24）
+export const SCHEMA_VERSION = 39;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -50,7 +51,7 @@ export interface ColumnDef {
   legacyRead?: boolean;
 }
 
-export type FileKey = 'water' | 'health' | 'bowel' | 'hub' | 'money' | 'calendar' | 'period' | 'meds' | 'bujo' | 'invest' | 'notes' | 'expiry';
+export type FileKey = 'water' | 'health' | 'bowel' | 'hub' | 'money' | 'calendar' | 'period' | 'meds' | 'bujo' | 'invest' | 'notes' | 'expiry' | 'usage';
 
 export interface FileDef {
   /** 試算表檔名（不加版本號） */
@@ -77,6 +78,7 @@ export const FILES: Record<FileKey, FileDef> = {
   invest: { title: '生活APP-投資', description: '投資標的、交易、基金換購、保單基金、股利及估值' },
   notes: { title: '生活APP-生活隨記', description: '生活隨記、相關人物與關注日期' },
   expiry: { title: '生活APP-效期追蹤', description: '物品、會員及訂閱的效期、商品標籤與分類提醒' },
+  usage: { title: '生活APP-使用追蹤', description: '耐用物品的使用時間、成本與結束紀錄' },
 };
 
 export interface TableDef {
@@ -101,6 +103,29 @@ export const RETIRED_INVEST_PASTE_SHEETS = [
 ] as const;
 
 export const TABLES = {
+  usageItems: {
+    file: 'usage', description: '一件物品一列。可直接新增，填 name、purchaseDate 即可。',
+    columns: [
+      { name: 'name', type: 'text', label: '物品名稱（必填）' },
+      { name: 'categoryPath', type: 'text', label: '分類（選填；例：3C / 電腦）' },
+      { name: 'purchaseDate', type: 'date', label: '購買 / 取得日期（必填）' },
+      { name: 'startDate', type: 'date', label: '開始使用日（選填；空白 = 取得日期）' },
+      { name: 'price', type: 'number', label: '沒有記帳的金額（選填；已連結的記帳會另外加上）' },
+      { name: 'currency', type: 'text', label: '幣別（空白 = TWD）' },
+      { name: 'note', type: 'text', label: '備註' },
+      { name: 'endDate', type: 'date', label: '結束使用日（空白 = 使用中）' },
+      { name: 'endReason', type: 'text', label: '結束原因（選填）' },
+      { name: 'soldAmount', type: 'number', label: '賣出金額（選填，會從成本扣掉）' },
+      { name: 'soldCurrency', type: 'text', label: '賣出金額的幣別' },
+      { name: 'categoryId', type: 'text', label: '記帳分類編號（APP 維護）' },
+      { name: 'moneyAmounts', type: 'text', label: '已連結記帳的金額（APP 維護）' },
+      { name: 'moneyCount', type: 'number', label: '已連結的記帳明細數（APP 維護）' },
+      { name: 'moneyOrigin', type: 'text', label: '從記帳帶入的原始內容（APP 維護）' },
+      { name: 'edited', type: 'bool', label: '曾手動調整（APP 維護）' },
+      { name: 'createdVia', type: 'text', label: '輸入來源（usage、money 或 sheet）' },
+      ...systemCols,
+    ],
+  },
   expiryBatches: {
     file: 'expiry', description: '一盒、一包、一份或一個會員期間一列；效期可留空待補。',
     columns: [
@@ -944,6 +969,7 @@ export const TABLES = {
       { name: 'expiryDefaultDate', type: 'date', label: '新增批次的預設效期' },
       { name: 'expiryDefaultPrecision', type: 'text', label: '預設效期精度（day 或 month）' },
       { name: 'expiryInstallment', type: 'bool', label: '是否屬於分期效期群組' },
+      { name: 'usageItemId', type: 'text', label: '使用追蹤的物品編號（APP 維護）' },
     ],
   },
   moneyPayments: {

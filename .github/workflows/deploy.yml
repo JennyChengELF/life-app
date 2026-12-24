@@ -99,9 +99,14 @@ jobs:
         env:
           VITE_BASE: /${{ github.event.repository.name }}/expiry/
           VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+      - name: Build usage
+        run: pnpm --filter usage build
+        env:
+          VITE_BASE: /${{ github.event.repository.name }}/usage/
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
       - name: Assemble site
         run: |
-          mkdir -p _site/water _site/health _site/bowel _site/money _site/calendar _site/period _site/meds _site/bujo _site/invest _site/notes _site/expiry
+          mkdir -p _site/water _site/health _site/bowel _site/money _site/calendar _site/period _site/meds _site/bujo _site/invest _site/notes _site/expiry _site/usage
           cp -r apps/hub/dist/. _site/
           cp -r apps/water/dist/. _site/water/
           cp -r apps/health/dist/. _site/health/
@@ -114,6 +119,7 @@ jobs:
           cp -r apps/invest/dist/. _site/invest/
           cp -r apps/notes/dist/. _site/notes/
           cp -r apps/expiry/dist/. _site/expiry/
+          cp -r apps/usage/dist/. _site/usage/
       - uses: actions/upload-pages-artifact@v3
   deploy:
     needs: build
