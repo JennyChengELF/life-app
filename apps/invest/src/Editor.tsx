@@ -69,7 +69,7 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
       next.fxSource = '';
       next.fxDate = '';
     }
-    if (asset?.kind === 'policy' && changedCashCurrency) next.cashAmount = null;
+    if ((asset?.kind === 'policy' || next.kind === 'dividend') && changedCashCurrency) next.cashAmount = null;
     if (next.kind !== 'buy' || (asset?.kind !== 'stock' && asset?.kind !== 'fund')) return next;
     if (changedCashCurrency) next.cashAmount = null;
     if (next.feeCurrency && next.feeCurrency !== asset.currency && next.feeCurrency !== next.cashCurrency) next.feeCurrency = '';
@@ -125,7 +125,9 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
   const feeCurrency = draft.feeCurrency || pricingCurrency;
   const entryCurrencies = [...COMMON_CURRENCIES, ...(money?.accounts.map((account) => account.currency) ?? []), pricingCurrency, draft.cashCurrency];
   const eligible = isDividend ? dividendEligibility(draft, snap.assets, snap.events) : null;
-  const forecast = a && isCashDividend ? dividendEstimate(draft, eligible, a) : null;
+  const dividendDraft = isCashDividend ? { ...draft, eligible: readDividendInput('eligible'), perUnit: readDividendInput('perUnit') } : draft;
+  const dividendGross = isCashDividend ? investUnitAmount(dividendDraft.eligible ?? eligible, dividendDraft.perUnit) : null;
+  const forecast = a && isCashDividend ? dividendEstimate(dividendDraft, eligible, a) : null;
   const implied = a && (investIsPurchase(draft) || investIsSale(draft)) ? impliedInvestPrice(draft, a) : null;
   const checkedEligible = dividendInputs.eligible?.checked === false ? null : draft.eligible;
   const eligibleDiff = dividendDifference(checkedEligible, eligible);
@@ -151,12 +153,15 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
     hint = '依單位數與淨值試算為') {
     const entered = draft[field];
     const differs = estimate != null && entered != null && Number.isFinite(entered) && entered !== estimate;
+    const integerCash = isCashDividend && field === 'cashAmount' && draft.cashCurrency === 'TWD';
     const update = (value: number | null) => patch(field === 'fx'
-      ? { fx: value, fxSource: '', fxDate: '' } : { [field]: value });
+      ? { fx: value, fxSource: '', fxDate: '' } : { [field]: integerCash && value != null ? Math.round(value) : value });
     return <div>
       <label className="field">{label}
         <input inputMode="decimal" value={estimateText[field] ?? entered ?? estimate ?? ''}
-          onBlur={() => { if (estimateText[field] === '') clearEstimateText(field); }} onChange={(e) => {
+          onBlur={() => {
+            if (estimateText[field] === '' || (integerCash && entered != null && Number.isFinite(entered))) clearEstimateText(field);
+          }} onChange={(e) => {
             const value = e.currentTarget.value;
             setEstimateText((previous) => ({ ...previous, [field]: value }));
             update(decimalText(value));
@@ -169,12 +174,18 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
     </div>;
   }
 
-  // （2026-12-11 使用者決定：保留正在輸入的小數文字，離開欄位或儲存時才檢核。）
-  function checkDividendInput(field: DividendField) {
+  function readDividendInput(field: DividendField) {
     const input = dividendInputs[field];
     if (!input) return draft[field];
     const text = input.text.trim();
-    const value = /^(?:\d+(?:\.\d*)?|\.\d+)e[+-]?\d+$/i.test(text) ? Number(text) : decimalText(text);
+    return /^(?:\d+(?:\.\d*)?|\.\d+)e[+-]?\d+$/i.test(text) ? Number(text) : decimalText(text);
+  }
+
+  // （2026-12-11 使用者決定：保留正在輸入的小數文字，離開欄位或儲存時才檢核。）
+  function checkDividendInput(field: DividendField) {
+    const input = dividendInputs[field];
+    const value = readDividendInput(field);
+    if (!input) return value;
     const invalid = value != null && !Number.isFinite(value);
     setDividendInputs((previous) => ({ ...previous, [field]: { ...input, checked: true, invalid } }));
     return invalid ? Number.NaN : value;
@@ -217,7 +228,14 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
         patch({ eligible: Number.isNaN(enteredEligible) ? null : enteredEligible, perUnit: Number.isNaN(perUnit) ? null : perUnit });
         return;
       }
-      return onSave({ ...draft, eligible: enteredEligible, perUnit }, showCash);
+      const event = { ...draft, eligible: enteredEligible, perUnit };
+      if (isCashDividend) {
+        // （2026-12-28 使用者決定：股利與實收自動計算，手填值優先，台幣實收為整數。）
+        event.originalAmount ??= investUnitAmount(enteredEligible ?? eligible, perUnit);
+        if (a) event.cashAmount ??= dividendEstimate(event, eligible, a);
+        if (event.cashCurrency === 'TWD' && event.cashAmount != null) event.cashAmount = Math.round(event.cashAmount);
+      }
+      return onSave(event, showCash);
     }
     if (isSwitch || policyTrade) {
       return onSave({ ...draft, originalAmount: draft.originalAmount ?? originalEstimate,
@@ -292,17 +310,21 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
           {dividendInputError('perUnit')}
         </div>
       </>}
-      {stockBuy || policyTrade || isSwitch
+      {isCashDividend
+        ? estimateInput('originalAmount', '原幣股利毛額', dividendGross, pricingCurrency, '依符合資格股數與每股／單位配息試算為')
+        : stockBuy || policyTrade || isSwitch
         ? estimateInput('originalAmount', unitLabel(isSwitch ? '原幣換出金額' : '原幣成交金額', pricingCurrency), originalEstimate,
           pricingCurrency, stockBuy ? '與填寫金額不同，依股數與成交價試算為' : undefined)
-        : draft.kind !== 'stockDividend' && !fundBuy && num('originalAmount', isCashDividend ? '原幣股利毛額' : '原幣成交金額')}
+        : draft.kind !== 'stockDividend' && !fundBuy && num('originalAmount', '原幣成交金額')}
       {!isSwitch && (!fundBuy || !!initial.fee) && draft.kind !== 'stockDividend' &&
         num('fee', isCashDividend ? '匯費（選填）' : unitLabel('手續費（選填）', stockBuy ? feeCurrency : ''))}
       {stockBuy && pricingCurrency && <CurrencySelect label="手續費幣別" value={feeCurrency}
         currencies={[pricingCurrency, draft.cashCurrency]} onChange={(currency) => patch({ feeCurrency: currency })} />}
       {(!isSwitch && (isCashDividend || investIsSale(draft))) && num('tax', isCashDividend ? '補扣繳稅額' : '交易稅')}
       {isCashDividend && num('healthFee', '二代健保補充保費')}
-      {!isSwitch && (gen || historic) && (stockBuy || policyCash
+      {!isSwitch && (gen || historic) && (isCashDividend
+        ? estimateInput('cashAmount', cashLabel, forecast, draft.cashCurrency, '依股利毛額與費用試算為')
+        : stockBuy || policyCash
         ? estimateInput('cashAmount', cashLabel, cashEstimate, draft.cashCurrency, '依成交金額與費用試算為')
         : num('cashAmount', cashLabel))}
       {!isSwitch && draft.kind !== 'stockDividend' && <div>
@@ -342,9 +364,6 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
     {typePending && <p className="hint">類型待補。要產生記帳時，請先到「更多 → 標的與保單」補上類型。</p>}
     {draft.kind === 'stockDividend' && draft.perUnit != null && (draft.eligible ?? eligible) != null &&
       <p className="hint">應配約 {format(draft.perUnit * (draft.eligible ?? eligible)!)} 股</p>}
-    {isCashDividend && draft.cashAmount == null && forecast != null && <p className="hint">推算實收 {formatInvestmentAmount(forecast, draft.cashCurrency)}，可填通知單或銀行確認的實收金額。
-      <button type="button" className="btn" onClick={() => patch({ cashAmount: forecast })}>使用推算金額</button>
-    </p>}
     {text('note', '補充備註')}
     {showCashFields && <div className="invest-grid">
       <AccountSelect label="記帳帳戶" accounts={money?.accounts ?? []} required={showCash} value={draft.cashAccount || null}

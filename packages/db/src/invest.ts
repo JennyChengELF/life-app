@@ -325,12 +325,14 @@ export function dividendEligibility(event: InvestEvent, assets: InvestAsset[], e
 
 export function dividendEstimate(e: InvestEvent, qualified: number | null, asset: InvestAsset) {
   if (e.kind !== 'dividend') return null;
-  const base = e.originalAmount ?? (e.perUnit != null && (e.eligible ?? qualified) != null ? e.perUnit * (e.eligible ?? qualified)! : null);
-  if (base == null) return null;
+  const base = e.originalAmount ?? investUnitAmount(e.eligible ?? qualified, e.perUnit);
+  if (base == null || !Number.isFinite(base)) return null;
   const multiplier = !e.cashCurrency || e.cashCurrency === asset.currency ? 1 : e.cashCurrency === 'TWD' ? e.fx : null;
-  if (multiplier == null) return null;
-  const estimate = (base - deductions(e)) * multiplier;
-  return Math.max(0, e.cashCurrency === 'TWD' ? Math.round(estimate) : round(estimate));
+  if (multiplier == null || !Number.isFinite(multiplier) || multiplier <= 0) return null;
+  const estimate = round((base - deductions(e)) * multiplier);
+  if (!Number.isFinite(estimate)) return null;
+  // （2026-12-28 使用者決定：台幣實收四捨五入至整數，外幣保留小數。）
+  return Math.max(0, e.cashCurrency === 'TWD' ? Math.round(estimate) : estimate);
 }
 
 export function validateInvest(e: InvestEvent, assets: InvestAsset[]) {

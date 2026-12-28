@@ -196,6 +196,21 @@ describe('投資 APP', () => {
     expect(investPortfolio([stock], rows, end).positions.get(stock.id)).toMatchObject({ quantity: 1550, cost: 63000 });
   });
 
+  it('現金股利按通知單股數、毛額及扣項試算，台幣實收取整數、外幣保留小數', () => {
+    const dividend = event({ kind: 'dividend', eligible: 4689, perUnit: 0.06, cashCurrency: 'TWD' });
+    expect(dividendEstimate(dividend, 4000, stock)).toBe(281);
+    expect(dividendEstimate({ ...dividend, originalAmount: 281.5 }, null, stock)).toBe(282);
+    expect(dividendEstimate({ ...dividend, originalAmount: 450.5, fee: 7, tax: 2, healthFee: 1 }, null, stock)).toBe(441);
+    const foreign = { ...fund, currency: 'GBP' };
+    const foreignDividend = { ...dividend, eligible: 34.915, perUnit: 0.5265, cashCurrency: 'GBP' };
+    expect(dividendEstimate(foreignDividend, null, foreign)).toBe(18.3827475);
+    expect(dividendEstimate({ ...foreignDividend, cashCurrency: 'TWD', fx: 42.569 }, null, foreign)).toBe(783);
+    expect(dividendEstimate({ ...foreignDividend, cashCurrency: 'TWD', fx: null }, null, foreign)).toBeNull();
+    expect(dividendEstimate({ ...foreignDividend, cashCurrency: 'USD', fx: 42.569 }, null, foreign)).toBeNull();
+    expect(dividendEstimate({ ...dividend, eligible: Number.NaN }, 4000, stock)).toBeNull();
+    expect(dividendEstimate({ ...dividend, originalAmount: 0 }, null, stock)).toBe(0);
+  });
+
   it('只合併勾選的買進，個別分列本金及手續費，取消後可重新選取', async () => {
     const { bridge, store } = await setup();
     const orders = [
