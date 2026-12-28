@@ -195,22 +195,17 @@ export function App() {
   const [tab, setTab] = useState<Tab>(() => location.hash.startsWith('#schedule/') ? 'more' : 'calendar');
   const [morePage, setMorePage] = useState<MorePage | null>(() => location.hash.startsWith('#schedule/') ? 'schedules' : null);
   const [date, setDate] = useState(() => parseDateText(new URLSearchParams(location.search).get('date') ?? '') ?? today);
+  const [calendarEnd, setCalendarEnd] = useState(date);
   const [month, setMonth] = useState(today.slice(0, 7));
   const [editor, setEditor] = useState<Editor | null>(() => location.hash.startsWith('#task/') ? { kind: 'details', id: decodeURIComponent(location.hash.slice(6)) }
     : location.hash.startsWith('#schedule/') ? { kind: 'schedule', id: decodeURIComponent(location.hash.slice(10)) } : null);
   const [dirty, setDirty] = useState(false);
   const { snap } = api;
-  const entries = useMemo(() => snap ? bujoOccurrences(snap, date > today ? date : today) : [], [snap, date, today]);
+  const selectedEnd = date > today ? date : today;
+  const through = tab === 'calendar' && calendarEnd > selectedEnd ? calendarEnd : selectedEnd;
+  const entries = useMemo(() => snap ? bujoOccurrences(snap, through) : [], [snap, through]);
   const current = entries.find(({ id }) => id === editor?.id);
   const schedules = latestBujoSchedules(snap?.schedules ?? []);
-  const dailyMarks = useMemo(() => {
-    const marks = new Map<string, '已完成' | '未完成'>();
-    for (const entry of entries) {
-      if (entry.completedDate) marks.set(entry.completedDate, '已完成');
-      else if (bujoTaskStatus(entry, now) === 'missed' && !marks.has(entry.historyDate)) marks.set(entry.historyDate, '未完成');
-    }
-    return marks;
-  }, [entries, now]);
   const counts = tab === 'stats' && snap ? bujoMonthlyStats(entries, snap.schedules, month, now) : [];
   const close = () => { setEditor(null); setDirty(false); };
   const changeTab = (next: Tab) => {
@@ -253,9 +248,15 @@ export function App() {
             : <EntryDetails key={current.id} entry={current} now={now} api={api} close={close}
               onEdit={() => setEditor({ kind: 'task', id: current.id })} onOutcome={(day) => { setDate(day); close(); }} />
           : <>
-            <MonthCalendar selected={date} setDate={setDate} dayInfo={(day) => {
-              const mark = dailyMarks.get(day);
-              return mark ? { label: mark, marks: [{ color: mark === '已完成' ? 'var(--ok)' : 'var(--warn)' }] } : null;
+            <MonthCalendar selected={date} setDate={setDate} onVisibleEndChange={setCalendarEnd} dayInfo={(day) => {
+              // （2026-12-28 使用者決定：待完成、已完成、未完成各自顯示色點，同日可並列。）
+              const data = bujoDayEntries(entries, day, now);
+              const marks = [
+                ...(data.open.length ? [{ label: day > today ? '預定待辦' : '待完成', color: 'var(--accent)' }] : []),
+                ...(data.completed.length ? [{ label: '已完成', color: 'var(--ok)' }] : []),
+                ...(data.missed.length ? [{ label: '未完成', color: 'var(--warn)' }] : []),
+              ];
+              return marks.length ? { label: marks.map((mark) => mark.label).join('、'), marks } : null;
             }} />
             <DayList entries={entries} day={date} now={now} api={api}
               onDetails={(id) => { setEditor({ kind: 'details', id }); window.scrollTo(0, 0); }} />

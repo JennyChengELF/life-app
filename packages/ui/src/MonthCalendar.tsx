@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { addDays, startOfDay, todayKey } from '@life/db';
 import { DateSwitcher } from './DateSwitcher';
 
@@ -50,12 +50,15 @@ export function MonthCalendar({
   selected,
   setDate,
   dayInfo,
+  onVisibleEndChange,
   maxDate,
   wrapMarks = false,
 }: {
   selected: string;
   setDate: (date: string) => void;
   dayInfo?: (date: string) => MonthCalendarDayInfo | null;
+  /** 回報月曆最後一格的日期，供需要展開未來紀錄的 APP 使用。 */
+  onVisibleEndChange?: (date: string) => void;
   /** 有值時，之後的日期不能選（維持原本不能往未來補記的規則）。 */
   maxDate?: string;
   /** 多種標記同一天顯示時，允許換行。 */
@@ -69,7 +72,8 @@ export function MonthCalendar({
   const pickerTitle = useId();
 
   const today = todayKey();
-  const dates = monthDates(month);
+  const dates = useMemo(() => monthDates(month), [month]);
+  useEffect(() => onVisibleEndChange?.(dates[dates.length - 1]), [dates, onVisibleEndChange]);
   const earliestMonth = `${FIRST_YEAR}-01`;
   const latestMonth = maxDate ? monthOf(maxDate) : `${LAST_YEAR}-12`;
   const nextMonth = shiftMonth(month, 1);
