@@ -17,6 +17,7 @@ import { debtAllocatedAmounts, openRepaymentDebts, parseDebtDetails, repaymentIn
   type DebtRates, type DebtRepayment, type DebtRepaymentDraft } from './debt-repayment';
 import { expiryTrackingFrom, expiryTrackingValues, type ExpiryTracking } from './expiry-link';
 import { markExpiryPending, pendingExpiryRows, expiryEligible, planMoneyExpiry, retryMoneyExpiry, syncChangedExpirySources, syncExpiryCategorySettings, type ExpiryMoneyPlan } from './expiry-money';
+import { latestRecurringRules, readRecurringPeriod, readRecurringRule, recurringItems, validateRecurring, type RecurringInput, type RecurringItem, type RecurringPeriod, type RecurringRule } from './money-recurring';
 
 // ───────────── 選項 ─────────────
 
@@ -200,6 +201,8 @@ export interface TxnInput {
   investmentId?: string | null;
   investmentGenerated?: boolean;
   investmentDeferred?: boolean;
+  /** 固定收支的原訂期別；編輯一般交易時未提供表示保留。 */
+  recurringPeriodId?: string | null;
   /** 約定 1 單位原幣值多少台幣，只用於朋友先付。 */
   agreedRate?: number | null;
   settles?: AdvanceSettlement[];
@@ -410,6 +413,8 @@ export interface MoneySnapshot {
   settings: MoneySettings;
   issues: MoneyIssue[];
   expirySyncIssues?: string[];
+  recurringRules?: RecurringRule[];
+  recurringPeriods?: RecurringPeriod[];
 }
 
 // ───────────── 金額、幣別 ─────────────
@@ -846,6 +851,7 @@ function toTxn(r: TableRow, date: string, lines: Line[], cardPayments: CardPayme
     investmentId: str(v.investmentId),
     investmentGenerated: v.investmentGenerated === true,
     investmentDeferred: v.investmentDeferred === true,
+    recurringPeriodId: str(v.recurringPeriodId),
     agreedRate: num(v.agreedRate),
     settles: parseAdvanceSettlements(v.settles) ?? [],
     debtRepayment: parseDebtDetails(v.settles)?.repayment,
@@ -1677,6 +1683,7 @@ export function canCopyTxn(t: Txn): boolean {
 
 /** （2026-12-18 使用者決定：既有一般支出可改成分期，原帳成為第一期。） */
 export function installmentConversionIssue(t: Txn, snap: Pick<MoneySnapshot, 'txns' | 'statementItems'>): string | null {
+  if (t.recurringPeriodId) return '這筆已連結固定收支，不能改成分期';
   if (t.investmentId || t.investmentGenerated) return '已連結投資的交易暫時不能改為分期';
   if (txnDebtLines(t).length || txnRepaymentLines(t).length || t.debtRepayment || t.settles?.length || t.paidBy ||
     snap.txns.some((other) => other.settles?.some((item) => item.transaction === t.id) ||
@@ -1794,6 +1801,7 @@ function transactionRowValues(input: TxnInput, snap: MoneySnapshot, now: number,
       ? existing?.manualFxRate ?? null : input.manualFxRate ?? null,
     rewardFor: input.rewardFor ?? null,
     ...(input.feeFor !== undefined ? { feeFor: input.feeFor } : {}),
+    ...(input.recurringPeriodId !== undefined ? { recurringPeriodId: input.recurringPeriodId } : {}),
     ...(input.investmentId !== undefined ? {
       investmentId: input.investmentId,
       investmentGenerated: input.investmentGenerated === true,
@@ -1871,7 +1879,7 @@ export class MoneyStore {
   }
 
   private async loadNow(now: number): Promise<MoneySnapshot> {
-    const [accRows, catRows, txRows, lineRows, cardPaymentRows, paymentRows, peopleRows, orgRows, setRows, budgetRows, allocRows, depRows, stmtRows, itemRows, checkRows, sharedTags] = await Promise.all([
+    const [accRows, catRows, txRows, lineRows, cardPaymentRows, paymentRows, peopleRows, orgRows, setRows, budgetRows, allocRows, depRows, stmtRows, itemRows, checkRows, sharedTags, recurringRows, recurringPeriodRows] = await Promise.all([
       this.b.read('moneyAccounts'),
       this.b.read('moneyCategories'),
       this.b.read('moneyTransactions'),
@@ -1888,6 +1896,8 @@ export class MoneyStore {
       this.b.read('moneyStatementItems'),
       this.b.read('moneyBalanceChecks'),
       loadSharedTags(this.b, now),
+      this.b.read('moneyRecurring'),
+      this.b.read('moneyRecurringPeriods'),
     ]);
     const issues: MoneyIssue[] = [];
     const fixes = new Map<TableName, RowUpdate[]>();
@@ -2313,7 +2323,17 @@ export class MoneyStore {
         await this.b.update('moneySettings', [{ rowNumber: categoryPending.rowNumber, expectRaw: categoryPending.raw, values: { value: '' } }]);
       } catch (error) { expirySyncIssues.push(`記帳分類已儲存，效期分類尚未同步：${error instanceof Error ? error.message : String(error)}`); }
     }
-    const snap: MoneySnapshot = { loadedAt: now, accounts, categories, people, orgs, sharedTags, txns, budgets, allocations, deposits, statements, statementItems, balanceChecks, settings: parseMoneySettings(setRows), issues,
+    const recurringRules = recurringRows.filter(isLive).flatMap((row) => {
+      const rule = readRecurringRule(row);
+      if (!rule) issue('moneyRecurring', row, ['固定收支設定不完整或格式有誤']);
+      return rule ? [rule] : [];
+    });
+    const recurringPeriods = recurringPeriodRows.filter(isLive).flatMap((row) => {
+      const period = readRecurringPeriod(row);
+      if (!period) issue('moneyRecurringPeriods', row, ['固定收支期別不完整或格式有誤']);
+      return period ? [period] : [];
+    });
+    const snap: MoneySnapshot = { loadedAt: now, accounts, categories, people, orgs, sharedTags, txns, budgets, allocations, deposits, statements, statementItems, balanceChecks, settings: parseMoneySettings(setRows), issues, recurringRules, recurringPeriods,
       ...(expirySyncIssues.length ? { expirySyncIssues } : {}) };
     if (this.last && !pending.length && !expirySyncIssues.length) {
       const changedIssues = await syncChangedExpirySources(this.b, this.last, snap);
@@ -2325,6 +2345,85 @@ export class MoneyStore {
 
   private async fresh(): Promise<MoneySnapshot> {
     return this.load();
+  }
+
+  private async recurringLock<T>(action: () => Promise<T>): Promise<T> {
+    const locks = globalThis.navigator?.locks;
+    return locks ? locks.request('life-money-recurring', action) : action();
+  }
+
+  /** （2026-12-28 使用者決定：設定只影響後續日期，保留歷史期別。） */
+  async saveRecurring(input: RecurringInput, existing?: RecurringRule) {
+    validateRecurring(input);
+    return this.recurringLock(async () => {
+      const snap = await this.fresh();
+      if (existing && !latestRecurringRules(snap.recurringRules ?? []).some((rule) => rule.id === existing.id)) throw new Error('固定收支設定已變更，請重新整理');
+      const now = Date.now(), today = todayKey(), id = newId(now);
+      const values: RowValues = {
+        id, seriesId: existing?.seriesId ?? id, effectiveDate: existing ? today : input.startDate < today ? input.startDate : today,
+        name: input.name.trim(), kind: input.kind, amount: input.amount, estimated: input.estimated,
+        accountId: input.accountId || null, categoryId: input.categoryId || null, budgetId: input.budgetId || null, storeId: input.storeId || null,
+        cycle: input.cycle, everyDays: input.cycle === 'custom' ? input.everyDays : null,
+        startDate: input.startDate, endDate: input.endDate || null, note: input.note.trim() || null, archived: input.archived,
+        createdAt: now, updatedAt: now,
+      };
+      await this.b.append('moneyRecurring', [values]);
+      return id;
+    });
+  }
+
+  private findRecurring(snap: MoneySnapshot, id: string, ruleId: string) {
+    const item = recurringItems(snap).find((row) => row.id === id);
+    if (!item || item.rule.id !== ruleId) throw new Error('固定收支期別已變更，請重新整理');
+    return item;
+  }
+
+  private async recordRecurringPeriod(item: RecurringItem, skipped: boolean) {
+    const now = Date.now();
+    if (item.period) {
+      if (item.period.skipped !== skipped) await this.b.update('moneyRecurringPeriods', [{ rowNumber: item.period.rowNumber, expectId: item.id, values: { skipped, updatedAt: now } }]);
+    } else {
+      await this.b.append('moneyRecurringPeriods', [{ id: item.id, ruleId: item.rule.id, seriesId: item.rule.seriesId,
+        dueDate: item.dueDate, skipped, createdAt: now, updatedAt: now }]);
+    }
+  }
+
+  async skipRecurring(id: string, ruleId: string, skipped = true) {
+    return this.recurringLock(async () => {
+      const item = this.findRecurring(await this.fresh(), id, ruleId);
+      if (item.txn) throw new Error('此期已記帳');
+      await this.recordRecurringPeriod(item, skipped);
+      return true;
+    });
+  }
+
+  async linkRecurring(id: string, ruleId: string, txnId: string) {
+    return this.recurringLock(async () => {
+      const snap = await this.fresh(), item = this.findRecurring(snap, id, ruleId);
+      const txn = snap.txns.find((t) => t.id === txnId);
+      if (item.txn?.id === txnId) return true;
+      if (item.txn || item.status === 'skipped' || !txn || txn.recurringPeriodId || txn.direction !== (item.rule.kind === '支出' ? '出' : '入') ||
+        !txn.lines.some((line) => line.kind === item.rule.kind)) throw new Error('請選擇尚未連結且收支類型相符的記帳');
+      await this.recordRecurringPeriod(item, false);
+      await this.b.update('moneyTransactions', [{ rowNumber: txn.rowNumber, expectId: txn.id, values: { recurringPeriodId: id, updatedAt: Date.now() } }]);
+      return true;
+    });
+  }
+
+  async saveRecurringTxn(input: TxnInput, id: string, ruleId: string) {
+    return this.recurringLock(async () => {
+      const snap = await this.fresh(), item = this.findRecurring(snap, id, ruleId);
+      // 若上次已成功寫入但畫面還沒更新，重試沿用原交易。
+      if (item.txn) return item.txn.id;
+      if (item.status === 'skipped' || input.direction !== (item.rule.kind === '支出' ? '出' : '入') || !input.account ||
+        !input.lines.some((line) => line.kind === item.rule.kind) || input.cardPayments?.length || input.debtRepayment) throw new Error('請確認固定收支的帳戶、收支類型及期別');
+      if (!this.b.writeBatch) throw new Error('資料來源不支援一次儲存固定收支記帳');
+      const problems = checkTxn(input, { ...snap, statements: snap.statements }, { allowNoCategory: true });
+      if (problems.length) throw new Error(problems.join('；'));
+      // 期別先保留，即使後續儲存失敗或交易被刪除，仍可在清單重新處理。
+      await this.recordRecurringPeriod(item, false);
+      return this.saveTxnWithSnapshot({ ...input, recurringPeriodId: id }, snap);
+    });
   }
 
   /** 來源已原子寫入。效期失敗時保留命令，下一次載入會重試並顯示訊息。 */
@@ -2528,7 +2627,7 @@ export class MoneyStore {
     const fundingValues = (x: PaymentInput, i: number): RowValues => ({ account: x.account, amount: x.amount, sort: i + 1, updatedAt: now });
     const appendFunding = (id: string, start: number) => funding.slice(start).map((x, i) => ({ ...fundingValues(x, start + i), transaction: id, id: newId(now), createdAt: now }));
 
-    if ((investmentTransactionId || input.debtRepayment || (expiry && !existing)) && this.b.writeBatch) {
+    if ((investmentTransactionId || input.debtRepayment || (expiry && !existing) || (input.recurringPeriodId && !existing)) && this.b.writeBatch) {
       // （2026-11-27 使用者決定：同步重試使用同一個記帳編號，不重複入帳。）
       const id = saveId;
       const oldFunding = existing?.payments ?? [];

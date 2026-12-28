@@ -38,7 +38,7 @@
 // 37：效期追蹤與記帳雙向連動（2026-12-23）
 // 38：信用卡可指定自動扣款帳戶（2026-12-24）
 // 39：使用追蹤獨立試算表，記帳明細可連到物品（2026-12-24）
-export const SCHEMA_VERSION = 39;
+export const SCHEMA_VERSION = 40;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -946,6 +946,39 @@ export const TABLES = {
       { name: 'settles', type: 'text', label: '還款與欠款的結清明細、當次匯率及約定匯率（APP 自動填）' },
       { name: 'manualFxRate', type: 'number', label: '外幣收支手動輸入的匯率（選填；不影響實際台幣金額）' },
       { name: 'expiryPending', type: 'text', label: '效期追蹤待同步命令（APP 維護，勿手動修改）' },
+      { name: 'recurringPeriodId', type: 'text', label: '固定收支期別編號（APP 維護）' },
+    ],
+  },
+  moneyRecurring: {
+    file: 'money', description: '固定收支的設定歷史；修改新增版本，保留過往期別。',
+    columns: [
+      { name: 'seriesId', type: 'text', label: '固定收支系列編號' },
+      { name: 'effectiveDate', type: 'date', label: '設定生效日' },
+      { name: 'name', type: 'text', label: '名稱' },
+      { name: 'kind', type: 'text', label: '支出或收入' },
+      { name: 'amount', type: 'number', label: '固定或預估金額' },
+      { name: 'estimated', type: 'bool', label: '是否為預估金額' },
+      { name: 'accountId', type: 'text', label: '帳戶編號（選填）' },
+      { name: 'categoryId', type: 'text', label: '分類編號（選填）' },
+      { name: 'budgetId', type: 'text', label: '預算編號（選填）' },
+      { name: 'storeId', type: 'text', label: '店家／機構編號（選填）' },
+      { name: 'cycle', type: 'text', label: '週期' },
+      { name: 'everyDays', type: 'number', label: '自訂週期天數' },
+      { name: 'startDate', type: 'date', label: '原訂首期日期' },
+      { name: 'endDate', type: 'date', label: '結束日期（選填）' },
+      { name: 'note', type: 'text', label: '備註' },
+      { name: 'archived', type: 'bool', label: '停用' },
+      ...systemCols,
+    ],
+  },
+  moneyRecurringPeriods: {
+    file: 'money', description: '已處理或曾處理的固定收支期別；實際記帳使用 moneyTransactions.recurringPeriodId 連結。',
+    columns: [
+      { name: 'seriesId', type: 'text', label: '固定收支系列編號' },
+      { name: 'ruleId', type: 'text', label: '原設定版本編號' },
+      { name: 'dueDate', type: 'date', label: '原訂到期日' },
+      { name: 'skipped', type: 'bool', label: '跳過本期' },
+      ...systemCols,
     ],
   },
   moneyLines: {

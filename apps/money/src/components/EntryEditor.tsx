@@ -302,6 +302,8 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
           const id = await s.saveTxn(part);
           purchaseId ??= id;
         }
+      } else if (editing.recurring) {
+        purchaseId = await s.saveRecurringTxn(tx, editing.recurring.id, editing.recurring.ruleId);
       } else if (txn?.investmentGenerated) {
         purchaseId = await api.saveInvestmentCash(tx, txn);
       } else if (tx.debtRepayment) {
@@ -309,7 +311,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
       } else {
         purchaseId = await s.saveTxn(tx, txn ?? (editing.target ? ({ ...editing.target, lines: [] } as unknown as Txn) : undefined));
       }
-      if (feeTx && !(parts && txn)) {
+      if (feeTx && !(parts && txn) && (!editing.recurring || !snap.txns.some((item) => item.feeFor === purchaseId))) {
         await s.ensureCategories(feeTx.lines.map((l) => l.category ?? ''), '支出');
         await s.saveTxn({ ...feeTx, feeFor: purchaseId });
       }
@@ -565,7 +567,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
   const originalInstallmentIssue = useMemo(() => txn ? installmentConversionIssue(txn, snap) : null, [txn, snap]);
   const installmentIssue = originalInstallmentIssue ??
     (txn && f.shares.some((share) => share.person || share.amount) ? '含借貸明細的交易暫時不能改為分期' : null);
-  const canInstall = !editing.target && !installmentIssue && f.mode === '支出' && !paidByMode && !f.origCurrency && !splitPayment && !!from;
+  const canInstall = !editing.target && !editing.recurring && !installmentIssue && f.mode === '支出' && !paidByMode && !f.origCurrency && !splitPayment && !!from;
   const feeCard = f.mode === '支出' && !paidByMode && !splitPayment && from?.type === '信用卡' && !(txn && isFeeTxn(txn)) ? from : null;
   // 修改舊資料：已經記過手續費的不再重複記（2026-11-18 確認）
   const existingFee = txn ? findFeeTxn(snap.txns, txn) : null;
@@ -611,6 +613,8 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
           <Icon name="x" />
         </button>
       </h2>
+
+      {editing.recurring && <p className="hint">固定收支 · {editing.recurring.name} · 原訂到期日 {editing.recurring.dueDate}</p>}
 
       {!hideModeSwitch && !txn && ENTRY_MODES.includes(f.mode as (typeof ENTRY_MODES)[number]) && (
         <div className="seg modes">

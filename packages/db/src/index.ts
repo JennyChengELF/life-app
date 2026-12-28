@@ -45,3 +45,4 @@ export * from './budget';
 export * from './timeline';
 export * from './statement';
 export * from './money-reminders';
+export * from './money-recurring';

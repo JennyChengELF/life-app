@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Icon } from '@life/ui/icon';
 import type { TimelineEntry } from '@life/db';
-import { autoPayShortages, bowelEntries, bowelHomeMessage, cardDueReminders, editHash, fmtMoney, depositsDue, healthEntries, loanReminders, moneyDayTotals, moneyEntries, stocktakeStatus, sortEntries, todayKey, voucherExpiryReminders, waterEntries, waterSummary } from '@life/db';
+import { autoPayShortages, bowelEntries, bowelHomeMessage, cardDueReminders, editHash, fmtMoney, depositsDue, healthEntries, loanReminders, moneyDayTotals, moneyEntries, recurringReminders, stocktakeStatus, sortEntries, todayKey, voucherExpiryReminders, waterEntries, waterSummary } from '@life/db';
 import { DateNav, Timeline } from '@life/ui/timeline';
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
@@ -111,6 +111,7 @@ function Day({ hub, date, setDate }: { hub: ReturnType<typeof useHub>; date: str
   // 餘額不夠扣已出帳的信用卡費（2026-12-24 使用者決定）
   const shortages = autoPayShortages(hub.moneySnap, todayKey());
   const vouchers = voucherExpiryReminders(hub.moneySnap, todayKey());
+  const recurring = recurringReminders(hub.moneySnap, todayKey());
   // 月底盤點：每月最後一天起，到盤點完或下個月 10 號（2026-11-18 確認）
   const stocktake = stocktakeStatus(hub.moneySnap, todayKey());
   const depCur = (name: string) => hub.moneySnap!.accounts.find((a) => a.name === name)?.currency ?? 'TWD';
@@ -145,6 +146,18 @@ function Day({ hub, date, setDate }: { hub: ReturnType<typeof useHub>; date: str
               {c.amount != null ? `${c.overdue ? '清' : ''} ${fmtMoney(c.amount, c.account.currency)}` : c.hasStatement ? '款，帳單還沒填應繳金額' : '款，還沒建立帳單'}</span>
             </a>
           ))}
+        </div>
+      )}
+      {recurring.length > 0 && (
+        <div className="messages">
+          {recurring.map((item) => {
+            const account = hub.moneySnap!.accounts.find((a) => a.id === item.rule.accountId);
+            const amount = account ? fmtMoney(item.rule.amount, account.currency) : item.rule.amount.toLocaleString('zh-TW');
+            return <a key={item.id} className="msg warn with-icon" href={appUrl('money', '#recurring')}>
+              <Icon name="calendar" size={18} className="inline-icon" />
+              <span>{item.rule.name} · {shortDate(item.dueDate)}{item.status === 'overdue' ? ' 已逾期' : item.status === 'due' ? ' 今日到期' : ' 即將到期'} · {item.rule.kind} {item.rule.estimated ? '約 ' : ''}{amount}</span>
+            </a>;
+          })}
         </div>
       )}
       {shortages.length > 0 && (

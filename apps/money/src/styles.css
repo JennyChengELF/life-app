@@ -328,3 +328,22 @@ button.bt-row:hover, .bt-row.open { background: var(--bg); }
 .batch-list .grow { flex: 1; }
 .invest-money-links { list-style: none; padding: 0; }
 .invest-money-links > li + li { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+
+.recurring-heading, .recurring-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.recurring-heading h2 { margin: 0; }
+.recurring-filter { margin: 12px 0; }
+.recurring-row { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.recurring-row:last-child { border-bottom: 0; }
+.recurring-row > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.recurring-row small { display: block; color: var(--muted); margin-top: 3px; }
+.recurring-row small.warn { color: var(--warn); }
+.recurring-row small.overdue { color: var(--out); }
+.recurring-row small.future { color: var(--accent); }
+.recurring-row small.ok { color: var(--ok); }
+.recurring-right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.recurring-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+@media (max-width: 560px) {
+  .recurring-row { flex-wrap: wrap; }
+  .recurring-right { width: 100%; }
+  .recurring-heading { flex-wrap: wrap; }
+}

@@ -22,12 +22,13 @@ import { CalendarView } from './components/CalendarView';
 import { MoreMenu, type MoreKey } from './components/MoreMenu';
 import { InvestEntry, investUrl } from './components/InvestEntry';
 import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
+import { RecurringView } from './components/RecurringView';
 
 /** 綜合首頁：上線時在上一層路徑；開發時是另一個 port */
 const HOME_URL = import.meta.env.DEV ? `http://${location.hostname}:5172/` : '../';
 
 type MainTab = 'add' | 'calendar' | 'stats' | 'more';
-export type Tab = MainTab | 'budgets' | 'accounts' | 'monthlyReconcile' | 'settings' | 'categories' | 'budgetsAdmin' | 'issues';
+export type Tab = MainTab | 'budgets' | 'accounts' | 'monthlyReconcile' | 'recurring' | 'settings' | 'categories' | 'budgetsAdmin' | 'issues';
 
 const TABS: AppTabItem<MainTab>[] = [
   { key: 'add', icon: 'plus', label: '新增' },
@@ -60,6 +61,7 @@ export interface Editing {
   target?: { rowNumber: number; id: string };
   /** 存好或取消後回到哪一頁（例：從對帳頁補登 → 回對帳頁） */
   back?: { tab: Tab };
+  recurring?: { id: string; ruleId: string; dueDate: string; name: string };
 }
 
 /** 帳戶頁裡的哪一頁：帳戶明細、對帳、月底盤點（2026-11-18 第 3 輪） */
@@ -71,7 +73,7 @@ export type AccPage =
 
 export function App() {
   const api = useMoney();
-  const [tab, setTabState] = useState<Tab>('calendar');
+  const [tab, setTabState] = useState<Tab>(() => location.hash === '#recurring' ? 'recurring' : 'calendar');
   const [date, setDate] = useState(requestedDate);
   const [reconcileMonth, setReconcileMonth] = useState(() => todayKey().slice(0, 7));
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -83,7 +85,7 @@ export function App() {
   };
   /** 網址 #new：一打開就記一筆；#edit/money/id：打開那一筆（綜合首頁） */
   const [pending] = useState(() =>
-    location.hash === '#new' ? { id: null } : location.hash === '#stocktake' ? { id: null, stocktake: true } : location.hash.startsWith('#account/') ? { id: null, accountId: decodeURIComponent(location.hash.slice(9)) } : parseEditHash(location.hash)?.kind === 'money' ? { id: parseEditHash(location.hash)!.id } : null,
+    location.hash === '#new' ? { id: null } : location.hash === '#recurring' ? { id: null, recurring: true } : location.hash === '#stocktake' ? { id: null, stocktake: true } : location.hash.startsWith('#account/') ? { id: null, accountId: decodeURIComponent(location.hash.slice(9)) } : parseEditHash(location.hash)?.kind === 'money' ? { id: parseEditHash(location.hash)!.id } : null,
   );
   const [pendingDone, setPendingDone] = useState(false);
   /** 從綜合首頁來的：存好或取消後回首頁 */
@@ -111,6 +113,7 @@ export function App() {
     if (!pending || pendingDone || !api.snap) return;
     setPendingDone(true);
     history.replaceState(null, '', location.pathname + location.search);
+    if ('recurring' in pending) { setTabState('recurring'); return; }
     // 首頁的「月底盤點」提醒 → 直接打開盤點頁
     if ('stocktake' in pending) {
       setTabState('accounts');
@@ -141,7 +144,7 @@ export function App() {
   };
 
   const openMore = (key: MoreKey) => {
-    if (key === 'budgets' || key === 'accounts' || key === 'monthlyReconcile' || key === 'categories' || key === 'issues') return setTab(key);
+    if (key === 'budgets' || key === 'accounts' || key === 'monthlyReconcile' || key === 'recurring' || key === 'categories' || key === 'issues') return setTab(key);
     if (key === 'stores') {
       location.href = `${HOME_URL}${new URLSearchParams(location.search).has('local') ? '?local' : ''}#organizations`;
       return;
@@ -206,7 +209,9 @@ export function App() {
               </div>
             )}
             {tab === 'add' && (editing ? <><button type="button" className="link more-back" onClick={() => {
-              if (window.confirm('這筆資料還沒儲存，確定要更換記帳項目嗎？')) setEditing(null);
+              if (window.confirm('這筆資料還沒儲存，確定要更換記帳項目嗎？')) {
+                if (editing.recurring) closeEditor(); else setEditing(null);
+              }
             }}><Icon name="left" size={18} /> 更換項目</button>
             {editing.txn && <InvestEntry key={editing.txn.id} txn={editing.txn} api={api} />}
             <EntryEditor
@@ -243,6 +248,7 @@ export function App() {
             {tab === 'budgetsAdmin' && <BudgetsAdmin api={api} snap={api.snap} onBack={() => setTab('budgets')} />}
             {tab === 'settings' && <SettingsView api={api} snap={api.snap} section={settingSection} onBack={() => setTab('more')} />}
             {tab === 'categories' && <><MoreBack onClick={() => setTab('more')} /><CategoriesView api={api} snap={api.snap} /></>}
+            {tab === 'recurring' && <><MoreBack onClick={() => setTab('more')} /><RecurringView api={api} snap={api.snap} onEdit={edit} /></>}
             {tab === 'more' && <MoreMenu issues={api.snap.issues.length} open={openMore} />}
             {tab === 'issues' && (
               <IssuesView
