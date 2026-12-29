@@ -25,6 +25,7 @@ import {
   stocktakeStatus,
   stocktakeWindow,
   statementPaid,
+  statementPaymentRemaining,
   storeForStatementText,
   txnToForm,
   txnReconcileStatus,
@@ -385,6 +386,38 @@ describe('對帳', () => {
     expect(snap.statements[0].account).toBe('大戶 信用卡');
     expect(snap.statementItems.every((i) => i.account === '大戶 信用卡')).toBe(true);
     expect(snap.issues).toEqual([]);
+  });
+
+  it('負數帳單可分次抵扣、重新載入並避免重複使用', async () => {
+    await store.saveAccount({ ...base, name: '抵扣卡', type: '信用卡', openingBalance: 0 });
+    const debit = await store.saveStatement('大戶卡', '2026-12-15', { amountDue: 1000 });
+    const credit = await store.saveStatement('抵扣卡', '2026-12-15', { amountDue: -500 });
+    const makePay = (charge: number, offset: number) => formToTxn({
+      ...txnToForm(snap.txns[0]), mode: '轉帳', time: at('2026-12-28 09:00'), account: '大戶活存', toAccount: null, toAmount: null,
+      cardPayments: [{ account: debit.account, statement: debit.id, amount: charge }, { account: credit.account, statement: credit.id, amount: offset }],
+    });
+    expect(statementPaymentRemaining(credit, snap.txns)).toBe(-500);
+    const id = await store.saveTxn(makePay(600, -200));
+    snap = await store.load();
+    expect(snap.issues).toEqual([]);
+    const payment = snap.txns.find((t) => t.id === id)!;
+    expect(payment.amount).toBe(400);
+    expect(accountDelta(payment, debit.account)).toBe(600);
+    expect(accountDelta(payment, credit.account)).toBe(-200);
+    expect(accountDelta(payment, '大戶活存')).toBe(-400);
+    expect(statementPaymentRemaining(credit, snap.txns)).toBe(-300);
+    await expect(store.saveTxn(makePay(400, -301))).rejects.toThrow('可抵扣金額已變更');
+    await expect(store.saveTxn(makePay(400, 100))).rejects.toThrow('負數帳單請填負數');
+    await store.saveTxn(makePay(600, -250), payment);
+    snap = await store.load();
+    expect(statementPaymentRemaining(credit, snap.txns)).toBe(-250);
+    await store.saveTxn(makePay(250, -250));
+    snap = await store.load();
+    expect(snap.issues).toEqual([]);
+    expect(statementPaymentRemaining(credit, snap.txns)).toBe(0);
+    expect(unpaidStatements(snap, credit.account)).toEqual([]);
+    expect(snap.txns.some((t) => t.direction === '轉帳' && t.amount === 0)).toBe(true);
+    await expect(store.saveTxn(makePay(100, -1))).rejects.toThrow('可抵扣金額已變更');
   });
 });
 

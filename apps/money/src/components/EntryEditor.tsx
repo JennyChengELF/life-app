@@ -3,7 +3,8 @@ import type { AdvanceSettlement, EntryForm, MoneySnapshot, ReferenceRate, Txn, T
 import {
   noteSuggestions,
   unpaidStatements,
-  statementPaid,
+  isStatementPaid,
+  statementPaymentRemaining,
   checkTxn,
   emptyForm,
   ENTRY_MODES,
@@ -1095,7 +1096,9 @@ function MultiCardPayment({
   const options = orgCards
     .flatMap((card) =>
       snap.statements
-        .filter((s) => s.account === card.name && (selectedIds.has(s.id) || unpaidStatements({ ...snap, txns: otherTxns }, card.name).some((u) => u.id === s.id)))
+        .filter((s) => s.account === card.name && (selectedIds.has(s.id) ||
+          (s.amountDue != null && s.amountDue < 0 ? (statementPaymentRemaining(s, otherTxns) ?? 0) < 0 :
+            !isStatementPaid(s, otherTxns))))
         .map((statement) => ({ card, statement })),
     )
     .sort((a, b) => a.statement.closeDate.localeCompare(b.statement.closeDate) || a.card.name.localeCompare(b.card.name, 'zh-Hant'));
@@ -1104,9 +1107,8 @@ function MultiCardPayment({
   const toggle = (account: string, statement: string, checked: boolean) => {
     if (!checked) return onChange({ cardPayments: form.cardPayments.filter((x) => x.statement !== statement) });
     const stmt = snap.statements.find((s) => s.id === statement)!;
-    const paid = statementPaid(stmt, otherTxns);
-    const remaining = stmt.amountDue == null ? null : Math.max(0, stmt.amountDue - paid);
-    onChange({ cardPayments: [...form.cardPayments, { account, statement, amount: remaining && remaining > 0 ? remaining : null }] });
+    const remaining = statementPaymentRemaining(stmt, otherTxns);
+    onChange({ cardPayments: [...form.cardPayments, { account, statement, amount: remaining || null }] });
   };
 
   return (
@@ -1123,11 +1125,11 @@ function MultiCardPayment({
           ))}
         </select>
       </label>
-      {form.cardPaymentOrg && !options.length && <p className="hint">這家機構目前沒有未繳帳單。若帳單尚未建立，請先到信用卡帳戶的「帳單對帳」新增。</p>}
+      {form.cardPaymentOrg && !options.length && <p className="hint">這家機構目前沒有未繳或可抵扣的帳單。若帳單尚未建立，請先到信用卡帳戶的「帳單對帳」新增。</p>}
       {options.map(({ card, statement }) => {
         const payment = form.cardPayments.find((x) => x.statement === statement.id);
-        const paid = statementPaid(statement, otherTxns);
-        const remaining = statement.amountDue == null ? null : Math.max(0, statement.amountDue - paid);
+        const remaining = statementPaymentRemaining(statement, otherTxns);
+        const credit = (statement.amountDue ?? 0) < 0;
         const label = card.last4 ? `${card.name}（${card.last4}）` : card.name;
         return (
           <div className="card-payment-row" key={statement.id}>
@@ -1139,16 +1141,19 @@ function MultiCardPayment({
               </span>
             </label>
             <div className="small muted">
-              {remaining == null ? '尚未填應繳金額' : `尚未繳 ${fmtMoney(remaining, card.currency)}`}
+              {remaining == null ? '尚未填應繳金額' : `${credit ? '可抵扣' : '尚未繳'} ${fmtMoney(remaining, card.currency)}`}
               {statement.dueDate ? `・${statement.dueDate.slice(5).replace('-', '/')} 前` : ''}
             </div>
             {payment && (
               <label className="field card-payment-amount">
-                這次分配
-                <AmountInput
-                  value={payment.amount}
-                  onChange={(amount) => onChange({ cardPayments: form.cardPayments.map((x) => (x.statement === statement.id ? { ...x, amount } : x)) })}
-                />
+                {credit ? '這次抵扣' : '這次分配'}
+                <div className="row">
+                  <AmountInput
+                    signed={credit}
+                    value={payment.amount}
+                    onChange={(amount) => onChange({ cardPayments: form.cardPayments.map((x) => (x.statement === statement.id ? { ...x, amount } : x)) })}
+                  />
+                </div>
               </label>
             )}
           </div>
@@ -1161,7 +1166,7 @@ function MultiCardPayment({
           <div className="hint">等於上面各帳單的分配加總</div>
         </div>
       )}
-      <p className="hint">只列出同一家機構尚未繳清的帳單；若銀行是合併帳單，只勾合併後的那一期即可。</p>
+      <p className="hint">列出同一家機構尚未繳清及可抵扣的負數帳單；若銀行是合併帳單，只勾合併後的那一期即可。</p>
     </div>
   );
 }

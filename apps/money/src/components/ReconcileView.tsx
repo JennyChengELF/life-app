@@ -13,6 +13,7 @@ import {
   parseStatementText,
   reconcile,
   statementPaid,
+  statementPaymentRemaining,
   stmtAmount,
   statementFxPlan,
   statementOriginal,
@@ -337,7 +338,11 @@ function DueBox({ api, snap, acc, closeDate }: { api: MoneyApi; snap: MoneySnaps
           存
         </button>
       )}
-      {stmt && (stmt.amountDue != null || paid > 0) && (
+      {stmt && stmt.amountDue != null && stmt.amountDue < 0 ? (
+        <p className="hint">
+          {statementPaymentRemaining(stmt, snap.txns) === 0 ? '✓ 已抵扣' : `可抵扣 ${fmtMoney(statementPaymentRemaining(stmt, snap.txns), acc.currency)}`}：已抵扣 {fmtMoney(paid, acc.currency)}／帳單金額 {fmtMoney(stmt.amountDue, acc.currency)}
+        </p>
+      ) : stmt && (stmt.amountDue != null || paid > 0) && (
         <p className={`hint ${isStatementPaid(stmt, snap.txns) ? '' : 'warn'}`}>
           {isStatementPaid(stmt, snap.txns) ? '✓ 已繳' : '還沒繳清'}：已繳 {fmtMoney(paid, acc.currency)}
           {stmt.amountDue != null ? `／應繳 ${fmtMoney(stmt.amountDue, acc.currency)}` : ''}（繳卡費時在轉帳選「繳哪一期」）

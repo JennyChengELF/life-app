@@ -20,6 +20,7 @@ import { markExpiryPending, pendingExpiryRows, expiryEligible, planMoneyExpiry, 
 import { latestRecurringRules, readRecurringPeriod, readRecurringRule, recurringItems, validateRecurring, type RecurringInput, type RecurringItem, type RecurringPeriod, type RecurringRule } from './money-recurring';
 import { canRestoreStatementFx, cardOriginal, readStatementFxHistory, readStatementFxKept, statementFxPlan, type StatementFxChoice, type StatementFxHistory } from './statement-fx';
 import { MAX_WRITE_ITEMS, MAX_WRITE_BODY_CHARS, WRITE_BATCH_DELAY_MS } from './sheets-backend';
+import { statementPaymentRemaining } from './statement';
 
 // ───────────── 選項 ─────────────
 
@@ -871,7 +872,7 @@ export interface MoneyRefs {
   accounts: (Pick<Account, 'name' | 'currency'> & Partial<Pick<Account, 'type' | 'org'>>)[];
   categories: Pick<Category, 'path' | 'kind'>[];
   people: Pick<Person, 'name'>[];
-  statements?: Pick<Statement, 'id' | 'account'>[];
+  statements?: (Pick<Statement, 'id' | 'account'> & Partial<Pick<Statement, 'amountDue'>>)[];
 }
 
 /** 帳戶顯示名稱：有後幾碼就加在後面（例：大戶卡（5009）） */
@@ -994,7 +995,8 @@ export function checkTxn(t: Omit<TxnInput, 'tagIds'> & { tagIds?: string[] }, re
       if (!zeroRecord) p.push('沒有填帳戶');
     } else if (!accName(t.account)) p.push(`帳戶「${t.account}」不在帳戶清單裡`);
     // 退款用負數記（2026-11-18）：支出 / 收入的交易金額已經轉成正數，這裡只會是沒填、0、或借還款轉帳填了負數
-    if (t.amount == null || Number.isNaN(t.amount) || (t.amount === 0 && !zeroRecord)) p.push('請填金額');
+    const zeroCardPayment = t.direction === '轉帳' && (t.cardPayments ?? []).some((x) => (x.amount ?? 0) < 0) && (t.cardPayments ?? []).some((x) => (x.amount ?? 0) > 0);
+    if (t.amount == null || Number.isNaN(t.amount) || (t.amount === 0 && !zeroRecord && !zeroCardPayment)) p.push('請填金額');
     else if (t.amount < 0) p.push('轉帳、借款、還款的金額請填正數');
     else if (!intOk(t.amount)) p.push(`${cur} 金額請填整數`);
     if (t.paidBy) p.push('朋友先幫我付（paidBy）時不能有帳戶和出 / 入');
@@ -1032,7 +1034,10 @@ export function checkTxn(t: Omit<TxnInput, 'tagIds'> & { tagIds?: string[] }, re
           if (stmt && stmt.account !== x.account) p.push(`${at}帳單期別不屬於「${x.account}」`);
           else if (refs.statements && !stmt) p.push(`${at}找不到這一期帳單`);
         }
-        if (x.amount == null || !(x.amount > 0)) p.push(`${at}金額請填大於 0 的數字`);
+        // 2026-12-29 使用者決定：負數帳單分配可抵扣其他卡費，既有試算表負數資料也要能載入。
+        const stmt = refs.statements?.find((s) => s.id === x.statement);
+        if (x.amount == null || !Number.isFinite(x.amount) || x.amount === 0) p.push(`${at}金額請填非零數字`);
+        else if (stmt?.amountDue !== undefined && ((stmt.amountDue ?? 0) < 0) !== (x.amount < 0)) p.push(`${at}負數帳單請填負數抵扣金額，一般帳單請填正數`);
         else if (card && (currencyDigits(card.currency) > 0 || Number.isInteger(x.amount))) total += x.amount;
         else p.push(`${at}${card?.currency ?? cur} 金額請填整數`);
       });
@@ -2005,7 +2010,7 @@ export class MoneyStore {
       else if (!card) p.push(`帳戶「${account}」不在帳戶清單裡`);
       else if (card.type !== '信用卡') p.push(`帳戶「${account}」不是信用卡`);
       if (!statement) p.push('沒有填 statement（帳單期別）');
-      if (amount == null || !(amount > 0)) p.push(r.errors.includes('amount') ? '金額格式看不懂' : '金額請填大於 0 的數字');
+      if (amount == null || !Number.isFinite(amount) || amount === 0) p.push(r.errors.includes('amount') ? '金額格式看不懂' : '金額請填非零數字');
       if (p.length) {
         issue('moneyCardPayments', r, p);
         continue;
@@ -2467,7 +2472,9 @@ export class MoneyStore {
 
   /** 新增或修改一筆交易（含明細）。修改時按明細編號更新，移除的明細標記刪除。 */
   async saveTxn(input: TxnInput, existing?: Txn, investmentTransactionId?: string): Promise<string> {
-    return this.saveTxnWithSnapshot(input, await this.fresh(), existing, investmentTransactionId);
+    const save = async () => this.saveTxnWithSnapshot(input, await this.fresh(), existing, investmentTransactionId);
+    const locks = globalThis.navigator?.locks;
+    return locks && (input.cardPayments?.length || existing?.cardPayments.length) ? locks.request('life-money-card-payment', save) : save();
   }
 
   /** 將原交易及各期明細一次保存，避免重試或中途失敗造成重複入帳。 */
@@ -2546,6 +2553,15 @@ export class MoneyStore {
     }
     const p = checkTxn(input, { ...snap, statements: snap.statements }, { allowNoCategory: true });
     if (p.length) throw new Error(p.join('；'));
+    const credits = (input.cardPayments ?? []).filter((payment) => (payment.amount ?? 0) < 0);
+    if (credits.length) {
+      const otherTxns = snap.txns.filter((t) => t.id !== existing?.id);
+      for (const payment of credits) {
+        const stmt = snap.statements.find((s) => s.id === payment.statement)!;
+        const remaining = statementPaymentRemaining(stmt, otherTxns);
+        if (remaining == null || payment.amount! < remaining - 0.005) throw new Error('負數帳單可抵扣金額已變更，請重新確認');
+      }
+    }
     const linked = settlementsByAdvance(snap.txns, existing?.id);
     const current = existing && snap.txns.find((t) => t.id === existing?.id);
     if (current && existing && (current.lines.length !== existing.lines.length ||
@@ -2657,6 +2673,14 @@ export class MoneyStore {
       ], { atomic: true });
       await this.finishExpiry(expiry, id, existing?.rowNumber);
       return id;
+    }
+    if (!existing && payments.length && this.b.writeBatch) {
+      await this.b.writeBatch([
+        { table: 'moneyTransactions', append: [{ ...txValues, id: saveId, createdVia: this.via, createdAt: now }] },
+        { table: 'moneyLines', append: input.lines.map((line, i) => ({ ...lineValues(line, i), transaction: saveId, id: assignedIds[i], createdAt: now })) },
+        { table: 'moneyCardPayments', append: payments.map((x, i) => ({ ...paymentValues(x, i), transaction: saveId, id: newId(now), createdAt: now })) },
+      ], { atomic: true });
+      return saveId;
     }
     if (!existing) {
       const id = saveId;

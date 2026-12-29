@@ -284,6 +284,14 @@ export function statementPaid(stmt: Pick<Statement, 'id' | 'account'>, txns: Txn
   }, 0);
 }
 
+/** 2026-12-29 使用者決定：負數帳單可抵扣同機構帳單，已抵扣的金額不能再次使用。 */
+export function statementPaymentRemaining(stmt: Statement, txns: Txn[]): number | null {
+  if (stmt.amountDue == null) return null;
+  const remaining = stmt.amountDue - statementPaid(stmt, txns);
+  if (same(remaining, 0)) return 0;
+  return stmt.amountDue < 0 ? Math.min(0, remaining) : Math.max(0, remaining);
+}
+
 /** 這期繳清了沒（沒填應繳金額時：有繳就算） */
 export function isStatementPaid(stmt: Statement, txns: Txn[]): boolean {
   const paid = statementPaid(stmt, txns);

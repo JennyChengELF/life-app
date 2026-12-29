@@ -15,6 +15,7 @@ import {
   monthlyCloseDate,
   reconciledAccountsByTxn,
   statementPaid,
+  statementPaymentRemaining,
   stmtAmount,
   todayKey,
   toHHmm,
@@ -176,13 +177,16 @@ export function AccountDetail({
           {statements.slice(0, 12).map((s) => {
             const n = snap.statementItems.filter((i) => i.account === acc.name && i.closeDate === s.closeDate).length;
             const paid = statementPaid(s, snap.txns);
+            const creditRemaining = s.amountDue != null && s.amountDue < 0 ? statementPaymentRemaining(s, snap.txns) : null;
             return (
               <button className="stmt-row" key={s.id} onClick={() => openReconcile(s.closeDate)}>
                 <span className="num">{s.closeDate.replace(/-/g, '/')}</span>
                 <span className="grow muted small">
                   {n} 筆{s.doneAt ? '・✓ 對帳完成' : n ? '・還沒完成對帳' : ''}
                 </span>
-                {card && s.amountDue != null && (
+                {card && creditRemaining != null ? (
+                  <span className="small ok-text">{creditRemaining === 0 ? '已抵扣' : `可抵扣 ${fmtMoney(creditRemaining, acc.currency)}`}</span>
+                ) : card && s.amountDue != null && (
                   <span className={`small ${isStatementPaid(s, snap.txns) ? 'ok-text' : 'warn-text'}`}>
                     {isStatementPaid(s, snap.txns) ? '已繳' : paid > 0 ? `已繳 ${fmtMoney(paid, acc.currency, false)}／` : '未繳 '}
                     {isStatementPaid(s, snap.txns) ? '' : fmtMoney(s.amountDue, acc.currency)}
