@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { AccountSelect } from '@life/ui/account-select';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import {
-  blankInvestEvent, canGenerateCash, investmentCategoryChoices, dividendEligibility, dividendEstimate, impliedInvestPrice, INVEST_KINDS, investCategory,
+  blankInvestEvent, canGenerateCash, defaultCashAccount, investmentCategoryChoices, dividendEligibility, dividendEstimate, impliedInvestPrice, INVEST_KINDS, investCategory,
   fmtMoney, investDate, investIsDividend, investIsPurchase, investIsSale, investPolicyCashEstimate, investPurchaseAmounts,
   investUnitAmount, investmentMemo, latestPlans, planItems, txnCurrency, type Account, type BrokerSettings, type InvestEvent, type InvestKind,
   type InvestSnapshot, type MoneySnapshot,
@@ -100,10 +100,9 @@ export function Editor({ initial, day, onDate, snap, money, brokers, busy, fromM
     if (currency !== draft.cashCurrency) clearEstimateText('cashAmount');
     patch({ cashAccount: account?.name ?? '', cashCurrency: currency });
   };
-  // （2026-12-29 使用者決定：股票買進、賣出、股利共用券商預設交割帳戶，新增時自動帶入，可手動更換。）
-  const settles = a?.kind === 'stock' && ['buy', 'sell', 'dividend'].includes(draft.kind);
-  const brokerAccountId = settles ? brokers.find((broker) => broker.name === a.account)?.accountId : '';
-  const defaultAccount = brokerAccountId ? money?.accounts.find((account) => account.id === brokerAccountId && !account.archived) : undefined;
+  // 股票買賣和所有股利／配息都可先選收付款帳戶。
+  const settles = !!a && (draft.kind === 'dividend' || (a.kind === 'stock' && (draft.kind === 'buy' || draft.kind === 'sell')));
+  const defaultAccount = defaultCashAccount(a, draft.kind, brokers, money?.accounts ?? []);
   useEffect(() => {
     if (initial.id || linking || pickedAccount) return;
     if (defaultAccount) {
@@ -388,7 +387,7 @@ export function Editor({ initial, day, onDate, snap, money, brokers, busy, fromM
         <option value="">不指定期別</option>{planPeriods.map((item) => <option key={item.id} value={item.id}>原定 {item.dueDate}</option>)}</select></label>}
     </div>}
     {settles && !draft.moneyId && !linking && !showCashFields && (money
-      ? <AccountSelect label="交割帳戶（選填）" accounts={money.accounts} value={draft.cashAccount || null}
+      ? <AccountSelect label={isDividend ? '入帳帳戶（選填）' : '交割帳戶（選填）'} accounts={money.accounts} value={draft.cashAccount || null}
         extraChoices={draft.cashAccount ? [{ value: '', label: '暫不指定' }] : []}
         onChange={(name) => { setPickedAccount(true); pickAccount(money.accounts.find((account) => account.name === name)); }} />
       : <p className="hint">{busy ? '讀取交割帳戶中…' : '無法讀取交割帳戶，可先儲存投資，產生記帳時再選帳戶。'}</p>)}

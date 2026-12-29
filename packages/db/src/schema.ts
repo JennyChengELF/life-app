@@ -41,7 +41,8 @@
 // 42：股票手續費折讓連到原交易；券商機構保存預設交割帳戶與折讓比例（2026-12-29）
 // 43：投資計畫、計畫期別，投資交易可歸入計畫（2026-12-29）
 // 44：股票抽籤；標的可不納入一般投資統計，中籤買進記下所屬抽籤（2026-12-29）
-export const SCHEMA_VERSION = 44;
+// 45：標的可指定股利入帳帳戶（2026-12-29）
+export const SCHEMA_VERSION = 45;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -235,6 +236,7 @@ export const TABLES = {
       { name: 'quoteFx', type: 'number', label: '估值用台幣匯率' },
       { name: 'quoteFxDate', type: 'date', label: '估值匯率日期' },
       { name: 'excludeStats', type: 'bool', label: '不納入一般投資統計' },
+      { name: 'dividendAccountId', type: 'text', label: '股利入帳帳戶編號（moneyAccounts.id，選填）' },
       ...systemCols,
     ],
   },

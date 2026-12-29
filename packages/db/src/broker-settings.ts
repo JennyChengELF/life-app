@@ -1,4 +1,6 @@
 import type { Backend, RowUpdate, TableRow } from './backend';
+import type { InvestAsset, InvestKind } from './invest';
+import type { Account } from './money';
 import { addSharedOrganization, readOrganizationRows } from './shared-organizations';
 
 /** （2026-12-29 使用者決定：券商機構各設一個共用的預設交割帳戶，折讓比例可留空。） */
@@ -10,6 +12,20 @@ export interface BrokerSettings {
   accountId: string;
   /** 折讓百分比，例：72 */
   rebateRate: number | null;
+}
+
+/**
+ * 新增交易時自動帶入的帳戶，當筆仍可更換。
+ * （2026-12-29 使用者決定：股利先用標的指定的入帳帳戶，其次券商預設交割帳戶，皆未設定則手動選擇；買賣只用券商預設。）
+ */
+export function defaultCashAccount(asset: InvestAsset | undefined, kind: InvestKind, brokers: BrokerSettings[], accounts: Account[]) {
+  if (!asset) return undefined;
+  const find = (id?: string) => id ? accounts.find((account) => account.id === id && !account.archived) : undefined;
+  const dividend = kind === 'dividend';
+  const chosen = dividend ? find(asset.dividendAccountId) : undefined;
+  if (chosen) return chosen;
+  const usesBroker = asset.kind === 'stock' ? dividend || kind === 'buy' || kind === 'sell' : dividend && asset.kind === 'fund';
+  return usesBroker && asset.account ? find(brokers.find((broker) => broker.name === asset.account)?.accountId) : undefined;
 }
 
 const text = (value: unknown) => String(value ?? '').trim();

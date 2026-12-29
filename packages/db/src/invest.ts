@@ -30,6 +30,8 @@ export interface InvestAsset {
   quoteFxDate: string;
   /** 不納入一般投資統計（2026-12-29 使用者決定：以整個標的為單位完全排除） */
   excludeStats: boolean;
+  /** 股利入帳帳戶（moneyAccounts.id），空白時用券商預設交割帳戶 */
+  dividendAccountId: string;
 }
 
 export interface InvestEvent {
@@ -79,7 +81,7 @@ export interface InvestEvent {
 
 export const blankAsset: InvestAsset = {
   id: '', symbol: '', name: '', kind: 'stock', account: '', currency: 'TWD',
-  market: 'TW', quoteUrl: '', quote: null, quoteDate: '', quoteSource: '', quoteFx: null, quoteFxDate: '', excludeStats: false,
+  market: 'TW', quoteUrl: '', quote: null, quoteDate: '', quoteSource: '', quoteFx: null, quoteFxDate: '', excludeStats: false, dividendAccountId: '',
 };
 
 export function blankInvestEvent(kind: InvestKind = 'buy', date = todayKey()): InvestEvent {

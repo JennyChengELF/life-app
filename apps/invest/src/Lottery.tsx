@@ -15,6 +15,8 @@ export type LotteryStep = LotterySide | 'listing';
 export type LotteryView = { page: 'list'; tab?: ListTab } | { page: 'form'; id?: string } | { page: 'detail'; id: string; step?: LotteryStep; link?: boolean; ask?: boolean };
 type ListTab = 'active' | 'draw' | 'history';
 const SIDES = ['charge', 'refund'] as const;
+// （2026-12-29 使用者決定：股票的券商只選「證券」類機構。）
+const BROKER_HINT = '這個名稱已存在，但類別不是「證券」或已停用，請到綜合的店家／機構修改。';
 const min = (a: string, b: string) => a < b ? a : b;
 /** 預計日已到就用預計日，否則用今天。 */
 const actualDate = (due: string, today: string) => due && due <= today ? due : today;
@@ -256,8 +258,8 @@ function LotteryForm(props: Props & { initial?: Lottery }) {
       {Object.entries(LOTTERY_PROGRESS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
       <small className="field-help">可直接選目前進度，會帶入需要的日期，仍可修改。</small></label>
     {l.outcome === 'invalid' && <label className="field">不合格原因（選填）<input value={l.invalidReason} onChange={(e) => patch({ invalidReason: e.currentTarget.value })} /></label>}
-    <OrganizationPicker label="券商（選填）" value={l.broker || null} organizations={brokers} eligible={(org) => !org.kind || ['銀行', '證券'].includes(org.kind)} busy={busy}
-      onSelect={(org) => chooseBroker(org?.name ?? '')} onUseCustom={chooseBroker}
+    <OrganizationPicker label="券商（選填）" value={l.broker || null} organizations={brokers} eligible={(org) => org.kind === '證券'} blockedHint={BROKER_HINT} busy={busy}
+      onSelect={(org) => chooseBroker(org?.name ?? '')}
       onCreate={async (name) => { const saved = await props.onAddBroker(name); if (saved) chooseBroker(saved); return !!saved; }} />
     {money ? <AccountSelect label="扣款帳戶（選填）" accounts={money.accounts.filter((item) => item.currency === 'TWD')} value={money.accounts.find((item) => item.id === l.accountId)?.name ?? null}
       extraChoices={l.accountId ? [{ value: '', label: '暫不指定' }] : []} disabled={busy}
@@ -281,7 +283,8 @@ function LotteryForm(props: Props & { initial?: Lottery }) {
   </form>;
 }
 
-export function LotterySettings({ defaults, brokers, accounts, busy, onSave }: {
+export function LotterySettings({ defaults, brokers, accounts, busy, onAddBroker, onSave }: {
+  onAddBroker: (name: string) => Promise<string | undefined>;
   defaults: LotteryDefaults; brokers: BrokerSettings[]; accounts: MoneySnapshot['accounts']; busy: boolean; onSave: (defaults: LotteryDefaults, broker?: { name: string; accountId: string }) => void;
 }) {
   const [draft, setDraft] = useState({ shares: String(defaults.shares), applyFee: String(defaults.applyFee), noticeFee: String(defaults.noticeFee), broker: defaults.broker });
@@ -297,9 +300,13 @@ export function LotterySettings({ defaults, brokers, accounts, busy, onSave }: {
     <h2>股票抽籤設定</h2>
     <p className="hint">新增抽籤時自動帶入，每筆仍可修改；變更只影響之後新增的紀錄。</p>
     <div className="invest-grid">{field('shares', '預設申購股數', 1)}{field('applyFee', '預設申購手續費', 0)}{field('noticeFee', '預設中籤通知費', 0)}</div>
-    <OrganizationPicker label="常用券商（選填）" value={draft.broker || null} organizations={brokers} eligible={(org) => !org.kind || ['銀行', '證券'].includes(org.kind)} busy={busy}
-      onSelect={(org) => { setAccount(undefined); setDraft({ ...draft, broker: org?.name ?? '' }); }} onUseCustom={(broker) => { setAccount(undefined); setDraft({ ...draft, broker }); }}
-      onCreate={(broker) => { setAccount(undefined); setDraft({ ...draft, broker }); return true; }} />
+    <OrganizationPicker label="常用券商（選填）" value={draft.broker || null} organizations={brokers} eligible={(org) => org.kind === '證券'} blockedHint={BROKER_HINT} busy={busy}
+      onSelect={(org) => { setAccount(undefined); setDraft({ ...draft, broker: org?.name ?? '' }); }}
+      onCreate={async (name) => {
+        const broker = await onAddBroker(name);
+        if (broker) { setAccount(undefined); setDraft((previous) => ({ ...previous, broker })); }
+        return !!broker;
+      }} />
     {draft.broker && <AccountSelect label={`${draft.broker} 的預設扣款帳戶`} accounts={accounts} value={accounts.find((item) => item.id === accountId)?.name ?? null} disabled={busy}
       extraChoices={accountId ? [{ value: '', label: '不設定' }] : []} onChange={(name) => setAccount(accounts.find((item) => item.name === name)?.id ?? '')} />}
     <p className="hint">扣款帳戶和「券商設定」的預設交割帳戶是同一份資料，其他券商請到「券商設定」修改。</p>

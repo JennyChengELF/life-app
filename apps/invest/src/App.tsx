@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   addSharedOrganization, AuthError, blankAsset, DEFAULT_LOTTERY_SETTINGS, LotteryMoney, LOTTERY_SIDES, sideMode, sideMoneyId, blankInvestEvent, dividendEligibility, dividendEstimate, fmtMoney, GoogleAuth, INVEST_KINDS, InvestMoney, investDate,
   investPortfolio, investRealizedResults, investmentsForMoney, isInvestmentCashBatch, canRebate, planEventDraft, planReminders, loadBrokerSettings, loadSharedOrganizations, saveBrokerSettings, LocalBackend, parseDateText, SheetsBackend, todayKey, txnCurrency,
-  type BrokerSettings, type BrokerSettingsChange, type InvestAsset, type InvestEvent, type InvestPlan, type InvestSnapshot, type Lottery, type LotterySide, type MoneySnapshot, type PlanInput, type PlanItem, type SharedOrganization, type Txn,
+  type Account, type BrokerSettings, type BrokerSettingsChange, type InvestAsset, type InvestEvent, type InvestPlan, type InvestSnapshot, type Lottery, type LotterySide, type MoneySnapshot, type PlanInput, type PlanItem, type SharedOrganization, type Txn,
 } from '@life/db';
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
@@ -10,6 +10,7 @@ import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { Icon } from '@life/ui/icon';
 import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
 import { OrganizationPicker } from '@life/ui/organization-picker';
+import { AccountSelect } from '@life/ui/account-select';
 import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import { BrokerSettingsView } from './BrokerSettingsView';
@@ -52,7 +53,7 @@ const moneyUrl = (id?: string) => {
 };
 
 // 股票交易可選交割帳戶及折讓帳戶，需要記帳的帳戶清單。
-const needsMoney = (event: InvestEvent, assets: InvestAsset[]) => !!event.moneyId || !!event.cashAccount ||
+const needsMoney = (event: InvestEvent, assets: InvestAsset[]) => !!event.moneyId || !!event.cashAccount || event.kind === 'dividend' ||
   assets.find((asset) => asset.id === event.asset)?.kind === 'stock';
 
 export function App() {
@@ -119,7 +120,8 @@ export function App() {
   }
 
   useEffect(() => {
-    if (asset) void loadOrganizations().catch(fail);
+    // 依序初始化，避免同時建立同一份綜合試算表。
+    if (asset) void (async () => { await loadOrganizations(); if (!money) await loadMoney(); })().catch(fail);
   }, [asset]);
 
   async function load() {
@@ -269,13 +271,14 @@ export function App() {
     });
     return id;
   };
-  const addOrganization = (name: string) => run(async () => {
+  const addOrganization = (name: string, kind = '證券') => run(async () => {
     // 名單與券商欄位來自綜合試算表，不需要先開記帳。
     if (!organizationInitialized.current) await loadOrganizations();
     await organizationInitialized.current;
-    const org = await addSharedOrganization(backend, name, '證券');
-    if (org.archived || (org.kind && !['銀行', '證券'].includes(org.kind))) throw new Error('這個名稱已存在，但不是可選的券商／機構');
+    const org = await addSharedOrganization(backend, name, kind);
+    if (org.archived || org.kind !== kind) throw new Error(`「${name}」已存在，但類別不是「${kind}」或已停用，請到綜合的店家／機構修改`);
     await loadOrganizations();
+    if (money) setBrokers(await loadBrokerSettings(backend));
     return org.name;
   });
   const lotteryDone = (side: LotterySide, ids: string[], action: () => Promise<{ error?: string } | void>, message: string) => void (async () => {
@@ -617,7 +620,7 @@ export function App() {
               : <button type="button" onClick={() => void run(loadMoney)}>重試讀取券商與帳戶</button>}
           </section>)}
         {morePage === 'lottery' && (money
-          ? <LotterySettings defaults={money.settings.lottery ?? DEFAULT_LOTTERY_SETTINGS} brokers={brokers} accounts={money.accounts.filter((row) => row.currency === 'TWD')} busy={busy}
+          ? <LotterySettings defaults={money.settings.lottery ?? DEFAULT_LOTTERY_SETTINGS} brokers={brokers} accounts={money.accounts.filter((row) => row.currency === 'TWD')} busy={busy} onAddBroker={addOrganization}
             onSave={(defaults, broker) => void run(async () => {
               await bridge.money.saveLotterySettings(defaults);
               if (broker) await storeBrokers([broker]);
@@ -647,7 +650,7 @@ export function App() {
           {!backend.fileUrl('invest') && <p className="hint">目前使用本機資料。</p>}
         </section>}
       </>}
-      {asset && <AssetForm key={asset.id || 'new'} initial={asset} close={() => setAsset(null)} busy={busy} organizations={organizations}
+      {asset && <AssetForm key={asset.id || 'new'} initial={asset} close={() => setAsset(null)} busy={busy} organizations={organizations} accounts={money?.accounts}
         currencies={[...COMMON_CURRENCIES, ...snap.assets.map((item) => item.currency), ...(money?.accounts.map((account) => account.currency) ?? [])]}
         addOrganization={addOrganization} save={(a) => void run(async () => {
         const id = await store.saveAsset(a); setAssetId(id); setAsset(null); await load();
@@ -831,12 +834,17 @@ function Positions({ snap, portfolio, onAsset }: {
   </>;
 }
 
-function AssetForm({ initial, close, save, busy, organizations, currencies, addOrganization }: {
+function AssetForm({ initial, close, save, busy, organizations, accounts, currencies, addOrganization }: {
   initial: InvestAsset; close: () => void; save: (a: InvestAsset) => void; busy: boolean;
-  organizations: SharedOrganization[]; addOrganization: (name: string) => Promise<string | undefined>;
+  organizations: SharedOrganization[]; accounts?: Account[]; addOrganization: (name: string, kind?: string) => Promise<string | undefined>;
   currencies: string[];
 }) {
   const [a, set] = useState(initial);
+  // （2026-12-29 使用者決定：股票／ETF 只選「證券」類機構；基金可選「銀行」或「證券」，新增時選擇類別。）
+  const kinds = a.kind === 'stock' ? ['證券'] : ['證券', '銀行'];
+  const chosenOrg = organizations.find((org) => org.name === a.account);
+  const wrongKind = a.kind !== 'policy' && chosenOrg && !kinds.includes(chosenOrg.kind ?? '');
+  const dividendAccount = accounts?.find((account) => account.id === a.dividendAccountId);
   const field = (key: 'symbol' | 'name' | 'account' | 'market' | 'quoteUrl' | 'quoteDate' | 'quoteFxDate', title: string, type = 'text') =>
     <label className={key === 'quoteUrl' && a.kind === 'fund' ? 'field invest-quote-url' : 'field'}>{title}<input type={type} value={a[key]} onChange={(e) => set({ ...a, [key]: e.currentTarget.value })} /></label>;
   return <form className="card" onSubmit={(ev) => { ev.preventDefault(); save(a); }}>
@@ -848,11 +856,11 @@ function AssetForm({ initial, close, save, busy, organizations, currencies, addO
         <option value="stock">股票／ETF</option><option value="fund">基金</option><option value="policy">保單基金</option>
       </select></label>
       {a.kind === 'policy' ? field('account', '保單名稱') : <OrganizationPicker label="券商／機構" value={a.account || null}
-        organizations={organizations} eligible={(org) => !org.kind || ['銀行', '證券'].includes(org.kind)} busy={busy}
+        organizations={organizations} eligible={(org) => kinds.includes(org.kind ?? '')} busy={busy} createKinds={kinds.length > 1 ? kinds : undefined}
+        blockedHint={`這個名稱已存在，但類別不是「${kinds.join('」或「')}」或已停用，請到綜合的店家／機構修改。`}
         onSelect={(org) => set((draft) => ({ ...draft, account: org?.name ?? '' }))}
-        onUseCustom={(name) => set((draft) => ({ ...draft, account: name }))}
-        onCreate={async (name) => {
-          const saved = await addOrganization(name);
+        onCreate={async (name, kind) => {
+          const saved = await addOrganization(name, kind);
           if (!saved) return false;
           set((draft) => ({ ...draft, account: saved }));
           return true;
@@ -870,6 +878,12 @@ function AssetForm({ initial, close, save, busy, organizations, currencies, addO
     </div>
     <label className="invest-check"><input type="checkbox" checked={a.excludeStats} onChange={(e) => set({ ...a, excludeStats: e.currentTarget.checked })} />
       <span>不納入一般投資統計<small>持股、市值占比、股利與損益都不計入一般統計；有抽籤紀錄時改在「統計 → 股票抽籤」顯示。交易和記帳照常保存。</small></span></label>
+    {wrongKind && <p className="msg warn">「{a.account}」目前的類別是「{chosenOrg.kind ?? '未分類'}」，這個類型請選「{kinds.join('」或「')}」類的機構，或到綜合的店家／機構修改類別。</p>}
+    {accounts ? <AccountSelect label="股利入帳帳戶（選填）" accounts={accounts} value={dividendAccount?.name ?? null} disabled={busy}
+      extraChoices={a.dividendAccountId ? [{ value: '', label: '不指定' }] : []}
+      onChange={(name) => set((draft) => ({ ...draft, dividendAccountId: accounts.find((account) => account.name === name)?.id ?? '' }))} />
+      : <p className="hint">讀取股利入帳帳戶中…其他欄位可先填寫。</p>}
+    <p className="hint">新增股利／配息時自動帶入；不指定則用券商的預設交割帳戶。每筆仍可更換，只影響之後新增的紀錄。</p>
     {a.kind !== 'stock' && <p className="hint">請填對應基金級別的摩根或鉅亨公開頁。瀚亞可填公開淨值總表，名稱要和網站列出的完整級別及幣別相同。</p>}
     <div className="sticky-form-actions"><button className="btn primary" disabled={busy}>儲存標的</button>
       <button type="button" className="btn" onClick={close}>取消</button></div>

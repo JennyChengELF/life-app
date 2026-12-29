@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  defaultCashAccount,
   accountBalance, allocateRebate, blankAsset, blankInvestEvent, INVESTMENT_CATEGORY_FIELDS, investmentCashCandidates, InvestMoney, investPortfolio, investRealizedResults,
   loadBrokerSettings, LocalBackend, memoryStorage, OrganizationDirectoryStore, prepareInvestmentCashBatch, rebateEstimate, rebateRate, saveBrokerSettings,
-  type InvestAsset, type InvestEvent,
+  InvestStore, type Account, type BrokerSettings, type InvestAsset, type InvestEvent, type InvestKind,
 } from '../src';
 
 const end = '2020-12-31';
@@ -163,5 +164,34 @@ describe('券商設定', () => {
       { name: '手填券商', kind: '證券', archived: false, accountId: '', rebateRate: 50 },
     ]);
     expect((await backend.read('hubOrganizations'))[0].values.note).toBe('保留');
+  });
+});
+
+describe('新增交易自動帶入帳戶', () => {
+  const account = (id: string, archived = false) => ({ id, name: id, archived }) as unknown as Account;
+  const accounts = [account('broker'), account('bank'), account('old', true)];
+  const brokers: BrokerSettings[] = [{ name: '測試券商', kind: '證券', archived: false, accountId: 'broker', rebateRate: null }];
+  const pick = (values: Partial<InvestAsset>, kind: InvestKind) => defaultCashAccount({ ...blankAsset, id: 'a', symbol: 'A', account: '測試券商', ...values }, kind, brokers, accounts)?.id;
+
+  it('股利先用標的指定帳戶，其次券商預設，皆無則不帶入；買賣不受標的設定影響', () => {
+    expect(pick({ dividendAccountId: 'bank' }, 'dividend')).toBe('bank');
+    expect(pick({}, 'dividend')).toBe('broker');
+    expect(pick({ account: '其他券商' }, 'dividend')).toBeUndefined();
+    expect(pick({ dividendAccountId: 'bank' }, 'buy')).toBe('broker');
+    expect(pick({ dividendAccountId: 'bank' }, 'sell')).toBe('broker');
+  });
+
+  it('基金配息同樣適用；指定帳戶停用或已刪除時改用券商預設', () => {
+    expect(pick({ kind: 'fund', dividendAccountId: 'bank' }, 'dividend')).toBe('bank');
+    expect(pick({ kind: 'fund' }, 'dividend')).toBe('broker');
+    expect(pick({ kind: 'fund' }, 'buy')).toBeUndefined();
+    expect(pick({ dividendAccountId: 'old' }, 'dividend')).toBe('broker');
+    expect(pick({ dividendAccountId: 'gone' }, 'dividend')).toBe('broker');
+  });
+
+  it('標的儲存後保留股利入帳帳戶', async () => {
+    const store = new InvestStore(new LocalBackend(memoryStorage()));
+    await store.saveAsset({ ...blankAsset, symbol: '0050', dividendAccountId: 'bank' });
+    expect((await store.load()).assets[0].dividendAccountId).toBe('bank');
   });
 });
