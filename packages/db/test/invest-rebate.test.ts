@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   defaultCashAccount,
   accountBalance, allocateRebate, blankAsset, blankInvestEvent, INVESTMENT_CATEGORY_FIELDS, investmentCashCandidates, InvestMoney, investPortfolio, investRealizedResults,
-  loadBrokerSettings, LocalBackend, memoryStorage, OrganizationDirectoryStore, prepareInvestmentCashBatch, rebateEstimate, rebateRate, saveBrokerSettings,
+  loadBrokerSettings, LocalBackend, memoryStorage, OrganizationDirectoryStore, prepareInvestmentCashBatch, rebateCandidates, rebateEstimate, rebateRate, saveBrokerSettings,
   InvestStore, type Account, type BrokerSettings, type InvestAsset, type InvestEvent, type InvestKind,
 } from '../src';
 
@@ -40,6 +40,27 @@ describe('股票手續費折讓', () => {
     expect(allocateRebate(50, [20, 80], 'TWD')).toEqual([10, 40]);
     expect(allocateRebate(0.1, [1, 2], 'USD').reduce((a, b) => a + b, 0)).toBeCloseTo(0.1, 10);
     expect(allocateRebate(10, [0, 0], 'TWD')).toEqual([0, 0]);
+  });
+
+  it('候選列同券商不同標的，依扣款／入帳日篩選，未填用成交日，已勾選的保留', () => {
+    const usd: InvestAsset = { ...stock, id: 'usd', symbol: 'US', currency: 'USD' };
+    const outside: InvestAsset = { ...stock, id: 'outside', account: '別家券商' };
+    const fund: InvestAsset = { ...stock, id: 'fund', kind: 'fund' };
+    const assets = [stock, other, usd, outside, fund];
+    const day = '2020-07-03';
+    const at = (id: string, asset: string, values: Partial<InvestEvent> = {}) => event({ id, asset, fee: 20, cashDate: day, ...values });
+    const source = at('source', stock.id);
+    const rows = [source, at('cross', other.id), at('undated', other.id, { cashDate: '', tradeDate: day }), at('later', other.id, { cashDate: '2020-07-06' }),
+      at('usd', usd.id, { fx: 30 }), at('outside', outside.id), at('fund', fund.id), at('free', other.id, { fee: 0 }),
+      at('done', other.id), rebate('done', 20, { id: 'r', asset: other.id })];
+    const ids = (currency: string, from = day, to = day, keep: string[] = [], list = assets) =>
+      rebateCandidates(list, rows, source, currency, from, to, keep).map((line) => line.event.id).sort();
+    expect(ids('TWD')).toEqual(['cross', 'source', 'undated', 'usd']);
+    expect(rebateCandidates(assets, rows, source, 'TWD', day, day).find((line) => line.event.id === 'usd')?.fee).toBe(600);
+    expect(ids('USD')).toEqual(['source', 'usd']);
+    expect(ids('TWD', day, '2020-07-06')).toContain('later');
+    expect(ids('TWD', '2020-08-01', '2020-08-01', ['cross'])).toEqual(['cross', 'source']);
+    expect(ids('TWD', day, day, [], assets.map((a) => ({ ...a, account: '' })))).toEqual(['source']);
   });
 
   it('全部賣出後收到買進折讓，獲利由 500 增為 516；入帳日前不計入', () => {

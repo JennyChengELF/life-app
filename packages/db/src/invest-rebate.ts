@@ -38,6 +38,31 @@ export function rebatedAmount(events: InvestEvent[], source: InvestEvent, asset:
   }, 0 as number | null);
 }
 
+/** 折讓候選用的日期：原交易扣款／入帳日，未填時改用成交日。 */
+export const rebateSourceDate = (e: InvestEvent) => e.cashDate || e.tradeDate;
+
+/**
+ * 可一起分配折讓的交易，日期新的在前；原交易與已勾選的（keep）不受日期範圍影響。
+ * （2026-12-29 使用者決定：可跨同一家券商的不同股票標的，依原交易扣款／入帳日篩選。）
+ */
+export function rebateCandidates(assets: InvestAsset[], events: InvestEvent[], source: InvestEvent, currency: string, from: string, to: string, keep: string[] = []) {
+  const byId = new Map(assets.map((a) => [a.id, a]));
+  const broker = byId.get(source.asset)?.account;
+  return events.flatMap((event) => {
+    const asset = byId.get(event.asset);
+    if (!asset || event.removePending || !canRebate(event, asset)) return [];
+    const own = event.id === source.id, day = rebateSourceDate(event);
+    if (!own) {
+      if (event.asset !== source.asset && (!broker || asset.account !== broker)) return [];
+      if (currency !== asset.currency && currency !== 'TWD') return [];
+      if (!keep.includes(event.id) && !(day && day >= from && day <= to)) return [];
+    }
+    const fee = rebateFee(event, asset, currency), prior = rebatedAmount(events, event, asset, currency);
+    const remaining = fee == null || prior == null ? null : Math.max(0, fee - prior);
+    return own || remaining !== 0 ? [{ event, asset, fee, prior, remaining }] : [];
+  }).sort((a, b) => rebateSourceDate(b.event).localeCompare(rebateSourceDate(a.event)) || a.asset.symbol.localeCompare(b.asset.symbol));
+}
+
 /** 截至指定日已入帳的折讓，依原交易加總。 */
 export function rebateAdjustments(assets: InvestAsset[], events: InvestEvent[], through: string) {
   const totals = new Map<string, Value>();

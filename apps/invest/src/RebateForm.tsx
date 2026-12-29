@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  allocateRebate, blankInvestEvent, canRebate, INVEST_KINDS, investDate, parseDateText, rebatedAmount, rebateEstimate, rebateFee, rebateRate, rebatesOf,
+  allocateRebate, blankInvestEvent, INVEST_KINDS, investDate, parseDateText, rebateCandidates, rebatedAmount, rebateEstimate, rebateFee, rebateRate, rebatesOf, rebateSourceDate,
   roundMoney, todayKey, type BrokerSettings, type BrokerSettingsChange, type InvestAsset, type InvestEvent, type MoneySnapshot,
 } from '@life/db';
 import { AccountSelect } from '@life/ui/account-select';
@@ -9,6 +9,8 @@ import { formatInvestmentAmount } from './display';
 
 const number = (text: string) => text.trim() === '' ? null : Number(text);
 const describe = (event: InvestEvent) => `${investDate(event)} ${INVEST_KINDS[event.kind]}${event.quantity != null ? ` ${event.quantity} 股` : ''}`;
+const describeLine = ({ event, asset }: { event: InvestEvent; asset: InvestAsset }) =>
+  `${rebateSourceDate(event)} ${asset.symbol} ${asset.name} ${INVEST_KINDS[event.kind]}${event.quantity != null ? ` ${event.quantity} 股` : ''}`;
 
 /** 原交易上的折讓摘要與新增入口。 */
 export function RebateSummary({ source, asset, events, busy, onOpen, onAdd }: {
@@ -31,8 +33,8 @@ export function RebateSummary({ source, asset, events, busy, onOpen, onAdd }: {
   </section>;
 }
 
-export function RebateForm({ source, initial, asset, events, money, brokers, busy, onSave, onOpenSource, onCancel, onUnlink, onRemove }: {
-  source: InvestEvent; initial?: InvestEvent; asset: InvestAsset; events: InvestEvent[]; money: MoneySnapshot | null; brokers: BrokerSettings[]; busy: boolean;
+export function RebateForm({ source, initial, asset, assets, events, money, brokers, busy, onSave, onOpenSource, onCancel, onUnlink, onRemove }: {
+  source: InvestEvent; initial?: InvestEvent; asset: InvestAsset; assets: InvestAsset[]; events: InvestEvent[]; money: MoneySnapshot | null; brokers: BrokerSettings[]; busy: boolean;
   onSave: (rows: InvestEvent[], broker?: BrokerSettingsChange) => void; onOpenSource: () => void; onCancel: () => void;
   onUnlink: (event: InvestEvent) => void; onRemove: (event: InvestEvent) => void;
 }) {
@@ -40,6 +42,9 @@ export function RebateForm({ source, initial, asset, events, money, brokers, bus
   const [accountName, setAccountName] = useState<string | null>(initial ? initial.cashAccount : null);
   const [note, setNote] = useState(initial?.note ?? '');
   const [picked, setPicked] = useState([source.id]);
+  // （2026-12-29 使用者決定：候選交易預設只列原交易當天，可自行調整起訖日期。）
+  const [from, setFrom] = useState(rebateSourceDate(source));
+  const [to, setTo] = useState(rebateSourceDate(source));
   // 最後填的是金額或比例，另一欄跟著試算。
   const [amountText, setAmountText] = useState<string | null>(initial?.cashAmount != null ? String(initial.cashAmount) : null);
   const [rateText, setRateText] = useState<string | null>(null);
@@ -55,12 +60,8 @@ export function RebateForm({ source, initial, asset, events, money, brokers, bus
   const currency = account?.currency || initial?.cashCurrency || (cashAccount && source.cashCurrency) || asset.currency || 'TWD';
   const show = (value: number | null) => formatInvestmentAmount(value, currency);
 
-  const lines = events.filter((event) => event.asset === asset.id && canRebate(event, asset)).map((event) => {
-    const fee = rebateFee(event, asset, currency);
-    const prior = rebatedAmount(events, event, asset, currency, initial?.id);
-    return { event, fee, prior, remaining: fee == null || prior == null ? null : Math.max(0, fee - prior) };
-  }).filter(({ event, remaining }) => event.id === source.id || (!initial && remaining !== 0))
-    .sort((a, b) => investDate(b.event).localeCompare(investDate(a.event)));
+  const others = initial ? events.filter((event) => event.id !== initial.id) : events;
+  const lines = rebateCandidates(assets, others, source, currency, from, to, picked);
   const selected = lines.filter(({ event }) => picked.includes(event.id));
   const known = selected.filter(({ fee }) => fee != null);
   const totalFee = known.length === selected.length ? known.reduce((sum, { fee }) => sum + fee!, 0) : null;
@@ -93,7 +94,7 @@ export function RebateForm({ source, initial, asset, events, money, brokers, bus
     setError('');
     const cash = { cashDate: date, cashAccount, cashCurrency: currency, note: note.trim() };
     onSave(initial ? [{ ...initial, ...cash, cashAmount: amount }] : allocated.map((line) => ({
-      ...blankInvestEvent('rebate', ''), ...cash, asset: asset.id, sourceEvent: line.event.id, cashAmount: line.amount,
+      ...blankInvestEvent('rebate', ''), ...cash, asset: line.asset.id, sourceEvent: line.event.id, cashAmount: line.amount,
     })), canUpdate && updateDefault ? { name: asset.account, rebateRate: actualRate } : undefined);
   }
 
@@ -102,15 +103,22 @@ export function RebateForm({ source, initial, asset, events, money, brokers, bus
     <h2>{initial ? '修改手續費折讓' : '新增手續費折讓'}</h2>
     <p className="hint">{asset.symbol} {asset.name}{asset.account && ` · ${asset.account}`} · 原交易 {describe(source)}
       {' '}{initial && <button type="button" className="link" onClick={onOpenSource}>查看原交易</button>}</p>
-    {!initial && lines.length > 1 && <details className="invest-trade-month">
+    {!initial && <details className="invest-trade-month">
       <summary>同時分配到其他交易{selected.length > 1 && `（已選 ${selected.length} 筆）`}</summary>
-      <p className="hint">券商合計退回時，勾選同一標的的其他交易，會依原手續費比例分配。</p>
-      <ul className="invest-rebate-sources">{lines.map(({ event, fee, prior }) => <li key={event.id}><label>
+      <p className="hint">券商合計退回時，勾選{asset.account ? `「${asset.account}」` : '同一標的'}的其他股票交易，會依原手續費比例分配。</p>
+      <div className="invest-grid">
+        <label className="field">扣款／入帳日從<input type="date" value={from} disabled={busy} onChange={(event) => setFrom(event.currentTarget.value)} /></label>
+        <label className="field">到<input type="date" value={to} disabled={busy} onChange={(event) => setTo(event.currentTarget.value)} /></label>
+      </div>
+      {!from || !to || from > to ? <p className="msg warn">請填正確的起訖日期。</p>
+        : lines.length === 1 && <p className="hint">這段日期沒有其他可分配的交易，可調整起訖日期。</p>}
+      <ul className="invest-rebate-sources">{lines.map(({ event, asset: target, fee, prior }) => <li key={event.id}><label>
         <input type="checkbox" checked={picked.includes(event.id)} disabled={busy || event.id === source.id} onChange={() => {
           setPicked((current) => current.includes(event.id) ? current.filter((id) => id !== event.id) : [...current, event.id]);
           setManual({});
         }} />
-        <span>{describe(event)}<small>手續費 {show(fee)}{!!prior && ` · 已折讓 ${show(prior)}`}</small></span>
+        <span>{describeLine({ event, asset: target })}<small>手續費 {show(fee)}{!!prior && ` · 已折讓 ${show(prior)}`}
+          {!event.cashDate && ' · 扣款／入帳日未填，以成交日列出'}</small></span>
       </label></li>)}</ul>
     </details>}
     <div className="invest-grid">
@@ -128,8 +136,8 @@ export function RebateForm({ source, initial, asset, events, money, brokers, bus
     {selected.length > 1 && <section className="invest-trade-group" aria-label="各筆分配">
       <h3>各筆分配</h3>
       <ul className="invest-rebate-shares">{allocated.map((line) => <li key={line.event.id}><label>
-        <span>{describe(line.event)}<small>手續費 {show(line.fee)}</small></span>
-        <input inputMode="decimal" aria-label={`${describe(line.event)} 的折讓金額`} disabled={busy} value={manual[line.event.id] ?? line.amount ?? ''}
+        <span>{describeLine(line)}<small>手續費 {show(line.fee)}</small></span>
+        <input inputMode="decimal" aria-label={`${describeLine(line)} 的折讓金額`} disabled={busy} value={manual[line.event.id] ?? line.amount ?? ''}
           onChange={(event) => { const value = event.currentTarget.value; setManual((current) => ({ ...current, [line.event.id]: value })); }} />
       </label></li>)}</ul>
       <p className={difference ? 'msg warn' : 'hint'}>分配合計 {show(allocatedTotal)}{difference !== 0 && `，與折讓總額相差 ${show(difference)}`}</p>

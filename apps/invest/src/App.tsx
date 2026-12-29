@@ -536,7 +536,7 @@ export function App() {
             if (!money) void run(async () => { await loadMoney(); });
           }} />}
         {event && !event.pending && rebateSource && eventAsset && <RebateForm key={`${event.id}:${event.moneyId}`}
-          source={rebateSource} initial={event.kind === 'rebate' ? event : undefined} asset={eventAsset} events={active}
+          source={rebateSource} initial={event.kind === 'rebate' ? event : undefined} asset={eventAsset} assets={snap?.assets ?? []} events={active}
           money={money} brokers={brokers} busy={busy} onSave={saveRebates} onOpenSource={() => open(rebateSource)}
           onCancel={() => {
             if (event.kind !== 'rebate') { setRebateFor(''); return; }
