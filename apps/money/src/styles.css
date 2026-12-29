@@ -208,6 +208,10 @@ button.bt-row:hover, .bt-row.open { background: var(--bg); }
 .rc-line.clickable:hover { background: var(--bg); }
 .rc-line .grow, .rc-pick .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .rc-line .num, .rc-pick .num { white-space: nowrap; }
+.rc-line .rc-amount, .rc-pick .rc-amount { max-width: 45%; white-space: normal; overflow-wrap: anywhere; text-align: right; }
+.rc-amount small { display: block; color: var(--muted); }
+.statement-fx-preview p { margin: 6px 0; overflow-wrap: anywhere; }
+.statement-fx-preview { margin: 8px 0 4px; }
 .rc-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .rc-actions button { padding: 5px 12px; font-size: 0.88rem; }
 .rc-matched { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.85rem; color: var(--muted); padding-left: 4px; }

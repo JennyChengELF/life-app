@@ -38,7 +38,7 @@
 // 37：效期追蹤與記帳雙向連動（2026-12-23）
 // 38：信用卡可指定自動扣款帳戶（2026-12-24）
 // 39：使用追蹤獨立試算表，記帳明細可連到物品（2026-12-24）
-export const SCHEMA_VERSION = 40;
+export const SCHEMA_VERSION = 41;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -1103,6 +1103,8 @@ export const TABLES = {
       { name: 'origAmount', type: 'number', label: '外幣金額（選填）' },
       { name: 'matched', type: 'text', label: '配對到的交易 id（APP 自動填，多筆用逗號；「不配對」= 手動取消配對）' },
       ...systemCols,
+      { name: 'fxHistory', type: 'text', label: '外幣對帳實際台幣金額的更新與恢復資訊（APP 維護）' },
+      { name: 'fxKept', type: 'text', label: '外幣對帳選擇保留原實際金額的確認紀錄（APP 維護）' },
     ],
   },
   moneyBalanceChecks: {

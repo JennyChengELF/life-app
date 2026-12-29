@@ -9,6 +9,7 @@
 import type { Account, BalanceCheck, EntryForm, MoneySnapshot, Statement, StatementItem, Txn } from './money';
 import { accountBalance, accountDelta, addMonthsToDate, dayOfMonth, emptyForm, isMonthlyReconcileAccount, lastCategoryOfStore, monthEnd, NO_MATCH, roundMoney } from './money';
 import { addDays, startOfDay } from './time';
+import { cardOriginal, sameOriginal, statementOriginal } from './statement-fx';
 
 const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
 const dayDiff = (a: string, b: string) => Math.round(Math.abs(startOfDay(a) - startOfDay(b)) / 86400000);
@@ -148,7 +149,7 @@ export function reconcile(snap: Pick<MoneySnapshot, 'txns' | 'statements' | 'sta
   const limit = addDays(closeDate, 3);
   const byId = new Map<string, Txn>();
   for (const t of snap.txns) {
-    if (t.date <= floor || t.date > limit || elsewhere.has(t.id) || stmtAmount(t, acc) === 0) continue;
+    if (t.date <= floor || t.date > limit || elsewhere.has(t.id) || (stmtAmount(t, acc) === 0 && cardOriginal(t, acc) == null)) continue;
     byId.set(t.id, t);
   }
   const used = new Set<string>();
@@ -169,23 +170,65 @@ export function reconcile(snap: Pick<MoneySnapshot, 'txns' | 'statements' | 'sta
     ts.forEach((t) => used.add(t.id));
     pairs.push({ item: it, txns: ts, auto: false });
   }
-  // 自動配對：金額相同、日期相差 3 天內，日期最近的（帳單名稱一樣的優先）
+  // （2026-12-28 使用者決定：台幣信用卡原幣相符優先配對；仍有歧義由使用者確認。）
   const sorted = [...waiting].sort((a, b) => (itemDate(a) ?? '').localeCompare(itemDate(b) ?? ''));
+  const originalCandidates = new Map<string, { txn: Txn; score: number }[]>();
+  if (acc.type === '信用卡' && acc.currency === 'TWD') {
+    for (const it of sorted) {
+      const d = itemDate(it), original = statementOriginal(it);
+      if (!d || original == null) continue;
+      const candidates = [...byId.values()].flatMap((txn) => {
+        const amount = cardOriginal(txn, acc), diff = dayDiff(d, txn.date);
+        if (used.has(txn.id) || txn.origCurrency !== it.origCurrency || amount == null || !sameOriginal(amount, original) || diff > 3) return [];
+        const nameMatch = !!it.description && !!txn.statementText && normText(it.description) === normText(txn.statementText);
+        return [{ txn, score: diff - (nameMatch ? 4 : 0) }];
+      }).sort((a, b) => a.score - b.score);
+      if (candidates.length) originalCandidates.set(it.id, candidates.filter((candidate) => candidate.score === candidates[0].score));
+    }
+  }
+  const originalMatched = new Set<string>();
   for (const it of sorted) {
+    const candidates = originalCandidates.get(it.id);
+    if (candidates?.length !== 1) continue;
+    const { txn, score } = candidates[0];
+    if ([...originalCandidates].some(([id, others]) => id !== it.id && others.some((other) => other.txn.id === txn.id && other.score <= score))) continue;
+    used.add(txn.id);
+    originalMatched.add(it.id);
+    pairs.push({ item: it, txns: [txn], auto: true });
+  }
+  const reserved = new Set([...originalCandidates].filter(([id]) => !originalMatched.has(id)).flatMap(([, candidates]) => candidates.map(({ txn }) => txn.id)));
+  const originalGroups = (it: StatementItem, list: Txn[]) => {
+    const original = statementOriginal(it), date = itemDate(it);
+    if (acc.type !== '信用卡' || acc.currency !== 'TWD' || original == null || !date) return [];
+    const sameDay = list.filter((t) => t.date === date && t.origCurrency === it.origCurrency && Math.sign(cardOriginal(t, acc) ?? 0) === Math.sign(original)).slice(0, 12);
+    return subsetsSumming(sameDay, (t) => cardOriginal(t, acc)!, original, 4, 3, sameOriginal);
+  };
+  // 原幣資料缺少或舊交易只有台幣時，沿用原本的台幣配對。
+  for (const it of sorted) {
+    if (originalMatched.has(it.id)) continue;
+    if (originalCandidates.has(it.id) || originalGroups(it, [...byId.values()].filter((t) => !used.has(t.id))).length) {
+      itemsOnly.push(it);
+      continue;
+    }
     const d = itemDate(it);
     let best: Txn | null = null;
     let bestScore = Infinity;
+    let tied = false;
     for (const t of byId.values()) {
-      if (used.has(t.id) || !same(stmtAmount(t, acc), it.amount)) continue;
+      if (used.has(t.id) || reserved.has(t.id) || !same(stmtAmount(t, acc), it.amount)) continue;
+      if (!d && (it.origCurrency || t.origCurrency)) continue;
+      if (acc.type === '信用卡' && acc.currency === 'TWD' && t.origCurrency &&
+        (statementOriginal(it) != null || (it.origCurrency && !['TWD', 'NTD'].includes(it.origCurrency) && it.origCurrency !== t.origCurrency))) continue;
       const diff = d ? dayDiff(d, t.date) : 0;
       if (diff > 3) continue;
       const score = diff - (it.description && t.statementText === it.description ? 0.5 : 0);
       if (score < bestScore) {
         best = t;
         bestScore = score;
-      }
+        tied = false;
+      } else if (score === bestScore && (it.origCurrency || t.origCurrency || best?.origCurrency)) tied = true;
     }
-    if (best) {
+    if (best && !tied) {
       used.add(best.id);
       pairs.push({ item: it, txns: [best], auto: true });
     } else itemsOnly.push(it);
@@ -198,7 +241,9 @@ export function reconcile(snap: Pick<MoneySnapshot, 'txns' | 'statements' | 'sta
     const d = itemDate(it);
     if (!d) continue;
     const day = pool.filter((t) => t.date === d).slice(0, 12);
-    const found = subsetsSumming(day, (t) => stmtAmount(t, acc), it.amount, 4, 3);
+    const original = originalGroups(it, pool);
+    const nativeOnly = acc.type === '信用卡' && acc.currency === 'TWD' && statementOriginal(it) != null;
+    const found = original.length ? original : subsetsSumming(day.filter((t) => !nativeOnly || !t.origCurrency), (t) => stmtAmount(t, acc), it.amount, 4, 3);
     if (found.length) suggestions.set(it.id, found);
   }
   pairs.sort((a, b) => (itemDate(a.item) ?? '').localeCompare(itemDate(b.item) ?? '') || a.item.rowNumber - b.item.rowNumber);
@@ -207,12 +252,12 @@ export function reconcile(snap: Pick<MoneySnapshot, 'txns' | 'statements' | 'sta
 }
 
 /** 找加總剛好等於 target 的組合（2 ~ maxSize 筆，最多 maxFound 組） */
-function subsetsSumming<T>(list: T[], val: (x: T) => number, target: number, maxSize: number, maxFound: number): T[][] {
+function subsetsSumming<T>(list: T[], val: (x: T) => number, target: number, maxSize: number, maxFound: number, matches = same): T[][] {
   const out: T[][] = [];
   const pick: T[] = [];
   const walk = (from: number, total: number) => {
     if (out.length >= maxFound) return;
-    if (pick.length >= 2 && same(total, target)) {
+    if (pick.length >= 2 && matches(total, target)) {
       out.push([...pick]);
       return;
     }
@@ -271,7 +316,7 @@ export function reconciledAccountsByTxn({ statements, statementItems }: Pick<Mon
 
 export function txnReconcileStatus(t: Txn, accounts: Account[], reconciled: ReadonlySet<string> | undefined): '已對帳' | '部分已對帳' | null {
   if (!reconciled?.size) return null;
-  const involved = accounts.filter((account) => canReconcile(account) && stmtAmount(t, account) !== 0);
+  const involved = accounts.filter((account) => canReconcile(account) && (stmtAmount(t, account) !== 0 || cardOriginal(t, account) != null));
   const done = involved.filter((account) => reconciled.has(account.name)).length;
   // （2026-12-15 使用者決定：只完成部分需對帳帳戶時顯示「部分已對帳」。）
   if (!done) return null;
@@ -298,7 +343,7 @@ export function storeForStatementText(txns: Txn[], text: string | null): string 
 }
 
 /** 帳單有、記帳沒有 → 補登的表單（日期、金額、帳單名稱帶好；認得的帳單名稱帶入店家和上次的分類） */
-export function itemToForm(snap: Pick<MoneySnapshot, 'txns'>, acc: Pick<Account, 'name' | 'type'>, item: StatementItem): EntryForm {
+export function itemToForm(snap: Pick<MoneySnapshot, 'txns'>, acc: Pick<Account, 'name' | 'type'> & Partial<Pick<Account, 'currency'>>, item: StatementItem): EntryForm {
   const d = itemDate(item);
   // 信用卡：正 = 刷卡（支出）、負 = 退款（負的支出）；其他：負 = 支出、正 = 收入
   const income = acc.type !== '信用卡' && item.amount > 0;
@@ -306,12 +351,14 @@ export function itemToForm(snap: Pick<MoneySnapshot, 'txns'>, acc: Pick<Account,
   const store = storeForStatementText(snap.txns, item.description);
   const kind = income ? '收入' : '支出';
   const category = store ? lastCategoryOfStore(snap.txns, store, kind) : null;
+  const original = acc.type === '信用卡' && acc.currency === 'TWD' && Number.isSafeInteger(item.amount) ? statementOriginal(item) : null;
   return {
     ...emptyForm(kind, d ? startOfDay(d) + 12 * 3600000 : Date.now()),
     account: acc.name,
     store,
     statementText: item.description,
-    cats: [{ category, amount }],
+    ...(original != null ? { origCurrency: item.origCurrency, twdAmount: Math.abs(item.amount), twdStatus: 'final' as const } : {}),
+    cats: [{ category, amount: original ?? amount }],
   };
 }
 

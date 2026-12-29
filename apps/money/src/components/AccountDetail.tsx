@@ -5,6 +5,7 @@ import {
   accountBalance,
   accountLabel,
   canReconcile,
+  cardOriginal,
   cardTxnStatus,
   checkDiff,
   defaultCloseDate,
@@ -72,7 +73,7 @@ export function AccountDetail({
     : statements[0] && !statements[0].doneAt ? statements[0].closeDate : defaultCloseDate(acc, todayKey());
   const payFrom = card && acc.autoPayAccount ? snap.accounts.find((a) => a.name === acc.autoPayAccount) : undefined;
   const checks = snap.balanceChecks.filter((c) => c.account === acc.name).reverse();
-  const txns = snap.txns.filter((t) => t.date.startsWith(month) && stmtAmount(t, acc) !== 0);
+  const txns = snap.txns.filter((t) => t.date.startsWith(month) && (stmtAmount(t, acc) !== 0 || cardOriginal(t, acc) != null));
   const back: Editing['back'] = { tab: 'accounts' };
   const byDay = new Map<string, typeof txns>();
   for (const t of txns) byDay.set(t.date, [...(byDay.get(t.date) ?? []), t]);
@@ -202,9 +203,10 @@ export function AccountDetail({
             <ul className="tx-list">
               {list.map((t) => {
                 const amt = stmtAmount(t, acc);
+                const original = t.twdAmount == null ? cardOriginal(t, acc) : null;
                 const status = card ? cardTxnStatus(snap, t, acc.name) : null;
                 // 帳戶的錢變多 = 綠；信用卡刷卡（欠款變多）= 紅
-                const more = card ? amt < 0 : amt > 0;
+                const more = card ? (original ?? amt) < 0 : amt > 0;
                 return (
                   <li key={t.id} className="tx-row" onClick={() => onEdit({ form: emptyForm(), txn: t, back })}>
                     <span className="muted small num">{t.dateOnly ? '' : toHHmm(t.time)}</span>
@@ -218,7 +220,7 @@ export function AccountDetail({
                     </div>
                     <div className={`tx-amt ${more ? 'amt-in' : 'amt-out'}`}>
                       {more ? '+' : '−'}
-                      {fmtMoney(Math.abs(amt), acc.currency)}
+                      {original != null ? <>{fmtMoney(Math.abs(original), t.origCurrency!)}<small className="muted"> 台幣未換算</small></> : fmtMoney(Math.abs(amt), acc.currency)}
                     </div>
                   </li>
                 );

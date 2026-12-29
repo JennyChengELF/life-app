@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { Account, MoneySnapshot, ParsedItem, StatementItem, Txn } from '@life/db';
+import type { Account, MoneySnapshot, ParsedItem, StatementFxChoice, StatementItem, Txn } from '@life/db';
 import {
   accountLabel,
   dueDateFor,
@@ -8,11 +8,15 @@ import {
   isStatementPaid,
   itemDate,
   itemToForm,
+  cardOriginal,
   NO_MATCH,
   parseStatementText,
   reconcile,
   statementPaid,
   stmtAmount,
+  statementFxPlan,
+  statementOriginal,
+  sameOriginal,
   txnTitle,
 } from '@life/db';
 import type { MoneyApi } from '../useMoney';
@@ -20,6 +24,12 @@ import type { Editing } from '../App';
 import { AmountInput } from './EntryEditor';
 
 const md = (d: string | null) => (d ? d.slice(5).replace('-', '/') : '');
+const originalText = (currency: string | null | undefined, amount: number) => `${currency ?? ''} ${amount.toLocaleString('zh-TW', { maximumFractionDigits: 10 })}`;
+const txnAmountText = (t: Txn, acc: Account) => {
+  const original = cardOriginal(t, acc);
+  return original != null && t.twdAmount == null ? `${originalText(t.origCurrency, original)}（台幣未換算）` : fmtMoney(stmtAmount(t, acc), acc.currency, false);
+};
+const fxKey = (item: StatementItem, txn: Txn) => `${item.id}:${txn.id}`;
 
 /** 帳單對帳（2026-11-18 確認） */
 export function ReconcileView({
@@ -48,15 +58,43 @@ export function ReconcileView({
   const others = snap.statements.filter((s) => s.account === acc.name).slice(-6);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pairing, setPairing] = useState<string | null>(null);
+  const [fxChoices, setFxChoices] = useState<Record<string, StatementFxChoice>>({});
+  const plans = useMemo(() => new Map(r.pairs.map((pair) => [pair.item.id, statementFxPlan(pair.item, pair.txns, acc)])), [r, acc]);
   const cur = acc.currency;
   const sumItems = items.reduce((a, i) => a + i.amount, 0);
 
-  const fix = (item: StatementItem, ids: string[]) => api.run((s) => s.setItemMatch(item, ids));
+  const reportRestore = (result: { restored: number; skipped: number } | undefined) => {
+    if (result && (result.restored || result.skipped)) api.showToast({ kind: 'info', text: `已恢復 ${result.restored} 筆對帳前金額${result.skipped ? `；${result.skipped} 筆已變更，保留目前的記帳金額` : ''}` });
+  };
+  const fix = async (item: StatementItem, ids: string[]) => {
+    const restore = !!item.fxHistory?.length && confirm('是否恢復這筆配對前的台幣金額及換算狀態？取消則保留目前金額。');
+    reportRestore(await api.run((s) => s.setItemMatch(item, ids, restore)));
+  };
+  const clearItems = async () => {
+    if (!confirm(`刪除這一期的 ${items.length} 筆帳單明細，重新貼？`)) return;
+    const restore = items.some((item) => item.fxHistory?.length) && confirm('是否一併恢復先前由帳單補入的台幣金額及換算狀態？取消則保留目前的記帳金額。');
+    reportRestore(await api.run((s) => s.deleteStatementItems(items, restore)));
+  };
+  const selectedChoice = (item: StatementItem, t: Txn, amount: number) => {
+    const choice = fxChoices[fxKey(item, t)] ?? item.fxKept?.[t.id];
+    return choice && choice.beforeAmount === (t.twdAmount ?? null) && choice.afterAmount === amount ? choice : undefined;
+  };
   const finish = async () => {
+    const pairs = r.pairs.map((p) => ({ item: p.item, txnIds: p.txns.map((t) => t.id), fxChoices: Object.fromEntries((plans.get(p.item.id)?.changes ?? []).flatMap((change) => {
+      const choice = selectedChoice(p.item, change.txn, change.amount);
+      return choice ? [[change.txn.id, choice]] : [];
+    })) }));
+    if (r.pairs.some((p) => plans.get(p.item.id)?.changes.some((change) => change.conflict && !selectedChoice(p.item, change.txn, change.amount)))) {
+      api.showToast({ kind: 'error', text: '請先選擇台幣金額有差異的交易要使用帳單金額或保留原金額' });
+      return;
+    }
     const st = stmt ?? (await api.run((s) => s.saveStatement(acc.name, closeDate)));
     if (!st) return;
-    const ok = await api.run((s) => s.finishReconcile(st, r.pairs.map((p) => ({ item: p.item, txnIds: p.txns.map((t) => t.id) }))).then(() => true));
-    if (ok) api.showToast({ kind: 'info', text: `對帳完成：配對 ${r.pairs.length} 筆${r.itemsOnly.length ? `，還有 ${r.itemsOnly.length} 筆帳單有、記帳沒有` : ''}` });
+    const updated = await api.run((s) => s.finishReconcile(st, pairs));
+    if (updated !== undefined) {
+      setFxChoices({});
+      api.showToast({ kind: 'info', text: `對帳完成：配對 ${r.pairs.length} 筆${updated ? `，補入 ${updated} 筆實際台幣金額` : ''}${r.itemsOnly.length ? `，還有 ${r.itemsOnly.length} 筆帳單有、記帳沒有` : ''}` });
+    }
   };
   const back: Editing['back'] = { tab: 'accounts' };
 
@@ -103,7 +141,7 @@ export function ReconcileView({
           {'  '}
           <button
             className="link small"
-            onClick={() => confirm(`刪除這一期的 ${items.length} 筆帳單明細，重新貼？（記帳的資料不受影響）`) && api.run((s) => s.deleteStatementItems(items))}
+            onClick={clearItems}
           >
             清除重貼
           </button>
@@ -127,17 +165,18 @@ export function ReconcileView({
                   <span className="grow">{it.description ?? '（沒有說明）'}</span>
                   <b className="num">{fmtMoney(it.amount, cur)}</b>
                 </div>
+                {statementOriginal(it) != null && <p className="hint">帳單原幣 {originalText(it.origCurrency, statementOriginal(it)!)}</p>}
                 {cancelled && <p className="hint">已取消配對</p>}
                 {sug.map((g, k) => (
                   <p className="hint" key={k}>
-                    💡 這 {g.length} 筆加起來剛好：{g.map((t) => `${txnTitle(t)} ${fmtMoney(stmtAmount(t, acc), cur, false)}`).join('＋')}{' '}
+                    💡 這 {g.length} 筆加起來剛好：{g.map((t) => `${txnTitle(t)} ${cardOriginal(t, acc) != null && statementOriginal(it) != null ? originalText(t.origCurrency, cardOriginal(t, acc)!) : txnAmountText(t, acc)}`).join('＋')}{' '}
                     <button className="link small" onClick={() => fix(it, g.map((t) => t.id))}>
                       一起配對
                     </button>
                   </p>
                 ))}
                 <div className="rc-actions">
-                  <button className="primary" onClick={() => onEdit({ form: itemToForm(snap, acc, it), back })}>
+                  <button className="primary" onClick={() => onEdit({ form: itemToForm(snap, acc, it), back, statementSupplement: true })}>
                     補登
                   </button>
                   <button onClick={() => setPairing(pairing === it.id ? null : it.id)}>配對⋯</button>
@@ -162,7 +201,7 @@ export function ReconcileView({
             </>
           )}
 
-          <details className="rc-done">
+          <details className="rc-done" open={r.pairs.some((p) => plans.get(p.item.id)?.changes.some((c) => c.txn.twdStatus !== 'final' || c.txn.twdAmount !== c.amount) || plans.get(p.item.id)?.reason) || undefined}>
             <summary>
               已配對 <span className="count">{r.pairs.length}</span>
             </summary>
@@ -176,18 +215,37 @@ export function ReconcileView({
                   </span>
                   <b className="num">{fmtMoney(p.item.amount, cur)}</b>
                 </div>
+                {statementOriginal(p.item) != null && <p className="hint">帳單原幣 {originalText(p.item.origCurrency, statementOriginal(p.item)!)}</p>}
                 <div className="rc-matched">
                   ↳{' '}
                   {p.txns.map((t) => (
                     <button key={t.id} className="link small" onClick={() => onEdit({ form: emptyForm(), txn: t, back })}>
                       {md(t.date)} {txnTitle(t)}
-                      {t.store ? `・${t.store}` : ''} {fmtMoney(stmtAmount(t, acc), cur, false)}
+                      {t.store ? `・${t.store}` : ''} {txnAmountText(t, acc)}
                     </button>
                   ))}
                   <button className="link small danger-text" onClick={() => fix(p.item, [NO_MATCH])}>
                     取消配對
                   </button>
                 </div>
+                {plans.get(p.item.id)?.reason && <p className="hint warn">{plans.get(p.item.id)!.reason}</p>}
+                {plans.get(p.item.id)?.changes.map((change) => {
+                  const t = change.txn, choice = selectedChoice(p.item, t, change.amount);
+                  return <div className="subbox statement-fx-preview" key={t.id}>
+                    <small>{txnTitle(t)} · {originalText(t.origCurrency, cardOriginal(t, acc)!)}</small>
+                    <p>{t.twdAmount == null ? '台幣尚未換算' : `${t.twdStatus === 'final' ? '原實際' : '預估'} ${fmtMoney(t.twdAmount, 'TWD')}`} → 帳單實際 {fmtMoney(change.amount, 'TWD')}
+                      {t.twdAmount != null && change.amount !== t.twdAmount && `（差額 ${change.amount > t.twdAmount ? '+' : '−'}${fmtMoney(Math.abs(change.amount - t.twdAmount), 'TWD')}）`}</p>
+                    {change.conflict && <label className="field">已有實際金額，請確認<select value={choice ? (choice.useStatement ? 'statement' : 'keep') : ''} onChange={(e) => {
+                      const value = e.target.value;
+                      setFxChoices((previous) => {
+                        const next = { ...previous }, key = fxKey(p.item, t);
+                        if (!value) delete next[key];
+                        else next[key] = { useStatement: value === 'statement', beforeAmount: t.twdAmount ?? null, afterAmount: change.amount };
+                        return next;
+                      });
+                    }}><option value="">請選擇</option><option value="statement">使用帳單實際金額</option><option value="keep">保留原實際金額</option></select></label>}
+                  </div>;
+                })}
               </div>
             ))}
           </details>
@@ -196,7 +254,7 @@ export function ReconcileView({
             <button className="primary" onClick={finish} disabled={api.busy}>
               完成對帳
             </button>
-            <span className="hint">完成時會記下配對結果、填上入帳日，並記住帳單名稱（下次補登自動帶入店家）</span>
+            <span className="hint">完成時會記下配對結果、填上入帳日及確認的實際台幣金額，並記住帳單名稱。</span>
           </div>
         </>
       )}
@@ -212,7 +270,7 @@ function TxnLine({ t, acc, onClick }: { t: Txn; acc: Account; onClick: () => voi
         {txnTitle(t)}
         {t.store && <small className="muted">・{t.store}</small>}
       </span>
-      <span className="num">{fmtMoney(stmtAmount(t, acc), acc.currency)}</span>
+      <span className="num rc-amount">{txnAmountText(t, acc)}</span>
     </div>
   );
 }
@@ -220,8 +278,13 @@ function TxnLine({ t, acc, onClick }: { t: Txn; acc: Account; onClick: () => voi
 /** 手動配對：從還沒配對的交易裡選（金額一樣的排前面），可以選好幾筆 */
 function PairPicker({ pool, acc, item, onPick }: { pool: Txn[]; acc: Account; item: StatementItem; onPick: (ids: string[]) => void }) {
   const [sel, setSel] = useState<string[]>([]);
-  const list = [...pool].sort((a, b) => Number(stmtAmount(b, acc) === item.amount) - Number(stmtAmount(a, acc) === item.amount) || a.time - b.time);
+  const original = statementOriginal(item);
+  const rank = (t: Txn) => original != null && t.origCurrency === item.origCurrency && cardOriginal(t, acc) != null && sameOriginal(cardOriginal(t, acc)!, original) ? 2 : stmtAmount(t, acc) === item.amount ? 1 : 0;
+  const list = [...pool].sort((a, b) => rank(b) - rank(a) || a.time - b.time);
   const total = sel.reduce((a, id) => a + stmtAmount(pool.find((t) => t.id === id)!, acc), 0);
+  const selected = pool.filter((t) => sel.includes(t.id));
+  const originalTotal = original != null && selected.every((t) => t.origCurrency === item.origCurrency && cardOriginal(t, acc) != null)
+    ? selected.reduce((sum, t) => sum + cardOriginal(t, acc)!, 0) : null;
   if (!list.length) return <p className="hint">沒有還沒配對的交易，請按「補登」</p>;
   return (
     <div className="subbox">
@@ -233,7 +296,7 @@ function PairPicker({ pool, acc, item, onPick }: { pool: Txn[]; acc: Account; it
             {txnTitle(t)}
             {t.store ? `・${t.store}` : ''}
           </span>
-          <span className="num">{fmtMoney(stmtAmount(t, acc), acc.currency, false)}</span>
+          <span className="num rc-amount">{txnAmountText(t, acc)}{cardOriginal(t, acc) != null && t.twdAmount != null && <small>{originalText(t.origCurrency, cardOriginal(t, acc)!)}</small>}</span>
         </label>
       ))}
       <div className="editor-actions">
@@ -241,8 +304,8 @@ function PairPicker({ pool, acc, item, onPick }: { pool: Txn[]; acc: Account; it
           配對 {sel.length || ''} 筆
         </button>
         {sel.length > 0 && (
-          <span className={`hint ${Math.abs(total - item.amount) < 0.005 ? '' : 'warn'}`}>
-            加總 {fmtMoney(total, acc.currency)}／帳單 {fmtMoney(item.amount, acc.currency)}
+          <span className={`hint ${(originalTotal != null && original != null ? sameOriginal(originalTotal, original) : Math.abs(total - item.amount) < 0.005) ? '' : 'warn'}`}>
+            {originalTotal != null && original != null ? `原幣加總 ${originalText(item.origCurrency, originalTotal)}／帳單 ${originalText(item.origCurrency, original)}` : `加總 ${fmtMoney(total, acc.currency)}／帳單 ${fmtMoney(item.amount, acc.currency)}`}
           </span>
         )}
       </div>

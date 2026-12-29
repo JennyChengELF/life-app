@@ -62,6 +62,8 @@ export interface Editing {
   /** 存好或取消後回到哪一頁（例：從對帳頁補登 → 回對帳頁） */
   back?: { tab: Tab };
   recurring?: { id: string; ruleId: string; dueDate: string; name: string };
+  /** 從實際帳單補登：國外手續費應依帳單獨立補登。 */
+  statementSupplement?: boolean;
 }
 
 /** 帳戶頁裡的哪一頁：帳戶明細、對帳、月底盤點（2026-11-18 第 3 輪） */

@@ -187,7 +187,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
   /** 目前第一筆分類是否仍是依店家自動帶入；使用者手動選過後清除。 */
   const [autoStoreCategory, setAutoStoreCategory] = useState<string | null>(null);
   /** 國外交易手續費（信用卡支出）：null = 自動（新增時國外店家就勾；修改時不勾） */
-  const [feeOnState, setFeeOnState] = useState<boolean | null>(() => (editing.copied ? false : null));
+  const [feeOnState, setFeeOnState] = useState<boolean | null>(() => (editing.copied || editing.statementSupplement ? false : null));
   /** 新的店家（還不在機構清單）先記在這裡，存檔時一起建立 */
   const [newForeign, setNewForeign] = useState(false);
   const [feeEdit, setFeeEdit] = useState<number | null>(null);

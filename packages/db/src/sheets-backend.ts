@@ -27,10 +27,10 @@ const RETRY_DELAYS = [2000, 5000, 10000, 20000, 30000];
 const READ_PARAMS = 'valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER';
 /** Google 建議避免太大的單次內容；集中控管，不能由各 APP 自行逐列呼叫。 */
 const MAX_BATCH_RANGES = 20;
-const MAX_WRITE_ITEMS = 500;
-const MAX_WRITE_BODY_CHARS = 1_500_000;
+export const MAX_WRITE_ITEMS = 500;
+export const MAX_WRITE_BODY_CHARS = 1_500_000;
 const MAX_APPEND_ROWS = 200;
-const WRITE_BATCH_DELAY_MS = 250;
+export const WRITE_BATCH_DELAY_MS = 250;
 
 /** A1 表示法中的工作表名稱（加單引號） */
 const q = (title: string) => `'${title.replace(/'/g, "''")}'`;

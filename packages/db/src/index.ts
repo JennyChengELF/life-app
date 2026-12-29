@@ -44,5 +44,6 @@ export * from './exchange-rates';
 export * from './budget';
 export * from './timeline';
 export * from './statement';
+export * from './statement-fx';
 export * from './money-reminders';
 export * from './money-recurring';

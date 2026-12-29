@@ -18,6 +18,8 @@ import { debtAllocatedAmounts, openRepaymentDebts, parseDebtDetails, repaymentIn
 import { expiryTrackingFrom, expiryTrackingValues, type ExpiryTracking } from './expiry-link';
 import { markExpiryPending, pendingExpiryRows, expiryEligible, planMoneyExpiry, retryMoneyExpiry, syncChangedExpirySources, syncExpiryCategorySettings, type ExpiryMoneyPlan } from './expiry-money';
 import { latestRecurringRules, readRecurringPeriod, readRecurringRule, recurringItems, validateRecurring, type RecurringInput, type RecurringItem, type RecurringPeriod, type RecurringRule } from './money-recurring';
+import { canRestoreStatementFx, cardOriginal, readStatementFxHistory, readStatementFxKept, statementFxPlan, type StatementFxChoice, type StatementFxHistory } from './statement-fx';
+import { MAX_WRITE_ITEMS, MAX_WRITE_BODY_CHARS, WRITE_BATCH_DELAY_MS } from './sheets-backend';
 
 // ───────────── 選項 ─────────────
 
@@ -350,6 +352,8 @@ export interface StatementItem extends RowRef {
   origAmount: number | null;
   /** 配對到的交易 id；[NO_MATCH] = 使用者取消配對 */
   matched: string[];
+  fxHistory?: StatementFxHistory[];
+  fxKept?: Record<string, StatementFxChoice>;
 }
 
 /** 盤點：某帳戶某一天結束時的實際餘額（信用卡是未繳金額，正數 = 欠款） */
@@ -2263,6 +2267,10 @@ export class MoneyStore {
       if (!str(v.closeDate)) p.push(r.errors.includes('closeDate') ? 'closeDate 格式看不懂' : '沒有填哪一期（closeDate 結帳日）');
       if (num(v.amount) == null) p.push(r.errors.includes('amount') ? '金額格式看不懂' : '沒有填金額');
       for (const k of ['date', 'postedDate', 'origAmount']) if (r.errors.includes(k)) p.push(`${k} 格式看不懂`);
+      const fxHistory = readStatementFxHistory(v.fxHistory);
+      if (fxHistory == null) p.push('外幣對帳的更新紀錄格式看不懂');
+      const fxKept = readStatementFxKept(v.fxKept);
+      if (fxKept == null) p.push('外幣對帳的保留金額紀錄格式看不懂');
       if (p.length) {
         issue('moneyStatementItems', r, p);
         continue;
@@ -2280,6 +2288,8 @@ export class MoneyStore {
         origCurrency: str(v.origCurrency)?.toUpperCase() ?? null,
         origAmount: num(v.origAmount),
         matched: (str(v.matched) ?? '').split(/[,，\s]+/).filter(Boolean),
+        ...(fxHistory?.length ? { fxHistory } : {}),
+        ...(fxKept && Object.keys(fxKept).length ? { fxKept } : {}),
       });
     }
     // 試算表直接貼的帳單明細：那一期還沒有帳單 → 自動建立
@@ -3337,42 +3347,188 @@ export class MoneyStore {
     );
   }
 
-  /** 刪除帳單明細（清除重貼） */
-  async deleteStatementItems(items: StatementItem[]) {
-    const now = Date.now();
-    if (items.length) await this.b.update('moneyStatementItems', items.map((i) => ({ rowNumber: i.rowNumber, values: { deletedAt: now, updatedAt: now }, expectId: i.id })));
+  /** 每個帳單明細的配對、台幣金額與恢復資訊一起寫入；依共用上限合併多個明細批次。 */
+  private async writeReconcileGroups(groups: TableWrite[][]) {
+    const batches: TableWrite[][] = [];
+    let batch = new Map<TableName, RowUpdate[]>(), count = 0, size = 0;
+    const flush = () => {
+      if (batch.size) batches.push([...batch].map(([table, update]) => ({ table, update })));
+      batch = new Map(); count = 0; size = 0;
+    };
+    for (const group of groups) {
+      const cells = group.reduce((n, write) => n + (write.update ?? []).reduce((sum, row) => sum + Object.keys(row.values).length, 0), 0);
+      // 保守估計 updateCells 包裝開銷，避免原子批次被底層再拆分。
+      const bytes = JSON.stringify(group).length + cells * 200;
+      if (cells > MAX_WRITE_ITEMS || bytes > MAX_WRITE_BODY_CHARS) throw new Error('單筆帳單配對資料過多，請減少同一筆配對的交易數量');
+      if (count + cells > MAX_WRITE_ITEMS || size + bytes > MAX_WRITE_BODY_CHARS) flush();
+      for (const write of group) {
+        if (!write.update?.length) continue;
+        const current = batch.get(write.table) ?? [];
+        current.push(...write.update);
+        batch.set(write.table, current);
+      }
+      count += cells; size += bytes;
+    }
+    flush();
+    if (!this.b.writeBatch && batches.length) throw new Error('資料來源不支援安全批次對帳');
+    for (const [index, writes] of batches.entries()) {
+      await this.b.writeBatch!(writes, { atomic: true });
+      if (index < batches.length - 1) await new Promise((resolve) => setTimeout(resolve, WRITE_BATCH_DELAY_MS));
+    }
+  }
+
+  private reconcileLock<T>(action: () => Promise<T>): Promise<T> {
+    const locks = globalThis.navigator?.locks;
+    return locks ? locks.request('life-money-reconcile', action) : action();
+  }
+
+  private currentStatementItem(snap: MoneySnapshot, item: StatementItem) {
+    const current = snap.statementItems.find((row) => row.id === item.id);
+    if (!current || current.account !== item.account || current.closeDate !== item.closeDate || current.amount !== item.amount ||
+      current.origCurrency !== item.origCurrency || current.origAmount !== item.origAmount || current.date !== item.date || current.postedDate !== item.postedDate ||
+      current.description !== item.description || current.matched.join(',') !== item.matched.join(',') ||
+      JSON.stringify(current.fxHistory ?? []) !== JSON.stringify(item.fxHistory ?? []) ||
+      JSON.stringify(current.fxKept ?? {}) !== JSON.stringify(item.fxKept ?? {})) throw new Error('帳單明細已變更，請重新整理再對帳');
+    return current;
+  }
+
+  private restoreStatementFx(snap: MoneySnapshot, item: StatementItem, restore: boolean, now: number) {
+    const txUpdates: RowUpdate[] = [], paymentUpdates: RowUpdate[] = [];
+    const acc = snap.accounts.find((a) => a.name === item.account);
+    let restored = 0, skipped = 0;
+    if (restore) for (const history of item.fxHistory ?? []) {
+      const txn = snap.txns.find((t) => t.id === history.txnId);
+      if (!acc || !txn || !canRestoreStatementFx(history, txn, acc) || (history.paymentId && history.beforeAmount == null)) {
+        skipped++;
+        continue;
+      }
+      txUpdates.push({ rowNumber: txn.rowNumber, expectId: txn.id, values: { twdAmount: history.beforeAmount, twdStatus: history.beforeStatus, updatedAt: now } });
+      const payment = txn.payments?.[0];
+      if (payment && history.paymentId) paymentUpdates.push({ rowNumber: payment.rowNumber, expectId: payment.id, values: { amount: history.beforeAmount, updatedAt: now } });
+      restored++;
+    }
+    return { restored, skipped, writes: [ { table: 'moneyTransactions' as const, update: txUpdates }, { table: 'moneyPayments' as const, update: paymentUpdates } ] };
+  }
+
+  /** 刪除帳單明細（清除重貼）；可選擇是否恢復先前自動補入的外幣金額。 */
+  async deleteStatementItems(items: StatementItem[], restoreFx = false) {
+    return this.reconcileLock(async () => {
+      if (!items.length) return { restored: 0, skipped: 0 };
+      const snap = await this.fresh(), now = Date.now();
+      let restored = 0, skipped = 0;
+      const groups = items.map((item) => {
+        const current = this.currentStatementItem(snap, item);
+        const result = this.restoreStatementFx(snap, current, restoreFx, now);
+        restored += result.restored; skipped += result.skipped;
+        return [...result.writes, { table: 'moneyStatementItems' as const, update: [{ rowNumber: current.rowNumber, values: { deletedAt: now, updatedAt: now }, expectId: current.id }] }];
+      });
+      await this.writeReconcileGroups(groups);
+      return { restored, skipped };
+    });
   }
 
   /** 手動配對 / 取消配對（txnIds = [NO_MATCH] 代表這一行不要自動配對；[] = 交給 APP 自動配對） */
-  async setItemMatch(item: StatementItem, txnIds: string[]) {
-    await this.b.update('moneyStatementItems', [{ rowNumber: item.rowNumber, values: { matched: txnIds.length ? txnIds.join(',') : null, updatedAt: Date.now() }, expectId: item.id }]);
+  async setItemMatch(item: StatementItem, txnIds: string[], restoreFx = false) {
+    return this.reconcileLock(async () => {
+      const snap = await this.fresh(), now = Date.now();
+      // 恢復自動配對的舊呼叫端可沿用取消前的明細；仍核對其餘資料及恢復紀錄。
+      const stored = snap.statementItems.find((row) => row.id === item.id);
+      const restoring = !txnIds.length && !item.matched.length && stored?.matched.join(',') === NO_MATCH;
+      const current = this.currentStatementItem(snap, restoring ? { ...item, matched: [NO_MATCH] } : item);
+      const want = txnIds.join(',');
+      if (want === current.matched.join(',')) return { restored: 0, skipped: 0 };
+      if (txnIds.length && !txnIds.includes(NO_MATCH)) {
+        const acc = snap.accounts.find((a) => a.name === current.account);
+        const occupied = new Set(snap.statementItems.filter((row) => row.account === current.account && row.id !== current.id).flatMap((row) => row.matched));
+        const byId = new Map(snap.txns.map((txn) => [txn.id, txn]));
+        if (!acc || new Set(txnIds).size !== txnIds.length || txnIds.some((id) => {
+          const txn = byId.get(id);
+          return !txn || occupied.has(id) || (accountDelta(txn, acc.name, acc.currency) === 0 && cardOriginal(txn, acc) == null);
+        })) throw new Error('交易已變更或已配對其他帳單，請重新整理');
+      }
+      const result = this.restoreStatementFx(snap, current, restoreFx, now);
+      await this.writeReconcileGroups([[...result.writes, { table: 'moneyStatementItems', update: [{ rowNumber: current.rowNumber,
+        values: { matched: want || null, ...(current.fxHistory?.length ? { fxHistory: null } : {}), ...(current.fxKept ? { fxKept: null } : {}), updatedAt: now }, expectId: current.id }] }]]);
+      return { restored: result.restored, skipped: result.skipped };
+    });
   }
 
   /**
    * 完成對帳：把配對結果（含 APP 自動配對的）寫進帳單明細；交易填上入帳日；
    * 交易沒有帳單名稱的，填上帳單的說明（之後補登同一個名稱會自動帶入店家，2026-11-18 確認）
    */
-  async finishReconcile(stmt: Statement, pairs: { item: StatementItem; txnIds: string[] }[]) {
-    const snap = await this.fresh();
-    const now = Date.now();
-    const itemUs: RowUpdate[] = [];
-    const txUs = new Map<string, RowUpdate>();
-    for (const { item, txnIds } of pairs) {
-      const want = txnIds.join(',');
-      if (item.matched.join(',') !== want) itemUs.push({ rowNumber: item.rowNumber, values: { matched: want || null, updatedAt: now }, expectId: item.id });
-      for (const id of txnIds) {
-        const t = snap.txns.find((x) => x.id === id);
-        if (!t) continue;
-        const v: RowValues = {};
-        const posted = item.postedDate ?? item.date;
-        if (posted && t.postedDate !== posted) v.postedDate = posted;
-        if (!t.statementText && item.description && txnIds.length === 1) v.statementText = item.description;
-        if (Object.keys(v).length) txUs.set(t.id, { rowNumber: t.rowNumber, values: { ...v, updatedAt: now }, expectId: t.id });
+  async finishReconcile(stmt: Statement, pairs: { item: StatementItem; txnIds: string[]; fxChoices?: Record<string, StatementFxChoice> }[]) {
+    return this.reconcileLock(async () => {
+      const snap = await this.fresh(), now = Date.now();
+      const currentStmt = snap.statements.find((row) => row.id === stmt.id);
+      const acc = snap.accounts.find((a) => a.name === stmt.account);
+      if (!currentStmt || !acc || currentStmt.account !== stmt.account || currentStmt.closeDate !== stmt.closeDate) throw new Error('帳單已變更，請重新整理');
+      const byTxn = new Map(snap.txns.map((txn) => [txn.id, txn]));
+      const used = new Set<string>();
+      const matchedItems = new Map<string, Set<string>>();
+      for (const item of snap.statementItems) {
+        if (item.account !== acc.name) continue;
+        for (const id of item.matched) {
+          const matches = matchedItems.get(id) ?? new Set<string>();
+          matches.add(item.id);
+          matchedItems.set(id, matches);
+        }
       }
-    }
-    if (itemUs.length) await this.b.update('moneyStatementItems', itemUs);
-    if (txUs.size) await this.b.update('moneyTransactions', [...txUs.values()]);
-    await this.b.update('moneyStatements', [{ rowNumber: stmt.rowNumber, values: { doneAt: now, updatedAt: now }, expectId: stmt.id }]);
+      const groups: TableWrite[][] = [];
+      let updated = 0;
+      for (const { item: savedItem, txnIds, fxChoices } of pairs) {
+        const item = this.currentStatementItem(snap, savedItem);
+        if (item.account !== stmt.account || item.closeDate !== stmt.closeDate || !txnIds.length || item.matched.includes(NO_MATCH)) throw new Error('帳單配對已變更，請重新整理');
+        const txns = txnIds.map((id) => {
+          const txn = byTxn.get(id);
+          if (!txn || used.has(id) || [...(matchedItems.get(id) ?? [])].some((match) => match !== item.id) ||
+            (accountDelta(txn, acc.name, acc.currency) === 0 && cardOriginal(txn, acc) == null)) throw new Error('記帳配對已變更，請重新整理');
+          used.add(id);
+          return txn;
+        });
+        const plan = statementFxPlan(item, txns, acc);
+        const changes = new Map(plan.changes.map((change) => [change.txn.id, change]));
+        const history = new Map((item.fxHistory ?? []).map((entry) => [entry.txnId, entry]));
+        const kept = { ...item.fxKept };
+        const txUs: RowUpdate[] = [], paymentUs: RowUpdate[] = [];
+        for (const txn of txns) {
+          const values: RowValues = {};
+          const posted = item.postedDate ?? item.date;
+          if (posted && txn.postedDate !== posted) values.postedDate = posted;
+          if (!txn.statementText && item.description && txnIds.length === 1) values.statementText = item.description;
+          const change = changes.get(txn.id);
+          if (change?.conflict) {
+            const choice = fxChoices?.[txn.id] ?? kept[txn.id];
+            if (!choice || choice.beforeAmount !== (txn.twdAmount ?? null) || choice.afterAmount !== change.amount) throw new Error('已有實際台幣金額和帳單不同，請確認採用帳單或保留原金額');
+            if (!choice.useStatement) { changes.delete(txn.id); kept[txn.id] = choice; }
+            else delete kept[txn.id];
+          } else if (change) delete kept[txn.id];
+          if (change && changes.has(txn.id) && (txn.twdAmount !== change.amount || txn.twdStatus !== 'final')) {
+            const previous = history.get(txn.id);
+            const payment = txn.payments?.[0];
+            history.set(txn.id, { txnId: txn.id,
+              beforeAmount: previous && canRestoreStatementFx(previous, txn, acc) ? previous.beforeAmount : txn.twdAmount ?? null,
+              beforeStatus: previous && canRestoreStatementFx(previous, txn, acc) ? previous.beforeStatus : txn.twdStatus ?? null,
+              afterAmount: change.amount, currency: txn.origCurrency!, originalAmount: cardOriginal(txn, acc)!, paymentId: payment?.id ?? null });
+            values.twdAmount = change.amount;
+            values.twdStatus = 'final';
+            if (payment && payment.amount !== change.amount) paymentUs.push({ rowNumber: payment.rowNumber, values: { amount: change.amount, updatedAt: now }, expectId: payment.id });
+            updated++;
+          }
+          if (Object.keys(values).length) txUs.push({ rowNumber: txn.rowNumber, values: { ...values, updatedAt: now }, expectId: txn.id });
+        }
+        const values: RowValues = {};
+        if (item.matched.join(',') !== txnIds.join(',')) values.matched = txnIds.join(',');
+        const nextHistory = [...history.values()];
+        if (JSON.stringify(nextHistory) !== JSON.stringify(item.fxHistory ?? [])) values.fxHistory = nextHistory.length ? JSON.stringify(nextHistory) : null;
+        if (JSON.stringify(kept) !== JSON.stringify(item.fxKept ?? {})) values.fxKept = Object.keys(kept).length ? JSON.stringify(kept) : null;
+        groups.push([{ table: 'moneyStatementItems', update: Object.keys(values).length ? [{ rowNumber: item.rowNumber, values: { ...values, updatedAt: now }, expectId: item.id }] : [] },
+          { table: 'moneyTransactions', update: txUs }, { table: 'moneyPayments', update: paymentUs }]);
+      }
+      await this.writeReconcileGroups(groups);
+      await this.b.update('moneyStatements', [{ rowNumber: currentStmt.rowNumber, values: { doneAt: now, updatedAt: now }, expectId: currentStmt.id }]);
+      return updated;
+    });
   }
 
   // ── 盤點（2026-11-18 確認：只輸入實際餘額，有差額也可以先完成；APP 不自動調整） ──
