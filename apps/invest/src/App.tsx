@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   addSharedOrganization, AuthError, blankAsset, blankInvestEvent, dividendEligibility, dividendEstimate, fmtMoney, GoogleAuth, INVEST_KINDS, InvestMoney, investDate,
-  investPortfolio, investRealizedResults, investmentsForMoney, isInvestmentCashBatch, canRebate, loadBrokerSettings, loadSharedOrganizations, saveBrokerSettings, LocalBackend, parseDateText, SheetsBackend, todayKey, txnCurrency,
-  type BrokerSettings, type BrokerSettingsChange, type InvestAsset, type InvestEvent, type InvestSnapshot, type MoneySnapshot, type SharedOrganization, type Txn,
+  investPortfolio, investRealizedResults, investmentsForMoney, isInvestmentCashBatch, canRebate, planEventDraft, planReminders, loadBrokerSettings, loadSharedOrganizations, saveBrokerSettings, LocalBackend, parseDateText, SheetsBackend, todayKey, txnCurrency,
+  type BrokerSettings, type BrokerSettingsChange, type InvestAsset, type InvestEvent, type InvestPlan, type InvestSnapshot, type MoneySnapshot, type PlanInput, type PlanItem, type SharedOrganization, type Txn,
 } from '@life/db';
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
@@ -14,6 +14,7 @@ import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import { BrokerSettingsView } from './BrokerSettingsView';
 import { CashBatch } from './CashBatch';
+import { InvestmentPlans, planStatusText } from './InvestmentPlans';
 import { RebateForm, RebateSummary } from './RebateForm';
 import { InvestmentCategorySettings } from './InvestmentCategorySettings';
 import { dividendHint, Editor } from './Editor';
@@ -64,7 +65,8 @@ export function App() {
   const [tab, setTab] = useState<Tab>(viaMoney || oldMoney || requestedEvent ? 'add' : requestedAsset ? 'more' : 'calendar');
   const [statsTab, setStatsTab] = useState<StatsTab>('持有成分');
   const [realizedAssetId, setRealizedAssetId] = useState('');
-  const [addMode, setAddMode] = useState<'investment' | 'cash' | null>(viaMoney || oldMoney || requestedEvent ? 'investment' : null);
+  const [addMode, setAddMode] = useState<'investment' | 'cash' | 'plans' | null>(viaMoney || oldMoney || requestedEvent ? 'investment' : null);
+  const [planDraft, setPlanDraft] = useState<InvestEvent | null>(null);
   const [batchVersion, setBatchVersion] = useState(0);
   const [day, setDay] = useState(date);
   const [event, setEvent] = useState<InvestEvent | null>(null);
@@ -72,7 +74,7 @@ export function App() {
   const [asset, setAsset] = useState<InvestAsset | null>(null);
   const [organizations, setOrganizations] = useState<SharedOrganization[]>([]);
   const [assetId, setAssetId] = useState(requestedAsset);
-  const [morePage, setMorePage] = useState<'assets' | 'brokers' | 'categories' | 'data' | null>(requestedAsset ? 'assets' : null);
+  const [morePage, setMorePage] = useState<'assets' | 'plans' | 'brokers' | 'categories' | 'data' | null>(requestedAsset ? 'assets' : null);
   const [status, setStatus] = useState<'loading' | 'connect' | 'ready' | 'error'>('loading');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -165,7 +167,7 @@ export function App() {
   }, [tab, Boolean(snap)]);
 
   const open = (row: InvestEvent) => {
-    setEvent(row); setRebateFor(''); setTab('add'); setAddMode('investment');
+    setEvent(row); setPlanDraft(null); setRebateFor(''); setTab('add'); setAddMode('investment');
     if (investDate(row)) setDay(investDate(row));
     if (needsMoney(row, snap?.assets ?? []) && !money) void run(async () => { await loadMoney(); });
   };
@@ -174,6 +176,7 @@ export function App() {
   };
   const after = async (id: string, warning?: string) => {
     await load();
+    setPlanDraft(null);
     if (warning) { setNotice(warning); return; }
     if (viaMoney && !oldMoney) {
       const row = (await store.load(true)).events.find((x) => x.id === id);
@@ -234,6 +237,42 @@ export function App() {
       catch (error) { throw new Error(`折讓已儲存，但券商預設比例沒有更新：${error instanceof Error ? error.message : String(error)}`); }
     }
   });
+  const openPlans = () => {
+    setEvent(null); setPlanDraft(null); setTab('add'); setAddMode('plans');
+    if (!money) void run(async () => { await loadMoney(); });
+  };
+  const savePlan = async (plan: PlanInput, existing?: InvestPlan) => {
+    let saved = false;
+    await run(async () => {
+      await store.savePlan(plan, existing);
+      saved = true;
+      await load();
+      setNotice('已儲存投資計畫。');
+    });
+    return saved;
+  };
+  const linkPlan = async (row: InvestEvent, seriesId: string, periodId?: string) => {
+    let saved = false;
+    await run(async () => {
+      await store.linkPlan(row.id, seriesId, periodId);
+      saved = true;
+      await load();
+      setNotice('已連結投資計畫。');
+    });
+    return saved;
+  };
+  const registerPlan = (plan: InvestPlan, item?: PlanItem) => void run(async () => {
+    const ledger = money ?? await loadMoney();
+    const planned = snap?.assets.find((row) => row.id === plan.asset);
+    const account = ledger.accounts.find((row) => row.id === plan.accountId && !row.archived);
+    const tradeDate = item?.dueDate ?? todayKey();
+    const draft = { ...blankInvestEvent('buy', tradeDate), ...planEventDraft(plan, planned, tradeDate, item?.id) };
+    setEvent(null); setRebateFor(''); setDay(tradeDate);
+    setPlanDraft({ ...draft, cashAccount: account?.currency === draft.cashCurrency ? account.name : '' });
+    setEditorVersion((n) => n + 1);
+    setTab('add'); setAddMode('investment');
+    window.scrollTo(0, 0);
+  });
   const remove = (row: InvestEvent) => {
     if (!window.confirm(row.moneyMode === 'generated' ? '刪除投資及連動記帳？' : '刪除這筆投資紀錄？')) return;
     void run(async () => {
@@ -273,7 +312,8 @@ export function App() {
   const linkedTxn = oldTxn ?? money?.txns.find((txn) => txn.id === event?.moneyId);
   const moneyGroup = linkedTxn ? investmentsForMoney(active, linkedTxn.id) : [];
   const oldCategory = oldTxn?.lines.find((line) => line.kind === '收入')?.category;
-  const editor = event ?? {
+  const reminders = snap ? planReminders({ ...snap, events: active }) : [];
+  const editor = event ?? planDraft ?? {
     ...blankInvestEvent(oldTxn?.direction === '入' ? oldCategory?.includes('配息') ? 'dividend' : 'redeem' : 'buy', oldMoney ? '' : day),
     cashDate: oldTxn?.date ?? (viaMoney ? day : ''), cashAmount: oldTxn?.direction === '入' ? oldTxn.amount : null, cashAccount: oldTxn?.account ?? '',
     cashCurrency: money?.accounts.find((a) => a.name === oldTxn?.account)?.currency ?? 'TWD',
@@ -281,7 +321,10 @@ export function App() {
   const eventAsset = snap?.assets.find((row) => row.id === event?.asset);
   const rebateSource = event && (event.kind === 'rebate' ? active.find((row) => row.id === event.sourceEvent)
     : rebateFor === event.id && canRebate(event, eventAsset) ? event : undefined);
+  const plansView = snap && <InvestmentPlans snap={snap} money={money} brokers={brokers} busy={busy} onSave={savePlan} onLink={linkPlan} onRegister={registerPlan} onOpen={open}
+    onSkip={(item, skipped) => void run(async () => { await store.skipPlanPeriod(item.id, skipped); await load(); })} />;
   const changeTab = (next: Tab) => {
+    setPlanDraft(null);
     setRebateFor('');
     setTab(next);
     setAsset(null);
@@ -311,23 +354,30 @@ export function App() {
         <div className="invest-actions" key={e.id}><span>{isInvestmentCashBatch(e.moneyId) ? '合併記帳'
           : `${INVEST_KINDS[e.kind]} · ${snap.assets.find((a) => a.id === e.asset)?.symbol ?? ''}`}</span>
           <button className="btn" disabled={busy} onClick={() => retry(e)}>重試{e.removePending ? '刪除' : '同步'}</button></div>)}</section>}
+      {/* （2026-12-29 使用者決定：到期前依各計畫設定提醒，逾期持續提醒至完成或跳過。） */}
+      {reminders.length > 0 && !viaMoney && !oldMoney && (tab === 'calendar' || (tab === 'add' && !addMode)) && <div className="invest-plan-reminders">
+        {reminders.map((item) => <button type="button" key={item.id} className="msg warn with-icon" onClick={openPlans}><Icon name="calendar" size={18} className="inline-icon" />
+          <span>{item.plan.name} · {item.dueDate} {planStatusText[item.status]} · 預計扣款 {fmtMoney(item.plan.amount + item.plan.fee, item.plan.currency)}</span></button>)}
+      </div>}
       {tab === 'add' && <>
         {!addMode && <div className="invest-add-menu">
           <WeekDateStrip selected={day} setDate={setDay} />
           <h2>新增投資紀錄</h2>
           <div className="entry-card-grid">
           <button type="button" disabled={busy} onClick={() => {
-            setEvent(null); setEditorVersion((n) => n + 1); setAddMode('investment');
+            setEvent(null); setPlanDraft(null); setEditorVersion((n) => n + 1); setAddMode('investment');
             if (!money) void run(async () => { await loadMoney(); });
           }}><Icon name="trend" /><b>新增投資</b><small>填寫股票、基金或保單交易</small></button>
           <button type="button" disabled={busy} onClick={() => {
             setEvent(null); setAddMode('cash');
             if (!money) void run(async () => { await loadMoney(); });
           }}><Icon name="wallet" /><b>產生記帳</b><small>合併扣款或連到既有記帳</small></button>
+          <button type="button" disabled={busy} onClick={openPlans}><Icon name="calendar" /><b>投資計畫</b><small>定期定額與定額不定期</small></button>
           </div>
         </div>}
         {addMode && !viaMoney && !oldMoney && !event &&
-          <button type="button" className="link more-back" onClick={() => setAddMode(null)}><Icon name="left" size={18} /> 更換項目</button>}
+          <button type="button" className="link more-back" onClick={() => { setPlanDraft(null); setAddMode(null); }}><Icon name="left" size={18} /> 更換項目</button>}
+        {addMode === 'plans' && plansView}
         {addMode === 'cash' && <CashBatch key={batchVersion} snap={snap} money={money} busy={busy}
           onLoadMoney={() => void run(async () => { await loadMoney(); })}
           onCancel={() => setAddMode(null)}
@@ -403,6 +453,7 @@ export function App() {
           onCancel={() => {
             setEvent(null);
             if (oldMoney) setEditorVersion((n) => n + 1);
+            else if (planDraft) { setPlanDraft(null); setAddMode('plans'); }
             else if (event || viaMoney) setTab('calendar');
             else setAddMode(null);
           }}
@@ -430,6 +481,10 @@ export function App() {
       {tab === 'more' && <>
         {!morePage && <nav className="app-menu-rows" aria-label="更多功能">
           <MoreMenuRow icon="trend" title="標的與保單" detail="股票、基金和保單持有紀錄" onClick={() => setMorePage('assets')} />
+          <MoreMenuRow icon="calendar" title="投資計畫" detail="定期定額與定額不定期，扣款週期與提醒" onClick={() => {
+            setMorePage('plans');
+            if (!money) void run(async () => { await loadMoney(); });
+          }} />
           <MoreMenuRow icon="bank" title="券商設定" detail="預設交割帳戶與手續費折讓比例" onClick={() => {
             setMorePage('brokers');
             if (!money) void run(loadMoney);
@@ -448,6 +503,7 @@ export function App() {
           ? <AssetDetail key={selectedAsset.id} asset={selectedAsset} position={positions.positions.get(selectedAsset.id)} day={day}
             snap={snap} shortages={positions.shortages} onOpen={open} onEdit={() => setAsset(selectedAsset)} onBack={() => setAssetId('')} />
           : <AssetDirectory assets={snap.assets} positions={positions.positions} onOpen={openAsset} onNew={() => setAsset({ ...blankAsset })} />)}
+        {morePage === 'plans' && plansView}
         {morePage === 'brokers' && (money
           ? <BrokerSettingsView brokers={brokers} assets={snap.assets} accounts={money.accounts} busy={busy} onSave={(changes) => void run(async () => {
             await storeBrokers(changes);

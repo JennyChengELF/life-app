@@ -2,6 +2,7 @@ import type { Backend, RowUpdate, RowValues, TableRow } from './backend';
 import { ConflictError } from './backend';
 import { newId } from './ids';
 import { roundMoney } from './money';
+import { latestPlans, planItems, planValues, readPlan, readPlanPeriod, validatePlan, validatePlanLink, type InvestPlan, type PlanInput, type PlanItem, type PlanPeriod } from './invest-plans';
 import { rebateAdjustments, validateRebates } from './invest-rebate';
 import { parseDateText, todayKey } from './time';
 
@@ -66,6 +67,9 @@ export interface InvestEvent {
   dividendFeeCategory: string;
   /** 手續費折讓所屬的原股票交易 */
   sourceEvent: string;
+  /** 所屬投資計畫及原定期別 */
+  planId: string;
+  planPeriodId: string;
   note: string;
 }
 
@@ -81,7 +85,7 @@ export function blankInvestEvent(kind: InvestKind = 'buy', date = todayKey()): I
     cashAmount: null, cashCurrency: 'TWD', fx: null, fxSource: '', fxDate: '', fee: null, feeCurrency: '',
     tax: null, healthFee: null, externalFee: null,
     eligible: null, perUnit: null, cashAccount: '', category: '', moneyId: '', moneyMode: '', pending: false,
-    removePending: false, cashBatchDetails: '', dividendFeeCategory: '', sourceEvent: '', note: '',
+    removePending: false, cashBatchDetails: '', dividendFeeCategory: '', sourceEvent: '', planId: '', planPeriodId: '', note: '',
   };
 }
 
@@ -369,7 +373,7 @@ export function validateInvest(e: InvestEvent, assets: InvestAsset[]) {
   }
 }
 
-export interface InvestSnapshot { assets: InvestAsset[]; events: InvestEvent[] }
+export interface InvestSnapshot { assets: InvestAsset[]; events: InvestEvent[]; plans: InvestPlan[]; planPeriods: PlanPeriod[] }
 
 function missingField(row: TableRow, field: string) {
   const raw = row.raw[field];
@@ -471,7 +475,8 @@ export class InvestStore {
   }
 
   private async loadNow(includeRemoved: boolean): Promise<InvestSnapshot> {
-    const [assets, events] = await Promise.all([this.backend.read('investAssets'), this.backend.read('investEvents')]);
+    const [assets, events, plans, periods] = await Promise.all([this.backend.read('investAssets'), this.backend.read('investEvents'),
+      this.backend.read('investPlans'), this.backend.read('investPlanPeriods')]);
     const activeAssets = await this.readAssets(assets);
     const now = Date.now();
     // 畫面預設幣別不是舊交易可用的推算依據，補登只採用標的表實際填寫的幣別。
@@ -487,6 +492,8 @@ export class InvestStore {
       assets: activeAssets,
       events: events.filter(isActive).map(({ values }) => fromRow(blankInvestEvent('buy', ''), values))
         .filter((e) => e.id && e.asset && (includeRemoved || !e.removePending)),
+      plans: plans.filter(isActive).flatMap((row) => readPlan(row) ?? []),
+      planPeriods: periods.filter(isActive).flatMap((row) => readPlanPeriod(row) ?? []),
     };
   }
 
@@ -523,17 +530,77 @@ export class InvestStore {
   }
 
   async saveEvent(event: InvestEvent) {
-    const { assets, events } = await this.load();
+    const snap = await this.load();
+    const { assets, events } = snap;
     validateInvest(event, assets);
     // 改原交易的標的或手續費時，已登記的折讓也要仍然成立。
     const rebates = event.kind === 'rebate' ? [event] : events.filter((e) => e.kind === 'rebate' && e.sourceEvent === event.id && event.id);
     if (rebates.length && !event.removePending) validateRebates(rebates, assets, [...events.filter((e) => e.id !== event.id), event]);
+    const stored = events.find((e) => e.id === event.id);
+    if (!event.removePending && (event.planId !== (stored?.planId ?? '') || event.planPeriodId !== (stored?.planPeriodId ?? '') ||
+      (event.planId && event.asset !== stored?.asset))) {
+      const item = validatePlanLink(event, snap);
+      if (item) await this.keepPlanPeriod(item, false);
+    }
     const asset = assets.find((item) => item.id === event.asset);
     const inferred = event.fxSource === 'inferred' && asset ? investPurchaseAmounts(event, asset).inferredFx : null;
     const values = event.fxSource === 'inferred'
       ? { ...event, fx: inferred, fxSource: inferred == null ? '' : 'inferred', fxDate: '' }
       : event;
     return this.save('investEvents', { ...values });
+  }
+
+  private planLock<T>(action: () => Promise<T>): Promise<T> {
+    const locks = globalThis.navigator?.locks;
+    return locks ? locks.request('life-invest-plans', action) : action();
+  }
+
+  /** 期別先留下紀錄，之後計畫改了或買進刪除，原期別仍可恢復待處理。 */
+  private async keepPlanPeriod(item: PlanItem, skipped: boolean) {
+    const now = Date.now();
+    if (!item.period) {
+      await this.backend.append('investPlanPeriods', [{ id: item.id, planId: item.plan.id, seriesId: item.plan.seriesId, dueDate: item.dueDate, skipped, createdAt: now, updatedAt: now }]);
+    } else if (item.period.skipped !== skipped) {
+      await this.backend.update('investPlanPeriods', [{ rowNumber: item.period.rowNumber, expectId: item.id, values: { skipped, updatedAt: now } }]);
+    }
+  }
+
+  /** （2026-12-29 使用者決定：修改只影響今天起尚未處理的期別，歷史保留。） */
+  async savePlan(input: PlanInput, existing?: InvestPlan) {
+    return this.planLock(async () => {
+      const { assets, plans } = await this.load();
+      const asset = assets.find((item) => item.id === input.asset);
+      validatePlan(input, asset?.kind);
+      if (!asset) throw new Error('請選擇投資標的');
+      if (existing && !latestPlans(plans).some((plan) => plan.id === existing.id)) throw new Error('投資計畫已變更，請重新整理');
+      const now = Date.now(), id = newId(now);
+      // 開始日早於今天時沿用原週期推算，但只從今天起產生期別，避免一次出現大量逾期。
+      await this.backend.append('investPlans', [{ ...planValues(input), id, seriesId: existing?.seriesId ?? id, effectiveDate: todayKey(), createdAt: now, updatedAt: now }]);
+      return existing?.seriesId ?? id;
+    });
+  }
+
+  async skipPlanPeriod(id: string, skipped = true) {
+    return this.planLock(async () => {
+      const item = planItems(await this.load()).find((row) => row.id === id);
+      if (!item) throw new Error('計畫期別已變更，請重新整理');
+      if (item.event) throw new Error('這一期已有買進紀錄');
+      await this.keepPlanPeriod(item, skipped);
+    });
+  }
+
+  /** 把既有買進歸入計畫（可指定期別），不改動交易與記帳內容。 */
+  async linkPlan(eventId: string, planId: string, planPeriodId = '') {
+    return this.planLock(async () => {
+      const snap = await this.load();
+      const event = snap.events.find((row) => row.id === eventId);
+      if (!event || (event.planId && event.planId !== planId)) throw new Error('請選擇尚未歸入計畫的買進紀錄');
+      const item = validatePlanLink({ ...event, planId, planPeriodId }, snap);
+      if (item) await this.keepPlanPeriod(item, false);
+      const row = (await this.backend.read('investEvents')).find((r) => r.values.id === eventId && isActive(r));
+      if (!row) throw new ConflictError();
+      await this.backend.update('investEvents', [{ rowNumber: row.rowNumber, expectId: eventId, values: { planId, planPeriodId: planPeriodId || null, updatedAt: Date.now() } }]);
+    });
   }
 
   /** 同一次入帳的折讓一起新增，不會只存一部分。 */

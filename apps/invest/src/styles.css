@@ -92,3 +92,24 @@
 .invest-rebate-shares label { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
 .invest-rebate-shares input { flex: 0 0 110px; width: 110px; text-align: end; }
 .invest-rebate-sources small, .invest-rebate-shares small { display: block; color: var(--muted); }
+.invest-plan-heading, .invest-plan-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.invest-plan-heading h2 { margin: 0; }
+.invest-plan-row { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.invest-plan-row:last-child { border-bottom: 0; }
+.invest-plan-row > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.invest-plan-row small { display: block; margin-top: 3px; color: var(--muted); }
+.invest-plan-row small.invest-plan-overdue { color: var(--danger); }
+.invest-plan-row small.invest-plan-due, .invest-plan-row small.invest-plan-upcoming { color: var(--warn); }
+.invest-plan-row small.invest-plan-completed { color: var(--ok); }
+.invest-plan-row > .btn { flex-shrink: 0; }
+.invest-plan-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.invest-plan-days { margin-top: 6px; }
+.invest-plan-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 6px; max-width: 420px; }
+.invest-plan-month .chip { padding: 6px 0; justify-content: center; text-align: center; }
+.invest-plan-reminders { display: grid; gap: 6px; margin-bottom: 10px; }
+.invest-plan-reminders button { width: 100%; }
+@media (max-width: 520px) {
+  .invest-plan-row:has(.invest-plan-buttons) { flex-wrap: wrap; }
+  .invest-plan-buttons { width: 100%; }
+  .invest-plan-buttons .btn { min-height: 44px; }
+}

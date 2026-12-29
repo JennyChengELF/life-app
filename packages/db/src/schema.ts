@@ -39,7 +39,8 @@
 // 38：信用卡可指定自動扣款帳戶（2026-12-24）
 // 39：使用追蹤獨立試算表，記帳明細可連到物品（2026-12-24）
 // 42：股票手續費折讓連到原交易；券商機構保存預設交割帳戶與折讓比例（2026-12-29）
-export const SCHEMA_VERSION = 42;
+// 43：投資計畫、計畫期別，投資交易可歸入計畫（2026-12-29）
+export const SCHEMA_VERSION = 43;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -274,6 +275,43 @@ export const TABLES = {
       { name: 'cashBatchDetails', type: 'text', label: '合併記帳待同步資料（APP 管理）' },
       { name: 'dividendFeeCategory', type: 'text', label: '產生現金股利記帳時的匯費分類（APP 管理）' },
       { name: 'sourceEvent', type: 'text', label: '手續費折讓所屬的原股票交易編號（investEvents.id）' },
+      { name: 'planId', type: 'text', label: '所屬投資計畫（investPlans.seriesId）' },
+      { name: 'planPeriodId', type: 'text', label: '所屬計畫期別（investPlanPeriods.id）' },
+    ],
+  },
+  investPlans: {
+    file: 'invest', description: '投資計畫的設定歷史；修改會新增版本，保留過往期別。建議在 APP 裡新增。',
+    columns: [
+      { name: 'seriesId', type: 'text', label: '計畫編號（同一計畫的各版本相同）' },
+      { name: 'effectiveDate', type: 'date', label: '設定生效日' },
+      { name: 'name', type: 'text', label: '計畫名稱' },
+      { name: 'mode', type: 'text', label: '定期定額 regular／定額不定期 flexible' },
+      { name: 'asset', type: 'text', label: '投資標的編號（investAssets.id）' },
+      { name: 'amount', type: 'number', label: '每次預計投入本金' },
+      { name: 'fee', type: 'number', label: '預計手續費（另加）' },
+      { name: 'currency', type: 'text', label: '預計金額的幣別' },
+      { name: 'accountId', type: 'text', label: '扣款帳戶編號（moneyAccounts.id，選填）' },
+      { name: 'cycle', type: 'text', label: '週期（weekly / monthly / months / yearly / days）' },
+      { name: 'weekdays', type: 'text', label: '每週的星期（0 為星期日，以分號分隔）' },
+      { name: 'monthDays', type: 'text', label: '每月的日期（以分號分隔）' },
+      { name: 'every', type: 'number', label: '間隔的月數或天數' },
+      { name: 'startDate', type: 'date', label: '開始日期' },
+      { name: 'endDate', type: 'date', label: '結束日期（選填）' },
+      { name: 'remindDays', type: 'number', label: '提前幾天提醒' },
+      { name: 'condition', type: 'text', label: '券商買進條件（定額不定期）' },
+      { name: 'note', type: 'text', label: '備註' },
+      { name: 'paused', type: 'bool', label: '暫停' },
+      ...systemCols,
+    ],
+  },
+  investPlanPeriods: {
+    file: 'invest', description: '已處理或曾處理的計畫期別；實際買進以 investEvents.planPeriodId 連結。',
+    columns: [
+      { name: 'seriesId', type: 'text', label: '計畫編號' },
+      { name: 'planId', type: 'text', label: '原設定版本編號' },
+      { name: 'dueDate', type: 'date', label: '原定扣款日' },
+      { name: 'skipped', type: 'bool', label: '跳過本期' },
+      ...systemCols,
     ],
   },
   investMarketQuotes: {

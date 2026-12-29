@@ -4,7 +4,7 @@ import { WeekDateStrip } from '@life/ui/week-date-strip';
 import {
   blankInvestEvent, canGenerateCash, investmentCategoryChoices, dividendEligibility, dividendEstimate, impliedInvestPrice, INVEST_KINDS, investCategory,
   fmtMoney, investDate, investIsDividend, investIsPurchase, investIsSale, investPolicyCashEstimate, investPurchaseAmounts,
-  investUnitAmount, investmentMemo, txnCurrency, type Account, type BrokerSettings, type InvestEvent, type InvestKind,
+  investUnitAmount, investmentMemo, latestPlans, planItems, txnCurrency, type Account, type BrokerSettings, type InvestEvent, type InvestKind,
   type InvestSnapshot, type MoneySnapshot,
 } from '@life/db';
 import { ExchangeRateLookup, useSwitchReferenceRate } from './ExchangeRateLookup';
@@ -54,10 +54,18 @@ export function Editor({ initial, day, onDate, snap, money, brokers, busy, fromM
   const [pickedAccount, setPickedAccount] = useState(!!initial.cashAccount);
   const autoAccount = useRef('');
   const a = snap.assets.find((asset) => asset.id === draft.asset);
+  // 計畫只先帶預計金額；填好成交股數與單價後改用實際試算。
+  const plannedAmounts = useRef(!initial.id && !!initial.planId);
   const targetCurrency = snap.assets.find((asset) => asset.id === draft.secondAsset)?.currency ?? '';
   const typePending = a?.kind === 'pending';
   const patch = (value: Partial<InvestEvent>) => setDraft((previous) => {
     const next = { ...previous, ...value };
+    if (next.asset !== previous.asset) { next.planId = ''; next.planPeriodId = ''; }
+    if (plannedAmounts.current && next.originalAmount !== previous.originalAmount) plannedAmounts.current = false;
+    if (plannedAmounts.current && next.quantity != null && next.price != null && initial.originalAmount != null) {
+      if (next.originalAmount === initial.originalAmount) next.originalAmount = null;
+      if (next.cashAmount === initial.cashAmount) next.cashAmount = null;
+    }
     const asset = snap.assets.find((item) => item.id === next.asset);
     const priorCurrency = snap.assets.find((item) => item.id === previous.asset)?.currency;
     const changedPricing = next.asset !== previous.asset && priorCurrency !== asset?.currency;
@@ -161,6 +169,10 @@ export function Editor({ initial, day, onDate, snap, money, brokers, busy, fromM
   const showCash = gen && (fromMoney || generated) && !typePending;
   const showCashFields = showCash && fromMoney && !initial.id && !linking;
   const historic = draft.moneyMode === 'linked';
+  const plans = investIsPurchase(draft) ? latestPlans(snap.plans).filter((plan) => plan.asset === draft.asset || plan.seriesId === draft.planId) : [];
+  const chosenPlan = plans.find((plan) => plan.seriesId === draft.planId);
+  const planPeriods = chosenPlan ? planItems(snap).filter((item) => item.plan.seriesId === chosenPlan.seriesId &&
+    (item.id === draft.planPeriodId || !['completed', 'skipped'].includes(item.status))) : [];
   const linkedTxn = money?.txns.find((txn) => txn.id === draft.moneyId);
   const quantityLabel = draft.kind === 'stockDividend' ? '實際配發股數' : isSwitch ? '換出單位數'
     : typePending ? '股數／單位數' : a?.kind === 'stock' ? '股數' : '單位數';
@@ -387,6 +399,13 @@ export function Editor({ initial, day, onDate, snap, money, brokers, busy, fromM
     {typePending && <p className="hint">類型待補。要產生記帳時，請先到「更多 → 標的與保單」補上類型。</p>}
     {draft.kind === 'stockDividend' && draft.perUnit != null && (draft.eligible ?? eligible) != null &&
       <p className="hint">應配約 {format(draft.perUnit * (draft.eligible ?? eligible)!)} 股</p>}
+    {/* （2026-12-29 使用者決定：一般買進也可歸入計畫，每筆最多一個計畫。） */}
+    {plans.length > 0 && <div className="invest-grid">
+      <label className="field">投資計畫（選填）<select value={draft.planId} onChange={(e) => patch({ planId: e.currentTarget.value, planPeriodId: '' })}>
+        <option value="">不歸入計畫</option>{plans.map((plan) => <option key={plan.seriesId} value={plan.seriesId}>{plan.name}{plan.paused ? '（已暫停）' : ''}</option>)}</select></label>
+      {chosenPlan && (planPeriods.length > 0 || draft.planPeriodId) && <label className="field">對應期別（選填）<select value={draft.planPeriodId} onChange={(e) => patch({ planPeriodId: e.currentTarget.value })}>
+        <option value="">不指定期別</option>{planPeriods.map((item) => <option key={item.id} value={item.id}>原定 {item.dueDate}</option>)}</select></label>}
+    </div>}
     {settles && !draft.moneyId && !linking && !showCashFields && (money
       ? <AccountSelect label="交割帳戶（選填）" accounts={money.accounts} value={draft.cashAccount || null}
         extraChoices={draft.cashAccount ? [{ value: '', label: '暫不指定' }] : []}
