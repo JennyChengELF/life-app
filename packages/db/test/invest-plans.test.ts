@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addDays, blankAsset, blankInvestEvent, blankPlan, InvestMoney, latestPlans, LocalBackend, memoryStorage, planDates, planEventDraft, planItems, planReminders, planTotals,
+  addDays, blankAsset, blankInvestEvent, blankPlan, InvestMoney, latestPlans, LocalBackend, memoryStorage, planDates, planEventDraft, planItems, planLinkCandidates, planReminders, planTotals,
   todayKey, validatePlan, type InvestEvent, type PlanInput,
 } from '../src';
 
@@ -120,5 +120,42 @@ describe('投資計畫執行', () => {
     expect((await bridge.money.load()).txns[0].lines.map((line) => line.amount)).toEqual([3000, 1]);
     await bridge.remove(saved);
     expect(planItems(await store.load())[0].status).toBe('due');
+  });
+});
+
+describe('連結既有投資（#81）', () => {
+  it('月份從計畫開始到截止或目前年月；只列期間內尚未歸入的同標的買進', async () => {
+    const { store } = await setup();
+    await store.savePlan(plan({ startDate: '2026-11-20' }));
+    const [saved] = (await store.load()).plans;
+    const at = (id: string, tradeDate: string, values: Partial<InvestEvent> = {}) => buy({ id, tradeDate, ...values });
+    const events = [at('before', '2026-10-31'), at('first', '2026-11-01'), at('mid', '2027-01-15'), at('after', '2027-03-01'), at('sell', '2027-01-15', { kind: 'sell' }),
+      at('other', '2027-01-15', { asset: 'b' }), at('taken', '2027-01-15', { planId: 'x' }), at('own', '2027-01-16', { planId: saved.seriesId }), at('draw', '2027-01-15', { lotteryId: 'l' })];
+    const open = planLinkCandidates({ events }, saved, undefined, '2027-02-10');
+    expect(open.months).toEqual(['2027-02', '2027-01', '2026-12', '2026-11']);
+    expect(open.rows.map((row) => row.id)).toEqual(['mid', 'first']);
+    expect(planLinkCandidates({ events }, saved, saved, '2027-02-10').rows.map((row) => row.id)).toEqual(['own', 'mid', 'first']);
+    const ended = planLinkCandidates({ events }, { ...saved, endDate: '2026-12-31' }, undefined, '2027-02-10');
+    expect([ended.months, ended.rows.map((row) => row.id)]).toEqual([['2026-12', '2026-11'], ['first']]);
+    expect(planLinkCandidates({ events }, { ...saved, startDate: '2027-05-01' }, undefined, '2027-02-10')).toEqual({ months: [], rows: [] });
+  });
+
+  it('多筆一次寫入且各自保留成交日期；有一筆不符就全部不連結，指定期別只能一筆', async () => {
+    const { backend, store } = await setup();
+    const id = await store.savePlan(daily());
+    const ids: string[] = [];
+    for (const tradeDate of ['2026-01-06', '2026-02-06', '2026-03-06']) ids.push(await store.saveEvent(buy({ tradeDate, cashDate: tradeDate })));
+    const wrong = await store.saveEvent(buy({ asset: 'b' }));
+    await expect(store.linkPlan([...ids, wrong], id)).rejects.toThrow('標的與計畫不同');
+    await expect(store.linkPlan(ids, id, `${id}:${today}`)).rejects.toThrow('只能連結一筆');
+    await expect(store.linkPlan([], id)).rejects.toThrow('請選擇');
+    expect((await store.load()).events.every((row) => !row.planId)).toBe(true);
+    const update = backend.update.bind(backend);
+    let calls = 0;
+    backend.update = async (...args) => { calls++; await update(...args); };
+    await store.linkPlan(ids, id);
+    expect(calls).toBe(1);
+    const linked = (await store.load()).events.filter((row) => row.planId === id);
+    expect(linked.map((row) => [row.tradeDate, row.cashDate, row.planPeriodId, row.cashAmount])).toEqual(['2026-01-06', '2026-02-06', '2026-03-06'].map((day) => [day, day, '', 2981]));
   });
 });

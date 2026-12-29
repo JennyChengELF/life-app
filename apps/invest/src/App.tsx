@@ -310,13 +310,13 @@ export function App() {
     });
     return saved;
   };
-  const linkPlan = async (row: InvestEvent, seriesId: string, periodId?: string) => {
+  const linkPlan = async (rows: InvestEvent[], seriesId: string, periodId?: string) => {
     let saved = false;
     await run(async () => {
-      await store.linkPlan(row.id, seriesId, periodId);
+      await store.linkPlan(rows.map((row) => row.id), seriesId, periodId);
       saved = true;
       await load();
-      setNotice('已連結投資計畫。');
+      setNotice(rows.length > 1 ? `已將 ${rows.length} 筆買進連結投資計畫。` : '已連結投資計畫。');
     });
     return saved;
   };

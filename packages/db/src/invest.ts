@@ -598,17 +598,30 @@ export class InvestStore {
     });
   }
 
-  /** 把既有買進歸入計畫（可指定期別），不改動交易與記帳內容。 */
-  async linkPlan(eventId: string, planId: string, planPeriodId = '') {
+  /**
+   * 把既有買進歸入計畫，不改動交易與記帳內容；指定期別時只能一筆。
+   * （2026-12-29 使用者決定：可一次連結多筆，每筆保留各自的成交日期。）
+   */
+  async linkPlan(eventIds: string | string[], planId: string, planPeriodId = '') {
     return this.planLock(async () => {
+      const ids = [...new Set([eventIds].flat())];
+      if (!ids.length) throw new Error('請選擇要連結的買進紀錄');
+      if (planPeriodId && ids.length > 1) throw new Error('一期只能連結一筆買進紀錄');
       const snap = await this.load();
-      const event = snap.events.find((row) => row.id === eventId);
-      if (!event || (event.planId && event.planId !== planId)) throw new Error('請選擇尚未歸入計畫的買進紀錄');
-      const item = validatePlanLink({ ...event, planId, planPeriodId }, snap);
+      let item: PlanItem | undefined;
+      for (const id of ids) {
+        const event = snap.events.find((row) => row.id === id);
+        if (!event || (event.planId && event.planId !== planId)) throw new Error('請選擇尚未歸入計畫的買進紀錄');
+        item = validatePlanLink({ ...event, planId, planPeriodId }, snap);
+      }
       if (item) await this.keepPlanPeriod(item, false);
-      const row = (await this.backend.read('investEvents')).find((r) => r.values.id === eventId && isActive(r));
-      if (!row) throw new ConflictError();
-      await this.backend.update('investEvents', [{ rowNumber: row.rowNumber, expectId: eventId, values: { planId, planPeriodId: planPeriodId || null, updatedAt: Date.now() } }]);
+      const rows = new Map((await this.backend.read('investEvents')).filter(isActive).map((row) => [row.values.id, row]));
+      const now = Date.now();
+      await this.backend.update('investEvents', ids.map((id) => {
+        const row = rows.get(id);
+        if (!row) throw new ConflictError();
+        return { rowNumber: row.rowNumber, expectId: id, values: { planId, planPeriodId: planPeriodId || null, updatedAt: now } };
+      }));
     });
   }
 

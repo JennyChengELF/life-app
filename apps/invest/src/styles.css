@@ -96,6 +96,8 @@
 .invest-plan-heading h2 { margin: 0; }
 .invest-plan-row { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .invest-plan-row:last-child { border-bottom: 0; }
+.invest-plan-pick { justify-content: flex-start; min-height: 44px; cursor: pointer; }
+.invest-plan-pick input { flex: none; width: 18px; height: 18px; }
 .invest-plan-row > div:first-child { min-width: 0; overflow-wrap: anywhere; }
 .invest-plan-row small { display: block; margin-top: 3px; color: var(--muted); }
 .invest-plan-row small.invest-plan-overdue { color: var(--danger); }

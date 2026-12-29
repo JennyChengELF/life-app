@@ -198,6 +198,26 @@ export function planTotals(events: InvestEvent[], seriesId: string, month = '', 
   return { count, missing, amounts: [...amounts] };
 }
 
+/**
+ * 計畫期間內可連結的既有買進，日期新的在前；periodPlan 為從某一期連結時該期的計畫設定。
+ * （2026-12-29 使用者決定：月份從計畫開始年月到截止年月，無截止日則到目前年月；未選月份列出全部。）
+ */
+export function planLinkCandidates({ events }: Pick<InvestSnapshot, 'events'>, plan: InvestPlan, periodPlan?: InvestPlan, today = todayKey()) {
+  const first = plan.startDate.slice(0, 7), last = (plan.endDate || today).slice(0, 7);
+  const months: string[] = [];
+  for (let [year, month] = last.split('-').map(Number); ; month === 1 ? (year--, month = 12) : month--) {
+    const value = `${year}-${String(month).padStart(2, '0')}`;
+    if (!first || value < first) break;
+    months.push(value);
+  }
+  const rows = events.filter((event) => {
+    const month = investDate(event).slice(0, 7);
+    return !event.removePending && !event.lotteryId && investIsPurchase(event) && event.asset === (periodPlan ?? plan).asset && !!month && month >= first && month <= last &&
+      (!event.planId || (!!periodPlan && event.planId === plan.seriesId && !event.planPeriodId));
+  }).sort((a, b) => investDate(b).localeCompare(investDate(a)));
+  return { months, rows };
+}
+
 /** 投資紀錄歸入計畫時的檢查；events 為其他已存的紀錄。 */
 export function validatePlanLink(event: InvestEvent, { plans, planPeriods, events }: PlanSnapshot) {
   if (!event.planId) {

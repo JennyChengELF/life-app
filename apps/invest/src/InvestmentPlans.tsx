@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  blankPlan, fmtMoney, INVEST_KINDS, investDate, investIsPurchase, latestPlans, PLAN_CYCLES, PLAN_MODES, planEnded, planEvents, planItems, planTotals, todayKey,
+  blankPlan, fmtMoney, INVEST_KINDS, investDate, latestPlans, PLAN_CYCLES, PLAN_MODES, planEnded, planEvents, planItems, planLinkCandidates, planTotals, todayKey,
   type BrokerSettings, type InvestEvent, type InvestPlan, type InvestSnapshot, type MoneySnapshot, type PlanCycle, type PlanInput, type PlanItem, type PlanMode,
 } from '@life/db';
 import { AccountSelect } from '@life/ui/account-select';
@@ -98,23 +98,43 @@ function PlanForm({ plan, snap, money, brokers, busy, onSave, onCancel }: {
   </form>;
 }
 
+/** 從某一期進來只連一筆；從計畫詳細頁進來可勾選多筆（2026-12-29 使用者決定）。 */
 function LinkExisting({ plan, item, snap, busy, onLink, onCancel }: {
-  plan: InvestPlan; item?: PlanItem; snap: InvestSnapshot; busy: boolean; onLink: (event: InvestEvent) => void; onCancel: () => void;
+  plan: InvestPlan; item?: PlanItem; snap: InvestSnapshot; busy: boolean; onLink: (events: InvestEvent[]) => void; onCancel: () => void;
 }) {
-  const [month, setMonth] = useState((item?.dueDate ?? todayKey()).slice(0, 7));
-  const rows = snap.events.filter((event) => !event.removePending && investIsPurchase(event) && event.asset === (item?.plan ?? plan).asset &&
-    (!event.planId || (item && event.planId === plan.seriesId && !event.planPeriodId)));
-  const shown = rows.filter((event) => investDate(event).startsWith(month)).sort((a, b) => investDate(b).localeCompare(investDate(a)));
+  const [month, setMonth] = useState('');
+  const [picked, setPicked] = useState<string[]>([]);
+  const { months, rows } = planLinkCandidates(snap, plan, item?.plan);
+  const shown = rows.filter((event) => investDate(event).startsWith(month));
+  const chosen = rows.filter((event) => picked.includes(event.id));
+  const hidden = chosen.filter((event) => !shown.includes(event)).length;
+  const allShown = shown.length > 0 && shown.every((event) => picked.includes(event.id));
+  const detail = (event: InvestEvent) => <><strong>{investDate(event)} {INVEST_KINDS[event.kind]}</strong>
+    <small>{event.quantity ?? '待補'} 股／單位 · {formatInvestmentAmount(event.cashAmount, event.cashCurrency)}</small></>;
   return <section className="card">
-    <h2>連結既有投資</h2>
-    <p className="hint">{plan.name}{item && ` · 原定 ${item.dueDate}`}</p>
-    <label className="field">成交月份<input type="month" value={month} onChange={(e) => setMonth(e.currentTarget.value)} /></label>
-    {!shown.length && <p className="hint">這個月沒有可連結的買進紀錄{rows.length > 0 && `，其他月份還有 ${rows.length} 筆`}。</p>}
-    {shown.map((event) => <div className="invest-plan-row" key={event.id}>
-      <div><strong>{investDate(event)} {INVEST_KINDS[event.kind]}</strong><small>{event.quantity ?? '待補'} 股／單位 · {formatInvestmentAmount(event.cashAmount, event.cashCurrency)}</small></div>
-      <button type="button" className="btn" disabled={busy} onClick={() => onLink(event)}>連結</button>
-    </div>)}
-    <div className="invest-actions"><button type="button" className="btn" onClick={onCancel}>返回</button></div>
+    <h2>{item ? '連結既有投資' : '歸入既有投資'}</h2>
+    <p className="hint">{plan.name}{item ? ` · 原定 ${item.dueDate}，請選一筆買進` : ' · 可勾選多筆，每筆保留各自的成交日期'}</p>
+    <label className="field">成交月份<select value={month} onChange={(e) => setMonth(e.currentTarget.value)}>
+      <option value="">全部月份</option>{months.map((value) => <option key={value} value={value}>{Number(value.slice(0, 4))} 年 {Number(value.slice(5))} 月</option>)}</select></label>
+    {!shown.length && <p className="hint">{month ? `這個月沒有可連結的買進紀錄${rows.length > 0 ? `，其他月份還有 ${rows.length} 筆` : ''}。`
+      : `計畫期間（${plan.startDate.slice(0, 7)} 起${plan.endDate && `，至 ${plan.endDate.slice(0, 7)}`}）沒有可連結的買進紀錄。`}</p>}
+    {item ? shown.map((event) => <div className="invest-plan-row" key={event.id}>
+      <div>{detail(event)}</div>
+      <button type="button" className="btn" disabled={busy} onClick={() => onLink([event])}>連結</button>
+    </div>) : <>
+      {shown.length > 0 && <button type="button" className="link small" disabled={busy} onClick={() => {
+        const ids = shown.map((event) => event.id);
+        setPicked((current) => allShown ? current.filter((id) => !ids.includes(id)) : [...new Set([...current, ...ids])]);
+      }}>{allShown ? '取消全選' : `全選（${shown.length} 筆）`}</button>}
+      {shown.map((event) => <label className="invest-plan-row invest-plan-pick" key={event.id}>
+        <input type="checkbox" checked={picked.includes(event.id)} disabled={busy}
+          onChange={() => setPicked((current) => current.includes(event.id) ? current.filter((id) => id !== event.id) : [...current, event.id])} />
+        <div>{detail(event)}</div>
+      </label>)}
+      {hidden > 0 && <p className="hint">已勾選的還有 {hidden} 筆在其他月份，會一起連結。</p>}</>}
+    <div className="sticky-form-actions">
+      {!item && <button type="button" className="btn primary" disabled={busy || !chosen.length} onClick={() => onLink(chosen)}>確認連結{chosen.length > 0 && `（${chosen.length} 筆）`}</button>}
+      <button type="button" className="btn" disabled={busy} onClick={onCancel}>返回</button></div>
   </section>;
 }
 
@@ -124,7 +144,7 @@ type View = { page: 'list' } | { page: 'form' | 'detail'; seriesId: string } | {
 export function InvestmentPlans({ snap, money, brokers, busy, onSave, onSkip, onLink, onRegister, onOpen }: {
   snap: InvestSnapshot; money: MoneySnapshot | null; brokers: BrokerSettings[]; busy: boolean;
   onSave: (plan: PlanInput, existing?: InvestPlan) => Promise<boolean>; onSkip: (item: PlanItem, skipped: boolean) => void;
-  onLink: (event: InvestEvent, seriesId: string, periodId?: string) => Promise<boolean>;
+  onLink: (events: InvestEvent[], seriesId: string, periodId?: string) => Promise<boolean>;
   onRegister: (plan: InvestPlan, item?: PlanItem) => void; onOpen: (event: InvestEvent) => void;
 }) {
   const [view, setView] = useState<View>({ page: 'list' });
@@ -151,7 +171,7 @@ export function InvestmentPlans({ snap, money, brokers, busy, onSave, onSkip, on
     onCancel={() => setView(plan ? { page: 'detail', seriesId: plan.seriesId } : { page: 'list' })}
     onSave={async (draft) => { if (await onSave(draft, plan)) setView(plan ? { page: 'detail', seriesId: plan.seriesId } : { page: 'list' }); }} />;
   if (view.page === 'link' && plan) return <LinkExisting plan={plan} item={view.item} snap={snap} busy={busy} onCancel={() => setView(view.from)}
-    onLink={async (event) => { if (await onLink(event, plan.seriesId, view.item?.id)) setView(view.from); }} />;
+    onLink={async (events) => { if (await onLink(events, plan.seriesId, view.item?.id)) setView(view.from); }} />;
   if (view.page === 'detail' && plan) {
     const events = planEvents(snap.events, plan.seriesId).sort((a, b) => investDate(b).localeCompare(investDate(a)));
     const own = items.filter((item) => item.plan.seriesId === plan.seriesId);
