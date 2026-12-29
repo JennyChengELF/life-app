@@ -1291,6 +1291,38 @@ export function categoryBreakdown(byPath: Map<string, number>, parent: string | 
   return items.sort((a, b) => b.amount - a.amount);
 }
 
+export interface CategoryMonth {
+  month: string;
+  /** 依幣別分開的合計，已有台幣換算的併入 TWD */
+  totals: { currency: string; amount: number }[];
+  /** amount 是這筆交易裡屬於這個分類的原幣金額 */
+  rows: { txn: Txn; amount: number }[];
+}
+
+/**
+ * 分類與所有子分類的全部交易，依年月分組，由近到遠。
+ * （2026-12-29 使用者決定：月份顯示筆數與合計。合計只算屬於這個分類的明細，規則與統計頁相同。）
+ */
+export function categoryMonths({ txns, accounts }: Pick<MoneySnapshot, 'txns' | 'accounts'>, category: Pick<Category, 'path' | 'kind'>): CategoryMonth[] {
+  const matches = (line: Line) => line.kind === category.kind && !!line.category && (line.category === category.path || line.category.startsWith(`${category.path} / `));
+  const total = (lines: Line[]) => lines.filter(matches).reduce((value, line) => value + line.amount, 0);
+  const months = new Map<string, { rows: CategoryMonth['rows']; sums: Map<string, number> }>();
+  for (const txn of [...txns].sort((a, b) => b.date.localeCompare(a.date) || b.time - a.time)) {
+    if (!txn.lines.some(matches)) continue;
+    const month = txn.date.slice(0, 7);
+    const group = months.get(month) ?? { rows: [], sums: new Map<string, number>() };
+    group.rows.push({ txn, amount: roundMoney(total(txn.lines), txnCurrency(txn, accounts)) });
+    if (!isRecordOnlyTxn(txn)) {
+      const currency = txnReportCurrency(txn, accounts);
+      group.sums.set(currency, (group.sums.get(currency) ?? 0) + total(txnReportLines(txn)));
+    }
+    months.set(month, group);
+  }
+  return [...months].map(([month, { rows, sums }]) => ({ month, rows,
+    totals: (sums.size ? [...sums] : [['TWD', 0] as const]).map(([currency, amount]) => ({ currency, amount: roundMoney(amount, currency) }))
+      .sort((a, b) => (a.currency === 'TWD' ? -1 : b.currency === 'TWD' ? 1 : a.currency.localeCompare(b.currency))) }));
+}
+
 /** 一年 12 個月的收支（新台幣；外幣還沒換算不算進來） */
 export function monthlyTotals(txns: Txn[], categories: Pick<Category, 'path' | 'isInvest'>[], accounts: Pick<Account, 'name' | 'currency'>[], year: string) {
   return Array.from({ length: 12 }, (_, i) => {

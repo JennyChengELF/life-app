@@ -9,6 +9,7 @@ import {
   advancePaymentAmount,
   canCopyTxn,
   categoryBreakdown,
+  categoryMonths,
   moneyDayTotals,
   moneyEntries,
   monthlyTotals,
@@ -1233,5 +1234,36 @@ describe('整批補齊（2026-11-19）', () => {
         ['入', 40, -40],
       ]),
     );
+  });
+});
+
+describe('分類的交易紀錄（#80）', () => {
+  const txn = (id: string, date: string, time: number, lines: [string, string | null, number][], extra = {}) => ({ id, date, time, account: '現金', direction: '出',
+    amount: lines.reduce((sum, line) => sum + line[2], 0), lines: lines.map(([kind, category, amount], i) => ({ id: `${id}${i}`, kind, category, amount })), ...extra });
+  const snap = { accounts: [{ name: '現金', currency: 'TWD' }, { name: '日圓', currency: 'JPY' }], txns: [
+    txn('old', '2025-12-31', 1, [['支出', '食', 50]]),
+    txn('mixed', '2026-12-02', 20, [['支出', '食 / 三餐 / 早餐', 60], ['支出', '衣', 300]]),
+    txn('late', '2026-12-05', 30, [['支出', '食 / 三餐', 100]]),
+    txn('converted', '2026-12-05', 40, [['支出', '食', 1000]], { origCurrency: 'JPY', twdAmount: 210, twdStatus: 'final' }),
+    txn('yen', '2026-12-01', 10, [['支出', '食', 800]], { account: '日圓' }),
+    txn('prefix', '2026-12-05', 31, [['支出', '食品', 9]]), txn('income', '2026-12-05', 32, [['收入', '食', 9]]), txn('none', '2026-12-05', 33, [['支出', null, 9]]),
+    txn('zero', '2026-11-05', 5, [['支出', '食', 0]]),
+  ] } as unknown as Pick<MoneySnapshot, 'txns' | 'accounts'>;
+  const view = (path: string, kind: '支出' | '收入' = '支出') => categoryMonths(snap, { path, kind }).map((g) => [g.month, g.rows.map((r) => `${r.txn.id}:${r.amount}`), g.totals.map((t) => `${t.currency}${t.amount}`)]);
+
+  it('含所有子分類，月份與交易由近到遠；拆分類的交易只算符合的部分，未換算的外幣分開合計', () => {
+    expect(view('食')).toEqual([
+      ['2026-12', ['converted:1000', 'late:100', 'mixed:60', 'yen:800'], ['TWD370', 'JPY800']],
+      ['2026-11', ['zero:0'], ['TWD0']],
+      ['2025-12', ['old:50'], ['TWD50']],
+    ]);
+    expect(view('食 / 三餐')).toEqual([['2026-12', ['late:100', 'mixed:60'], ['TWD160']]]);
+    expect(view('食', '收入')).toEqual([['2026-12', ['income:9'], ['TWD9']]]);
+    expect(view('住')).toEqual([]);
+  });
+
+  it('台幣合計和統計頁的分類金額相同', () => {
+    const [stats] = monthStats(snap.txns, [], snap.accounts, '2026-12');
+    expect(stats.expenseByTop.find((item) => item.name === '食')?.amount).toBe(categoryMonths(snap, { path: '食', kind: '支出' })[0].totals[0].amount);
   });
 });

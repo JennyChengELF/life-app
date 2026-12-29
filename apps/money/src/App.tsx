@@ -8,6 +8,7 @@ import { AccountsView } from './components/AccountsView';
 import { SettingsView, type MoneySettingSection } from './components/SettingsView';
 import { IssuesView } from './components/IssuesView';
 import { CategoriesView } from './components/CategoriesView';
+import type { CategoryLog } from './components/CategoryTxns';
 import { BudgetsView } from './components/BudgetsView';
 import { BudgetsAdmin } from './components/BudgetsAdmin';
 import { AccountDetail } from './components/AccountDetail';
@@ -80,6 +81,7 @@ export function App() {
   const [reconcileMonth, setReconcileMonth] = useState(() => todayKey().slice(0, 7));
   // 記帳後回到固定收支時保留選取的年月。
   const [recurringMonth, setRecurringMonth] = useState('');
+  const [categoryLog, setCategoryLog] = useState<CategoryLog | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [settingSection, setSettingSection] = useState<MoneySettingSection>('settings');
   const [accPage, setAccPageState] = useState<AccPage>(null);
@@ -148,6 +150,7 @@ export function App() {
   };
 
   const openMore = (key: MoreKey) => {
+    setCategoryLog(null);
     if (key === 'budgets' || key === 'accounts' || key === 'monthlyReconcile' || key === 'recurring' || key === 'categories' || key === 'issues') return setTab(key);
     if (key === 'stores') {
       location.href = `${HOME_URL}${new URLSearchParams(location.search).has('local') ? '?local' : ''}#organizations`;
@@ -251,7 +254,7 @@ export function App() {
             )}
             {tab === 'budgetsAdmin' && <BudgetsAdmin api={api} snap={api.snap} onBack={() => setTab('budgets')} />}
             {tab === 'settings' && <SettingsView api={api} snap={api.snap} section={settingSection} onBack={() => setTab('more')} />}
-            {tab === 'categories' && <><MoreBack onClick={() => setTab('more')} /><CategoriesView api={api} snap={api.snap} /></>}
+            {tab === 'categories' && <>{!categoryLog && <MoreBack onClick={() => setTab('more')} />}<CategoriesView api={api} snap={api.snap} log={categoryLog} setLog={setCategoryLog} onEdit={edit} /></>}
             {tab === 'recurring' && <><MoreBack onClick={() => setTab('more')} /><RecurringView api={api} snap={api.snap} month={recurringMonth} setMonth={setRecurringMonth} onEdit={edit} /></>}
             {tab === 'more' && <MoreMenu issues={api.snap.issues.length} open={openMore} />}
             {tab === 'issues' && (

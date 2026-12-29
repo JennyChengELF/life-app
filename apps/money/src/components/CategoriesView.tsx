@@ -1,14 +1,20 @@
 import { useState } from 'react';
 import type { CategoryKind, CategoryNode, MoneySnapshot } from '@life/db';
-import { categoryTree, MAX_CATEGORY_DEPTH } from '@life/db';
+import { ancestorPaths, categoryTree, MAX_CATEGORY_DEPTH, todayKey } from '@life/db';
+import type { Editing } from '../App';
 import type { MoneyApi } from '../useMoney';
+import { CategoryTxns, type CategoryLog } from './CategoryTxns';
 
 /**
  * 分類管理（2026-11-18 確認：獨立頁面、樹狀）。新增只填這一層的名字；改名只改這一層，底下跟著改。
  */
-export function CategoriesView({ api, snap }: { api: MoneyApi; snap: MoneySnapshot }) {
-  const [kind, setKind] = useState<CategoryKind>('支出');
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+export function CategoriesView({ api, snap, log, setLog, onEdit }: {
+  api: MoneyApi; snap: MoneySnapshot; log: CategoryLog | null; setLog: (log: CategoryLog | null) => void; onEdit: (editing: Editing) => void;
+}) {
+  const viewing = snap.categories.find((c) => c.id === log?.id);
+  // 修改交易後回來，再返回分類時仍停在原本的位置。
+  const [kind, setKind] = useState<CategoryKind>(viewing?.kind ?? '支出');
+  const [expanded, setExpanded] = useState<Set<string>>(new Set(viewing ? ancestorPaths(viewing.path) : []));
   const [menu, setMenu] = useState<string | null>(null);
   const tree = categoryTree(snap.categories, kind);
 
@@ -54,6 +60,7 @@ export function CategoriesView({ api, snap }: { api: MoneyApi; snap: MoneySnapsh
         </div>
         {menu === c.id && (
           <div className="tree-menu" style={{ paddingLeft: (n.depth - 1) * 20 + 28 }}>
+            <button onClick={() => { setMenu(null); setLog({ id: c.id, open: [todayKey().slice(0, 7)] }); window.scrollTo(0, 0); }}>查看交易紀錄</button>
             <button
               onClick={() => {
                 const name = prompt('新的名稱（只改這一層；底下的分類、用到的紀錄會一起改）', n.name)?.trim();
@@ -99,6 +106,7 @@ export function CategoriesView({ api, snap }: { api: MoneyApi; snap: MoneySnapsh
     </ul>
   );
 
+  if (viewing && log) return <CategoryTxns snap={snap} category={viewing} log={log} setLog={setLog} onEdit={onEdit} />;
   return (
     <section className="card">
       <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>

@@ -117,9 +117,11 @@ function TxDebtNote({ t, accounts }: { t: Txn; accounts: MoneySnapshot['accounts
 
 const repaymentLabel = ({ kind, person }: Txn['lines'][number]) => kind === '他還我' ? `${person} 還我` : `我還 ${person}`;
 
-export function TxList({ list, snap, onEdit, calendarRows = false, reconciled }: {
+export function TxList({ list, snap, onEdit, calendarRows = false, reconciled, extra }: {
   list: Txn[]; snap: MoneySnapshot; onEdit: (e: Editing) => void; calendarRows?: boolean;
   reconciled?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** 每筆下方另外補充的說明 */
+  extra?: (t: Txn) => string | null;
 }) {
   return (
     <ul className={calendarRows ? 'app-row-list day-record-list' : 'tx-list'}>
@@ -134,6 +136,7 @@ export function TxList({ list, snap, onEdit, calendarRows = false, reconciled }:
               {t.debtRepayment && !t.direction ? '欠款結清' : repayment ? repaymentLabel(repayment) : txnTitle(t)} <TxBadges t={t} showPeople={!calendarRows} />
             </div>
             <div className="tx-sub">{[t.dateOnly ? '' : toHHmm(t.time), subText(t, snap.sharedTags, false)].filter(Boolean).join('・')}</div>
+            {extra?.(t) && <div className="tx-sub">{extra(t)}</div>}
             {/* 2026-12-04 使用者決定：在日曆明細下方顯示已建立的 APP 串接。 */}
             {calendarRows && t.investmentId?.trim() && <div className="tx-sub">已和投資連接</div>}
             {reconcileStatus && <div className="tx-sub">{reconcileStatus}</div>}

@@ -132,6 +132,10 @@ details > summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; mar
 .tree-toggle { border: 0 !important; background: none !important; width: 26px; padding: 4px 0 !important; color: var(--muted); }
 .tree-menu { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0 8px; border-bottom: 1px solid var(--line); background: var(--bg); }
 .tree-menu button { padding: 4px 10px; font-size: 0.85rem; }
+.category-month { border-top: 1px solid var(--line); }
+.category-month-head { width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 2px; border: 0; border-radius: 0; background: none; text-align: start; }
+.category-month-head small { margin-inline-start: 8px; color: var(--muted); }
+.category-month-head strong { text-align: end; overflow-wrap: anywhere; }
 .branch { margin-top: 6px; }
 .kind-select { width: auto; padding: 4px 6px; font-size: 0.82rem; }
 .sign-btn { padding: 6px 10px; font-weight: 700; color: var(--muted); flex: none; }
