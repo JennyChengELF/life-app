@@ -5,6 +5,7 @@
  * - 金額一律正數，出 / 入另一欄；參照其他表存名稱（改名時一起改）
  * - 選項直接存中文（和排便 APP 一樣，試算表上看得懂）
  */
+import { DEFAULT_LOTTERY_SETTINGS, type LotteryDefaults } from './invest-lottery';
 import type { Backend, RowUpdate, RowValues, TableRow, TableWrite } from './backend';
 import { newId } from './ids';
 import { TABLES, type TableName } from './schema';
@@ -382,6 +383,9 @@ export const INVESTMENT_CATEGORY_FIELDS = [
   { key: 'fundBuyCategoryId', label: '基金買進', kind: '支出', fallback: '投資 / 基金' },
   { key: 'policyPremiumCategoryId', label: '投資型保單保費（含續期保費）', kind: '支出', fallback: '投資 / 投資型保單' },
   { key: 'tradeFeeCategoryId', label: '交易／贖回手續費', kind: '支出', fallback: '投資 / 投資手續費' },
+  // （2026-12-29 使用者決定：抽籤的兩種費用可各自設定，申購價款沿用股票買進。）
+  { key: 'lotteryApplyFeeCategoryId', label: '抽籤申購手續費', kind: '支出', fallback: '投資 / 投資手續費' },
+  { key: 'lotteryNoticeFeeCategoryId', label: '抽籤中籤通知費', kind: '支出', fallback: '投資 / 投資手續費' },
   { key: 'switchFeeCategoryId', label: '基金換購手續費', kind: '支出', fallback: '投資 / 投資手續費' },
   { key: 'securitiesTaxCategoryId', label: '證券交易稅', kind: '支出', fallback: '投資 / 證券交易稅' },
   { key: 'dividendFeeCategoryId', label: '股利匯費', kind: '支出', fallback: '投資 / 投資手續費' },
@@ -396,6 +400,8 @@ export interface MoneySettings extends Partial<InvestmentCategoryDefaults> {
   incomeCompare: '上個月' | '本月';
   /** 借出超過幾天沒還，首頁提醒 */
   loanRemindDays: number;
+  /** 股票抽籤的預設股數、費用與券商 */
+  lottery?: LotteryDefaults;
 }
 export const DEFAULT_MONEY_SETTINGS: MoneySettings = { incomeCompare: '上個月', loanRemindDays: 30 };
 
@@ -771,12 +777,20 @@ function parseMoneySettings(rows: TableRow[]): MoneySettings {
   }
   const cmp = str(kv.get('money.incomeCompare'));
   const days = Number(kv.get('money.loanRemindDays'));
+  const setting = (key: string, fallback: number) => {
+    const value = kv.get(key);
+    return value == null || value === '' || !Number.isFinite(Number(value)) || Number(value) < 0 ? fallback : Number(value);
+  };
   return {
     incomeCompare: cmp === '本月' ? '本月' : DEFAULT_MONEY_SETTINGS.incomeCompare,
     loanRemindDays: Number.isInteger(days) && days >= 1 && days <= 365 ? days : DEFAULT_MONEY_SETTINGS.loanRemindDays,
     ...Object.fromEntries(INVESTMENT_CATEGORY_FIELDS.map(({ key }) => [key, str(kv.get(`invest.${key}`)) ?? ''])),
     giftIncomeCategoryId: str(kv.get('money.giftIncomeCategoryId')) ?? '',
     giftExpenseCategoryId: str(kv.get('money.giftExpenseCategoryId')) ?? '',
+    lottery: {
+      shares: setting('invest.lotteryShares', DEFAULT_LOTTERY_SETTINGS.shares), applyFee: setting('invest.lotteryApplyFee', DEFAULT_LOTTERY_SETTINGS.applyFee),
+      noticeFee: setting('invest.lotteryNoticeFee', DEFAULT_LOTTERY_SETTINGS.noticeFee), broker: str(kv.get('invest.lotteryBroker')) ?? '',
+    },
   };
 }
 
@@ -1849,7 +1863,7 @@ function transactionLineValues(l: LineInput, i: number, cur: string, now: number
 }
 
 /** （2026-12-22 使用者決定：明細的修改、刪除、排序以固定編號為準。） */
-function transactionLineChanges(lines: LineInput[], old: Line[], transaction: string, currency: string, now: number, assignedIds?: string[]) {
+function transactionLineChanges(lines: LineInput[], old: Line[], transaction: string, currency: string, now: number, assignedIds?: string[], fixedIds = false) {
   const remaining = new Map(old.map((line) => [line.id, line]));
   const update: RowUpdate[] = [];
   const append: RowValues[] = [];
@@ -1860,6 +1874,8 @@ function transactionLineChanges(lines: LineInput[], old: Line[], transaction: st
       return;
     }
     const row = remaining.get(line.id);
+    // 投資產生的明細自帶固定編號，後來才補上的項目直接新增。
+    if (!row && fixedIds) { append.push({ ...values, transaction, id: line.id, createdAt: now }); return; }
     if (!row) throw new Error('記帳明細編號已變更或重複，請重新整理後再試');
     remaining.delete(line.id);
     update.push({ rowNumber: row.rowNumber, expectId: row.id, values,
@@ -2642,7 +2658,7 @@ export class MoneyStore {
     const txValues = transactionRowValues(input, snap, now, existing, savedRates);
     if (expiry) txValues.expiryPending = expiry.pending;
     const lineValues = (line: LineInput, i: number) => transactionLineValues(line, i, cur, now);
-    const lineChanges = existing ? transactionLineChanges(input.lines, existing.lines, existing.id, cur, now, assignedIds) : null;
+    const lineChanges = existing ? transactionLineChanges(input.lines, existing.lines, existing.id, cur, now, assignedIds, !!investmentTransactionId) : null;
     const paymentValues = (x: CardPaymentInput, i: number): RowValues => ({
       account: x.account,
       statement: x.statement,
@@ -3292,6 +3308,12 @@ export class MoneyStore {
     if ((income && !categories.some((c) => c.id === income && c.kind === '收入' && !c.archived)) ||
       (expense && !categories.some((c) => c.id === expense && c.kind === '支出' && !c.archived))) throw new Error('選取的分類已變更');
     await this.saveSettingsValues({ 'money.giftIncomeCategoryId': income, 'money.giftExpenseCategoryId': expense });
+  }
+
+  async saveLotterySettings(s: LotteryDefaults) {
+    if (!Number.isInteger(s.shares) || s.shares <= 0) throw new Error('預設申購股數請填大於 0 的整數');
+    if ([s.applyFee, s.noticeFee].some((n) => !Number.isFinite(n) || n < 0)) throw new Error('預設費用請填 0 或正數');
+    await this.saveSettingsValues({ 'invest.lotteryShares': s.shares, 'invest.lotteryApplyFee': s.applyFee, 'invest.lotteryNoticeFee': s.noticeFee, 'invest.lotteryBroker': s.broker.trim() });
   }
 
   async saveDividendCategoryDefaults(s: DividendCategoryDefaults) {

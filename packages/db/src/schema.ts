@@ -40,7 +40,8 @@
 // 39：使用追蹤獨立試算表，記帳明細可連到物品（2026-12-24）
 // 42：股票手續費折讓連到原交易；券商機構保存預設交割帳戶與折讓比例（2026-12-29）
 // 43：投資計畫、計畫期別，投資交易可歸入計畫（2026-12-29）
-export const SCHEMA_VERSION = 43;
+// 44：股票抽籤；標的可不納入一般投資統計，中籤買進記下所屬抽籤（2026-12-29）
+export const SCHEMA_VERSION = 44;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -233,6 +234,7 @@ export const TABLES = {
       { name: 'quoteSource', type: 'text', label: '估值來源' },
       { name: 'quoteFx', type: 'number', label: '估值用台幣匯率' },
       { name: 'quoteFxDate', type: 'date', label: '估值匯率日期' },
+      { name: 'excludeStats', type: 'bool', label: '不納入一般投資統計' },
       ...systemCols,
     ],
   },
@@ -277,6 +279,7 @@ export const TABLES = {
       { name: 'sourceEvent', type: 'text', label: '手續費折讓所屬的原股票交易編號（investEvents.id）' },
       { name: 'planId', type: 'text', label: '所屬投資計畫（investPlans.seriesId）' },
       { name: 'planPeriodId', type: 'text', label: '所屬計畫期別（investPlanPeriods.id）' },
+      { name: 'lotteryId', type: 'text', label: '由股票抽籤建立時的抽籤編號（investLotteries.id）' },
     ],
   },
   investPlans: {
@@ -311,6 +314,50 @@ export const TABLES = {
       { name: 'planId', type: 'text', label: '原設定版本編號' },
       { name: 'dueDate', type: 'date', label: '原定扣款日' },
       { name: 'skipped', type: 'bool', label: '跳過本期' },
+      ...systemCols,
+    ],
+  },
+  investLotteries: {
+    file: 'invest', description: '股票抽籤：申購、扣款、開獎、退款與股票入帳。建議在 APP 裡新增。',
+    columns: [
+      { name: 'asset', type: 'text', label: '股票標的編號（investAssets.id）' },
+      { name: 'broker', type: 'text', label: '券商' },
+      { name: 'accountId', type: 'text', label: '扣款帳戶編號（moneyAccounts.id）' },
+      { name: 'price', type: 'number', label: '申購單價' },
+      { name: 'shares', type: 'number', label: '申購股數' },
+      { name: 'applyFee', type: 'number', label: '預計申購手續費' },
+      { name: 'noticeFee', type: 'number', label: '預計中籤通知費' },
+      { name: 'openDate', type: 'date', label: '申購開始日' },
+      { name: 'closeDate', type: 'date', label: '申購截止日' },
+      { name: 'appliedDate', type: 'date', label: '實際申購日' },
+      { name: 'chargeDue', type: 'date', label: '預計扣款日' },
+      { name: 'chargedDate', type: 'date', label: '實際扣款日' },
+      { name: 'chargedPrincipal', type: 'number', label: '實際扣款價款' },
+      { name: 'chargedApplyFee', type: 'number', label: '實際扣款申購手續費' },
+      { name: 'chargedNoticeFee', type: 'number', label: '實際扣款中籤通知費' },
+      { name: 'drawDate', type: 'date', label: '抽籤日' },
+      { name: 'outcome', type: 'text', label: '結果（won 中籤／lost 未中籤／invalid 不合格／abandoned 放棄／chargeFailed 扣款失敗；空白為未確認）' },
+      { name: 'resultDate', type: 'date', label: '確認結果日期' },
+      { name: 'invalidReason', type: 'text', label: '不合格原因' },
+      { name: 'refundDue', type: 'date', label: '預計退款日' },
+      { name: 'refundedDate', type: 'date', label: '實際退款日' },
+      { name: 'refundAccountId', type: 'text', label: '退款帳戶編號（空白同扣款帳戶）' },
+      { name: 'refundedPrincipal', type: 'number', label: '實際退回價款' },
+      { name: 'refundedApplyFee', type: 'number', label: '實際退回申購手續費' },
+      { name: 'refundedNoticeFee', type: 'number', label: '實際退回中籤通知費' },
+      { name: 'listingDue', type: 'date', label: '預計股票入帳日' },
+      { name: 'listedDate', type: 'date', label: '實際股票入帳日' },
+      { name: 'listedShares', type: 'number', label: '實際入帳股數' },
+      { name: 'listedPrincipal', type: 'number', label: '入帳股票價款' },
+      { name: 'note', type: 'text', label: '備註' },
+      { name: 'chargeMoneyId', type: 'text', label: '扣款對應的記帳交易編號（APP 管理）' },
+      { name: 'chargeMoneyMode', type: 'text', label: '扣款記帳方式 generated／linked（APP 管理）' },
+      { name: 'chargePending', type: 'bool', label: '扣款記帳待同步（APP 管理）' },
+      { name: 'refundMoneyId', type: 'text', label: '退款對應的記帳交易編號（APP 管理）' },
+      { name: 'refundMoneyMode', type: 'text', label: '退款記帳方式 generated／linked（APP 管理）' },
+      { name: 'refundPending', type: 'bool', label: '退款記帳待同步（APP 管理）' },
+      { name: 'cashDraft', type: 'text', label: '待同步的記帳內容（APP 管理）' },
+      { name: 'removePending', type: 'bool', label: '刪除待完成（APP 管理）' },
       ...systemCols,
     ],
   },

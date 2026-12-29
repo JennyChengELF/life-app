@@ -21,7 +21,7 @@
 .dividend-check.match { color: var(--ok); }
 .dividend-check.mismatch { color: var(--danger); }
 .invest-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
-.invest-stats-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 12px 0; }
+.invest-stats-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 12px 0; }
 .invest-stats-tabs button { min-width: 0; min-height: 44px; padding: 9px 6px; font-size: .95rem; white-space: normal; overflow-wrap: anywhere; }
 .invest-stats-tabs button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .invest-gain-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; margin-block: 12px; font-size: .85rem; }
@@ -83,7 +83,7 @@
 .invest-table th, .invest-table td { text-align: start; padding: 9px; border-bottom: 1px solid var(--line); }
 .invest-table label { white-space: nowrap; }
 @media (max-width: 450px) { .invest-grid { gap: 4px 8px; } }
-@media (max-width: 520px) { .invest-stats-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .invest-stats-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .invest-stats-tabs button:last-child { grid-column: 1 / -1; } }
 .invest-rebate-sources, .invest-rebate-shares { list-style: none; margin: 0 0 10px; padding: 0; }
 .invest-rebate-sources { max-height: 260px; overflow-y: auto; }
 .invest-rebate-sources li + li, .invest-rebate-shares li + li { border-top: 1px solid var(--line); }
@@ -113,3 +113,33 @@
   .invest-plan-buttons { width: 100%; }
   .invest-plan-buttons .btn { min-height: 44px; }
 }
+.invest-asset-field.picking { grid-column: 1 / -1; }
+.invest-check { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; margin: 12px 0; }
+.invest-check input { flex: none; width: 18px; height: 18px; margin-top: 3px; }
+.invest-check small { display: block; margin-top: 2px; color: var(--muted); }
+a.btn { color: inherit; text-decoration: none; }
+.lottery-tabs { margin: 12px 0; }
+.lottery-tabs button { flex: 1; min-width: 0; min-height: 44px; padding: 8px 4px; font-size: .95rem; }
+.lottery-tabs button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.lottery-list { list-style: none; margin: 0; padding: 0; }
+.lottery-list > li { padding: 12px 0; border-top: 1px solid var(--line); }
+.lottery-open { display: grid; justify-content: stretch; gap: 4px; width: 100%; padding: 0; border: 0; border-radius: 8px; background: none; text-align: start; white-space: normal; }
+.lottery-open small { color: var(--muted); }
+.lottery-open .lottery-waiting { color: var(--warn); }
+.lottery-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.lottery-title h2 { margin: 0; }
+.lottery-title strong { min-width: 0; overflow-wrap: anywhere; }
+.lottery-badge { flex: none; padding: 2px 10px; border-radius: 999px; font-size: .8rem; font-weight: 600; color: var(--accent-strong); background: var(--accent-soft); }
+.lottery-badge.ok { color: var(--ok); background: var(--ok-soft); }
+.lottery-badge.warn { color: var(--warn); background: var(--warn-soft); }
+.lottery-badge.muted { color: var(--muted); background: var(--bg); }
+.lottery-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.lottery-buttons button { min-height: 44px; }
+.lottery-info { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin: 0; }
+.lottery-info dt, .lottery-stats dt { color: var(--muted); font-size: .85rem; }
+.lottery-info dd, .lottery-stats dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.lottery-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px 14px; margin: 0; }
+.lottery-stats dd { font-weight: 600; font-variant-numeric: tabular-nums; }
+.lottery-stats dd small { display: block; color: var(--muted); font-weight: normal; }
+.lottery-amounts { min-width: 0; margin: 12px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.lottery-amount-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 4px 12px; }

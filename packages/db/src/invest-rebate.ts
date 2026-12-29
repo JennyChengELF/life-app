@@ -6,7 +6,7 @@ import { currencyDigits, roundMoney } from './money';
 const round = (n: number) => Number(n.toFixed(10));
 type Value = { native: number | null; twd: number | null };
 
-export const canRebate = (e: InvestEvent, a?: InvestAsset) => a?.kind === 'stock' && (e.kind === 'buy' || e.kind === 'sell');
+export const canRebate = (e: InvestEvent, a?: InvestAsset) => a?.kind === 'stock' && !e.lotteryId && (e.kind === 'buy' || e.kind === 'sell');
 
 export function rebatesOf(events: InvestEvent[], sourceId: string) {
   return events.filter((e) => e.kind === 'rebate' && e.sourceEvent === sourceId && !e.removePending);

@@ -1,4 +1,4 @@
-import { ConflictError, type Backend, type RowValues, type TableRow, type TableWrite } from './backend';
+import { ConflictError, type Backend, type RowValues, type RowUpdate, type TableRow, type TableWrite } from './backend';
 import { newId } from './ids';
 import { readOrganizationRows, type SharedOrganization } from './shared-organizations';
 import { SheetsBackend } from './sheets-backend';
@@ -33,22 +33,31 @@ export async function openOrganizationFile(backend: Backend, file: FileKey): Pro
 /** 2026-12-19 使用者決定：改名同步已存的正式欄位，手填保單名稱及其他文字內容保留。 */
 async function renameReferences(backend: Backend, from: string, to: string, now: number) {
   const files: { file: FileKey; tables: { table: TableName; fields: string[] }[] }[] = [
-    { file: 'money', tables: [{ table: 'moneyAccounts', fields: ['org'] }, { table: 'moneyTransactions', fields: ['store'] }] },
+    { file: 'money', tables: [{ table: 'moneyAccounts', fields: ['org'] }, { table: 'moneyTransactions', fields: ['store'] }, { table: 'moneySettings', fields: ['value'] }] },
     { file: 'health', tables: [{ table: 'healthLabReports', fields: ['place'] }] },
     { file: 'calendar', tables: [{ table: 'calendarEvents', fields: ['startPlace', 'endPlace'] }] },
-    { file: 'invest', tables: [{ table: 'investAssets', fields: ['account'] }, { table: 'investEvents', fields: [] }] },
+    { file: 'invest', tables: [{ table: 'investAssets', fields: ['account'] }, { table: 'investEvents', fields: [] }, { table: 'investLotteries', fields: ['broker'] }] },
   ];
   for (const { file, tables } of files) {
     if (!await openOrganizationFile(backend, file)) continue;
+    // 舊版投資試算表可能還沒有股票抽籤分頁，先補齊再讀。
+    if (file === 'invest' && backend instanceof SheetsBackend) await backend.init(['invest']);
     const snapshots = await Promise.all(tables.map(({ table }) => backend.read(table)));
-    const writes: TableWrite[] = tables.map(({ table, fields }, index) => ({ table, update: snapshots[index].filter(active).flatMap((row) => {
+    const writes: TableWrite[] = tables.map(({ table, fields }, index) => ({ table, update: snapshots[index].filter(active).flatMap((row): RowUpdate[] => {
       if (table === 'investAssets' && row.values.kind === 'policy') return [];
+      if (table === 'moneySettings') return row.values.key === 'invest.lotteryBroker' && row.values.value === from ? [{ rowNumber: row.rowNumber, values: { value: to } }] : [];
       const values: RowValues = {};
       for (const field of fields) if (row.values[field] === from) values[field] = to;
       if (table === 'investEvents' && typeof row.values.cashBatchDetails === 'string') {
         try {
           const pending = JSON.parse(row.values.cashBatchDetails);
           if (pending?.store === from) values.cashBatchDetails = JSON.stringify({ ...pending, store: to });
+        } catch { /* 無法辨識的舊資料由原 APP 處理。 */ }
+      }
+      if (table === 'investLotteries' && typeof row.values.cashDraft === 'string') {
+        try {
+          const pending = JSON.parse(row.values.cashDraft);
+          if (pending?.store === from) values.cashDraft = JSON.stringify({ ...pending, store: to });
         } catch { /* 無法辨識的舊資料由原 APP 處理。 */ }
       }
       return Object.keys(values).length ? [{ rowNumber: row.rowNumber, expectId: text(row.values.id), values: { ...values, updatedAt: now } }] : [];

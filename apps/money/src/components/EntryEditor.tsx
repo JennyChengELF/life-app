@@ -40,6 +40,7 @@ import {
   lastCategoryOfStore,
   txnToForm,
   backfillBudgetNames,
+  isLotteryMoney,
 } from '@life/db';
 import type { Editing } from '../App';
 import type { MoneyApi } from '../useMoney';
@@ -339,7 +340,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
   };
 
   const remove = async () => {
-    if (!txn || !confirm(txn.investmentGenerated ? '確定刪除這筆記帳及連動的投資紀錄嗎？' : '確定刪除這一筆嗎？')) return;
+    if (!txn || !confirm(isLotteryMoney(txn) ? '確定刪除這筆記帳嗎？股票抽籤紀錄會保留，並恢復為待產生記帳。' : txn.investmentGenerated ? '確定刪除這筆記帳及連動的投資紀錄嗎？' : '確定刪除這一筆嗎？')) return;
     const ok = await api.run(() => api.deleteLinkedTxn(txn).then(() => true));
     if (ok) {
       api.showToast({ kind: 'info', text: '已刪除' });

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  addSharedOrganization, AuthError, blankAsset, blankInvestEvent, dividendEligibility, dividendEstimate, fmtMoney, GoogleAuth, INVEST_KINDS, InvestMoney, investDate,
+  addSharedOrganization, AuthError, blankAsset, DEFAULT_LOTTERY_SETTINGS, LotteryMoney, LOTTERY_SIDES, sideMode, sideMoneyId, blankInvestEvent, dividendEligibility, dividendEstimate, fmtMoney, GoogleAuth, INVEST_KINDS, InvestMoney, investDate,
   investPortfolio, investRealizedResults, investmentsForMoney, isInvestmentCashBatch, canRebate, planEventDraft, planReminders, loadBrokerSettings, loadSharedOrganizations, saveBrokerSettings, LocalBackend, parseDateText, SheetsBackend, todayKey, txnCurrency,
-  type BrokerSettings, type BrokerSettingsChange, type InvestAsset, type InvestEvent, type InvestPlan, type InvestSnapshot, type MoneySnapshot, type PlanInput, type PlanItem, type SharedOrganization, type Txn,
+  type BrokerSettings, type BrokerSettingsChange, type InvestAsset, type InvestEvent, type InvestPlan, type InvestSnapshot, type Lottery, type LotterySide, type MoneySnapshot, type PlanInput, type PlanItem, type SharedOrganization, type Txn,
 } from '@life/db';
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
@@ -15,6 +15,8 @@ import { WeekDateStrip } from '@life/ui/week-date-strip';
 import { BrokerSettingsView } from './BrokerSettingsView';
 import { CashBatch } from './CashBatch';
 import { InvestmentPlans, planStatusText } from './InvestmentPlans';
+import { LotteryManager, LotterySettings, type LotteryView } from './Lottery';
+import { LotteryStats } from './LotteryStats';
 import { RebateForm, RebateSummary } from './RebateForm';
 import { InvestmentCategorySettings } from './InvestmentCategorySettings';
 import { dividendHint, Editor } from './Editor';
@@ -24,7 +26,7 @@ import { refreshQuotes } from './quotes';
 
 type Tab = 'add' | 'calendar' | 'stats' | 'more';
 // （2026-12-19 使用者決定：統計四個區塊以按鈕切換，預設持有成分。）
-const statsTabs = ['持有成分', '目前持有', '現金股利', '已實現損益與配息'] as const;
+const statsTabs = ['持有成分', '目前持有', '現金股利', '已實現損益與配息', '股票抽籤'] as const;
 type StatsTab = typeof statsTabs[number];
 const tabs: AppTabItem<Tab>[] = [
   { key: 'add', label: '新增', icon: 'plus' }, { key: 'calendar', label: '日曆', icon: 'calendar' },
@@ -35,6 +37,7 @@ const date = parseDateText(params.get('date') ?? '') ?? todayKey();
 const viaMoney = params.has('fromMoney');
 const requestedEvent = params.get('event');
 const requestedAsset = location.hash.startsWith('#asset/') ? decodeURIComponent(location.hash.slice(7)) : '';
+const requestedLottery = params.get('lottery');
 const oldMoney = params.get('moneyTxn');
 const clientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim();
 const home = import.meta.env.DEV ? `http://${location.hostname}:5172/` : '../';
@@ -53,19 +56,22 @@ const needsMoney = (event: InvestEvent, assets: InvestAsset[]) => !!event.moneyI
   assets.find((asset) => asset.id === event.asset)?.kind === 'stock';
 
 export function App() {
-  const [{ auth, backend, bridge }] = useState(() => {
+  const [{ auth, backend, bridge, lottery }] = useState(() => {
     const auth = clientId && !params.has('local') ? new GoogleAuth(clientId) : null;
     const backend = auth ? new SheetsBackend(auth) : new LocalBackend();
-    return { auth, backend, bridge: new InvestMoney(backend) };
+    const bridge = new InvestMoney(backend);
+    return { auth, backend, bridge, lottery: new LotteryMoney(backend, bridge.money) };
   });
   const [snap, setSnap] = useState<InvestSnapshot | null>(null);
+  const [lotteries, setLotteries] = useState<Lottery[]>([]);
+  const [lotteryView, setLotteryView] = useState<LotteryView>(requestedLottery ? { page: 'detail', id: requestedLottery } : { page: 'list' });
   const [money, setMoney] = useState<MoneySnapshot | null>(null);
   const [brokers, setBrokers] = useState<BrokerSettings[]>([]);
   const [rebateFor, setRebateFor] = useState('');
   const [tab, setTab] = useState<Tab>(viaMoney || oldMoney || requestedEvent ? 'add' : requestedAsset ? 'more' : 'calendar');
   const [statsTab, setStatsTab] = useState<StatsTab>('持有成分');
   const [realizedAssetId, setRealizedAssetId] = useState('');
-  const [addMode, setAddMode] = useState<'investment' | 'cash' | 'plans' | null>(viaMoney || oldMoney || requestedEvent ? 'investment' : null);
+  const [addMode, setAddMode] = useState<'investment' | 'cash' | 'plans' | 'lottery' | null>(requestedLottery ? 'lottery' : viaMoney || oldMoney || requestedEvent ? 'investment' : null);
   const [planDraft, setPlanDraft] = useState<InvestEvent | null>(null);
   const [batchVersion, setBatchVersion] = useState(0);
   const [day, setDay] = useState(date);
@@ -74,7 +80,7 @@ export function App() {
   const [asset, setAsset] = useState<InvestAsset | null>(null);
   const [organizations, setOrganizations] = useState<SharedOrganization[]>([]);
   const [assetId, setAssetId] = useState(requestedAsset);
-  const [morePage, setMorePage] = useState<'assets' | 'plans' | 'brokers' | 'categories' | 'data' | null>(requestedAsset ? 'assets' : null);
+  const [morePage, setMorePage] = useState<'assets' | 'plans' | 'brokers' | 'lottery' | 'categories' | 'data' | null>(requestedAsset ? 'assets' : null);
   const [status, setStatus] = useState<'loading' | 'connect' | 'ready' | 'error'>('loading');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -122,8 +128,9 @@ export function App() {
         .catch((e) => { initialized.current = null; throw e; });
     }
     await initialized.current;
-    const next = await store.load(true);
+    const [next, draws] = await Promise.all([store.load(true), lottery.lotteries.load()]);
     setSnap(next);
+    setLotteries(draws);
     setStatus('ready');
     if (loadedRoute.current) return;
     loadedRoute.current = true;
@@ -166,7 +173,13 @@ export function App() {
     });
   }, [tab, Boolean(snap)]);
 
+  const openLottery = (view: LotteryView = { page: 'list' }) => {
+    setEvent(null); setPlanDraft(null); setRebateFor(''); setAsset(null); setLotteryView(view); setTab('add'); setAddMode('lottery');
+    if (!money) void run(async () => { await loadMoney(); });
+  };
+  const showLottery = (view: LotteryView) => { setLotteryView(view); window.scrollTo(0, 0); };
   const open = (row: InvestEvent) => {
+    if (row.lotteryId) { openLottery({ page: 'detail', id: row.lotteryId }); return; }
     setEvent(row); setPlanDraft(null); setRebateFor(''); setTab('add'); setAddMode('investment');
     if (investDate(row)) setDay(investDate(row));
     if (needsMoney(row, snap?.assets ?? []) && !money) void run(async () => { await loadMoney(); });
@@ -237,6 +250,49 @@ export function App() {
       catch (error) { throw new Error(`折讓已儲存，但券商預設比例沒有更新：${error instanceof Error ? error.message : String(error)}`); }
     }
   });
+  // 抽籤寫入後，買進、標的與記帳一起重讀。
+  const lotteryRun = async <T,>(action: () => Promise<T>, message?: string) => {
+    let result: T | undefined, done = false;
+    await run(async () => {
+      try { result = await action(); done = true; }
+      finally { await load(); if (cashInitialized.current) await loadMoney(); }
+      if (message) setNotice(message);
+    });
+    return done ? result : undefined;
+  };
+  const quickAsset = async (text: string, defaults?: Partial<InvestAsset>) => {
+    let id: string | undefined;
+    await run(async () => {
+      const saved = await store.addAssetBySymbol(text, defaults);
+      await load();
+      id = saved;
+    });
+    return id;
+  };
+  const addOrganization = (name: string) => run(async () => {
+    // 名單與券商欄位來自綜合試算表，不需要先開記帳。
+    if (!organizationInitialized.current) await loadOrganizations();
+    await organizationInitialized.current;
+    const org = await addSharedOrganization(backend, name, '證券');
+    if (org.archived || (org.kind && !['銀行', '證券'].includes(org.kind))) throw new Error('這個名稱已存在，但不是可選的券商／機構');
+    await loadOrganizations();
+    return org.name;
+  });
+  const lotteryDone = (side: LotterySide, ids: string[], action: () => Promise<{ error?: string } | void>, message: string) => void (async () => {
+    const result = await lotteryRun(async () => (await action()) ?? {});
+    if (!result) return;
+    setNotice(result.error ? `抽籤已儲存，${LOTTERY_SIDES[side]}記帳待同步：${result.error}` : message);
+    if (addMode === 'cash') setBatchVersion((version) => version + 1);
+    else showLottery({ page: 'detail', id: ids[0] });
+  })();
+  const lotteryCash = {
+    onGenerate: (side: LotterySide, entries: Parameters<LotteryMoney['generate']>[1], details: Parameters<LotteryMoney['generate']>[2]) =>
+      lotteryDone(side, entries.map((entry) => entry.id), () => lottery.generate(side, entries, details), `已將 ${entries.length} 筆抽籤${LOTTERY_SIDES[side]}產生為一筆記帳。`),
+    onConfirm: (side: LotterySide, entries: Parameters<LotteryMoney['confirm']>[1], details: Parameters<LotteryMoney['confirm']>[2]) =>
+      lotteryDone(side, entries.map((entry) => entry.id), () => lottery.confirm(side, entries, details), `已確認${LOTTERY_SIDES[side]}，可稍後產生記帳。`),
+    onLink: (side: LotterySide, entries: Parameters<LotteryMoney['link']>[1], moneyId: string) =>
+      lotteryDone(side, entries.map((entry) => entry.id), () => lottery.link(side, entries, moneyId), `已將 ${entries.length} 筆抽籤${LOTTERY_SIDES[side]}連到既有記帳。`),
+  };
   const openPlans = () => {
     setEvent(null); setPlanDraft(null); setTab('add'); setAddMode('plans');
     if (!money) void run(async () => { await loadMoney(); });
@@ -298,8 +354,27 @@ export function App() {
   });
   const asOf = todayKey();
   const positions = useMemo(() => snap && investPortfolio(snap.assets, snap.events, asOf), [snap, asOf]);
+  // （2026-12-29 使用者決定：勾選「不納入一般投資統計」的標的，整檔從一般統計排除；成本仍以完整交易計算。）
+  const general = useMemo(() => {
+    if (!snap || !positions) return null;
+    const excluded = new Set(snap.assets.filter((row) => row.excludeStats).map((row) => row.id));
+    if (!excluded.size) return { snap, positions };
+    return { snap: { ...snap, assets: snap.assets.filter((row) => !excluded.has(row.id)), events: snap.events.filter((row) => !excluded.has(row.asset)) },
+      positions: { ...positions, positions: new Map([...positions.positions].filter(([id]) => !excluded.has(id))) } };
+  }, [snap, positions]);
   const active = snap?.events.filter((e) => !e.removePending) ?? [];
   const selectedAsset = snap?.assets.find((row) => row.id === assetId);
+  const pendingLotteries = new Map<string, { label: string; retry: () => Promise<unknown> }>();
+  for (const l of lotteries) {
+    const symbol = snap?.assets.find((row) => row.id === l.asset)?.symbol ?? '';
+    if (l.removePending) { pendingLotteries.set(l.id, { label: `刪除抽籤 · ${symbol}`, retry: () => lottery.remove(l.id) }); continue; }
+    for (const side of ['charge', 'refund'] as const) {
+      if (!(side === 'charge' ? l.chargePending : l.refundPending)) continue;
+      const moneyId = sideMoneyId(l, side), linked = sideMode(l, side) === 'linked';
+      pendingLotteries.set(moneyId, { label: `抽籤${LOTTERY_SIDES[side]}記帳 · ${symbol}`, retry: () => linked ? lottery.retryLink(moneyId, side) : lottery.retry(moneyId, side) });
+    }
+  }
+  const shownLotteries = lotteries.filter((l) => !l.removePending);
   const pendingBatches = new Set<string>();
   const pending = snap?.events.filter((e) => {
     if (!e.pending) return false;
@@ -350,6 +425,11 @@ export function App() {
     {status === 'error' && <button className="btn" onClick={() => void run(load)}>重試</button>}
     {status === 'ready' && snap && <>
       {viaMoney && <p className="hint"><a className="invest-link" href={moneyUrl()}>回記帳 APP</a></p>}
+      {pendingLotteries.size > 0 && <section className="card"><h2>抽籤待同步</h2>{[...pendingLotteries].map(([id, item]) =>
+        <div className="invest-actions" key={id}><span>{item.label}</span><button className="btn" disabled={busy} onClick={() => void lotteryRun(async () => {
+          if (!cashInitialized.current) await loadMoney();
+          await item.retry();
+        }, '已完成同步。')}>重試同步</button></div>)}</section>}
       {pending.length > 0 && <section className="card"><h2>待同步</h2>{pending.map((e) =>
         <div className="invest-actions" key={e.id}><span>{isInvestmentCashBatch(e.moneyId) ? '合併記帳'
           : `${INVEST_KINDS[e.kind]} · ${snap.assets.find((a) => a.id === e.asset)?.symbol ?? ''}`}</span>
@@ -373,12 +453,37 @@ export function App() {
             if (!money) void run(async () => { await loadMoney(); });
           }}><Icon name="wallet" /><b>產生記帳</b><small>合併扣款或連到既有記帳</small></button>
           <button type="button" disabled={busy} onClick={openPlans}><Icon name="calendar" /><b>投資計畫</b><small>定期定額與定額不定期</small></button>
+          <button type="button" disabled={busy} onClick={() => openLottery()}><Icon name="tag" /><b>股票抽籤</b><small>申購、開獎、退款與入帳</small></button>
           </div>
         </div>}
         {addMode && !viaMoney && !oldMoney && !event &&
           <button type="button" className="link more-back" onClick={() => { setPlanDraft(null); setAddMode(null); }}><Icon name="left" size={18} /> 更換項目</button>}
         {addMode === 'plans' && plansView}
-        {addMode === 'cash' && <CashBatch key={batchVersion} snap={snap} money={money} busy={busy}
+        {addMode === 'lottery' && <LotteryManager snap={snap} lotteries={shownLotteries} money={money} brokers={brokers} defaults={money?.settings.lottery ?? DEFAULT_LOTTERY_SETTINGS}
+          day={day} busy={busy} view={lotteryView} setView={showLottery} moneyUrl={moneyUrl} {...lotteryCash}
+          onSave={async (draft) => {
+            const result = await lotteryRun(() => lottery.save(draft), '已儲存股票抽籤。');
+            if (result?.error) setNotice(`抽籤已儲存，記帳待同步：${result.error}`);
+            return result?.id;
+          }}
+          onSaveMany={async (rows) => {
+            const result = await lotteryRun(() => lottery.saveMany(rows), `已儲存 ${rows.length} 筆抽籤結果。`);
+            if (result?.error) setNotice(`抽籤已儲存，記帳待同步：${result.error}`);
+            return !!result;
+          }}
+          onCancelCash={(l, side) => {
+            const linked = sideMode(l, side) === 'linked';
+            if (!window.confirm(linked ? '解除和既有記帳的連結？記帳會保留。' : '取消這筆抽籤產生的記帳？合併記帳只會移除這檔的明細，抽籤紀錄會保留。')) return;
+            void lotteryRun(() => lottery.cancel(l.id, side), linked ? '已解除連結。' : '已取消記帳，可再次產生。');
+          }}
+          onRemove={(l) => {
+            if (!window.confirm('刪除這筆抽籤？由它產生的記帳明細和股票買進會一起刪除，手動連結的記帳會保留。')) return;
+            void (async () => { if (await lotteryRun(async () => { await lottery.remove(l.id); return true; }, '已刪除抽籤。')) showLottery({ page: 'list' }); })();
+          }}
+          onQuickAsset={(text, broker) => quickAsset(text, { kind: 'stock', currency: 'TWD', market: 'TW', account: broker, excludeStats: true })}
+          onAddBroker={addOrganization} onOpenAsset={openAsset} onLoadMoney={() => void run(async () => { await loadMoney(); })} />}
+        {addMode === 'cash' && <CashBatch key={batchVersion} snap={snap} money={money} busy={busy} lotteries={shownLotteries} lotteryCash={lotteryCash}
+          onOpenLottery={(id) => openLottery({ page: 'detail', id })}
           onLoadMoney={() => void run(async () => { await loadMoney(); })}
           onCancel={() => setAddMode(null)}
           onEdit={(id) => { const row = active.find((e) => e.id === id); if (row) open(row); }}
@@ -441,15 +546,7 @@ export function App() {
         {(!oldMoney || oldTxn) && !event?.pending && !rebateSource && event?.kind !== 'rebate' && <Editor key={event ? `${event.id}:${event.pending}:${event.moneyId}` : `new:${editorVersion}:${oldTxn?.id ?? ''}`}
           initial={editor} day={day} onDate={setDay} snap={snap} money={money} brokers={brokers}
           busy={busy} fromMoney={viaMoney} linking={!!oldMoney} onSave={save}
-          onQuickAsset={async (symbol) => {
-            let id: string | undefined;
-            await run(async () => {
-              const saved = await store.addAssetBySymbol(symbol);
-              await load();
-              id = saved;
-            });
-            return id;
-          }}
+          onQuickAsset={(text) => quickAsset(text)}
           onCancel={() => {
             setEvent(null);
             if (oldMoney) setEditorVersion((n) => n + 1);
@@ -462,21 +559,23 @@ export function App() {
         </>}
       </>}
       {tab === 'calendar' && <>
-        <InvestmentCalendar day={day} setDate={setDay} events={active} />
-        {positions && <DayInvestmentList day={day} snap={snap} shortages={positions.shortages} onOpen={open} />}
+        <InvestmentCalendar day={day} setDate={setDay} events={active} lotteries={shownLotteries} />
+        {positions && <DayInvestmentList day={day} snap={snap} shortages={positions.shortages} onOpen={open}
+          lotteries={shownLotteries} onOpenLottery={(id) => openLottery({ page: 'detail', id })} />}
       </>}
-      {tab === 'stats' && positions && <>
+      {tab === 'stats' && positions && general && <>
         <nav className="seg invest-stats-tabs" aria-label="投資統計">{statsTabs.map((item) => <button type="button" key={item}
           aria-pressed={statsTab === item} className={statsTab === item ? 'active' : ''} onClick={() => setStatsTab(item)}>{item}</button>)}</nav>
-        {(statsTab === '持有成分' || statsTab === '目前持有') && <div className="invest-actions"><button className="btn" disabled={busy} onClick={() => void run(async () => {
+        {(statsTab === '持有成分' || statsTab === '目前持有' || statsTab === '股票抽籤') && <div className="invest-actions"><button className="btn" disabled={busy} onClick={() => void run(async () => {
           const result = await refreshQuotes(store, snap.assets, true); await load();
           setNotice(`已更新 ${result.updated} 檔；${result.failed} 檔未能更新。`);
         })}>更新估值</button></div>}
-        {statsTab === '持有成分' && <InvestmentAllocation positions={[...positions.positions.values()]} />}
-        {statsTab === '目前持有' && <Positions snap={snap} portfolio={positions} onAsset={openAsset} />}
-        {statsTab === '現金股利' && <DividendTotals snap={snap} />}
-        {statsTab === '已實現損益與配息' && <RealizedResults snap={snap} portfolio={positions} through={asOf} selectedId={realizedAssetId}
+        {statsTab === '持有成分' && <InvestmentAllocation positions={[...general.positions.positions.values()]} />}
+        {statsTab === '目前持有' && <Positions snap={general.snap} portfolio={general.positions} onAsset={openAsset} />}
+        {statsTab === '現金股利' && <DividendTotals snap={general.snap} />}
+        {statsTab === '已實現損益與配息' && <RealizedResults snap={general.snap} portfolio={general.positions} through={asOf} selectedId={realizedAssetId}
           onSelect={setRealizedAssetId} onOpen={open} />}
+        {statsTab === '股票抽籤' && <LotteryStats snap={snap} lotteries={shownLotteries} portfolio={positions} onAsset={openAsset} />}
       </>}
       {tab === 'more' && <>
         {!morePage && <nav className="app-menu-rows" aria-label="更多功能">
@@ -487,6 +586,10 @@ export function App() {
           }} />
           <MoreMenuRow icon="bank" title="券商設定" detail="預設交割帳戶與手續費折讓比例" onClick={() => {
             setMorePage('brokers');
+            if (!money) void run(loadMoney);
+          }} />
+          <MoreMenuRow icon="tag" title="股票抽籤設定" detail="預設股數、費用與常用券商" onClick={() => {
+            setMorePage('lottery');
             if (!money) void run(loadMoney);
           }} />
           <MoreMenuRow icon="settings" title="記帳分類設定" detail="產生新記帳的預設收入與支出分類" onClick={() => {
@@ -513,6 +616,18 @@ export function App() {
             {busy ? <p className="hint">讀取券商與帳戶中…</p>
               : <button type="button" onClick={() => void run(loadMoney)}>重試讀取券商與帳戶</button>}
           </section>)}
+        {morePage === 'lottery' && (money
+          ? <LotterySettings defaults={money.settings.lottery ?? DEFAULT_LOTTERY_SETTINGS} brokers={brokers} accounts={money.accounts.filter((row) => row.currency === 'TWD')} busy={busy}
+            onSave={(defaults, broker) => void run(async () => {
+              await bridge.money.saveLotterySettings(defaults);
+              if (broker) await storeBrokers([broker]);
+              await loadMoney();
+              setNotice('已儲存股票抽籤設定。');
+            })} />
+          : <section className="card"><h2>股票抽籤設定</h2>
+            {busy ? <p className="hint">讀取設定與帳戶中…</p>
+              : <button type="button" onClick={() => void run(loadMoney)}>重試讀取設定與帳戶</button>}
+          </section>)}
         {morePage === 'categories' && (money
           ? <InvestmentCategorySettings money={money} busy={busy} onSave={async (defaults) => {
             await run(async () => {
@@ -534,15 +649,7 @@ export function App() {
       </>}
       {asset && <AssetForm key={asset.id || 'new'} initial={asset} close={() => setAsset(null)} busy={busy} organizations={organizations}
         currencies={[...COMMON_CURRENCIES, ...snap.assets.map((item) => item.currency), ...(money?.accounts.map((account) => account.currency) ?? [])]}
-        addOrganization={(name) => run(async () => {
-          // 名單與券商欄位來自綜合試算表，不需要先開記帳。
-          if (!organizationInitialized.current) await loadOrganizations();
-          await organizationInitialized.current;
-          const org = await addSharedOrganization(backend, name, '證券');
-          if (org.archived || (org.kind && !['銀行', '證券'].includes(org.kind))) throw new Error('這個名稱已存在，但不是可選的券商／機構');
-          await loadOrganizations();
-          return org.name;
-        })} save={(a) => void run(async () => {
+        addOrganization={addOrganization} save={(a) => void run(async () => {
         const id = await store.saveAsset(a); setAssetId(id); setAsset(null); await load();
       })} />}
     </>}
@@ -761,6 +868,8 @@ function AssetForm({ initial, close, save, busy, organizations, currencies, addO
         set({ ...a, quoteFx: e.currentTarget.value ? e.currentTarget.valueAsNumber : null, quoteFxDate: a.quoteFxDate || todayKey() })} /></label>
       {field('quoteFxDate', '估值匯率日期', 'date')}
     </div>
+    <label className="invest-check"><input type="checkbox" checked={a.excludeStats} onChange={(e) => set({ ...a, excludeStats: e.currentTarget.checked })} />
+      <span>不納入一般投資統計<small>持股、市值占比、股利與損益都不計入一般統計；有抽籤紀錄時改在「統計 → 股票抽籤」顯示。交易和記帳照常保存。</small></span></label>
     {a.kind !== 'stock' && <p className="hint">請填對應基金級別的摩根或鉅亨公開頁。瀚亞可填公開淨值總表，名稱要和網站列出的完整級別及幣別相同。</p>}
     <div className="sticky-form-actions"><button className="btn primary" disabled={busy}>儲存標的</button>
       <button type="button" className="btn" onClick={close}>取消</button></div>

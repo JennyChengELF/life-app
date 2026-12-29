@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { canLinkInvestmentCash, investmentCashCandidates, investmentCategoryChoices, INVEST_KINDS, investDate, prepareInvestmentCashBatch,
-  recentStores, toHHmm, txnCurrency, type InvestmentCashBatchDetails, type InvestSnapshot, type MoneySnapshot } from '@life/db';
+import { canLinkInvestmentCash, fmtMoney, LOTTERY_SIDES, lotteryCashCandidates, lotteryTotal, sideAccount, sideAmounts, sideDate, sideDue, investmentCashCandidates, investmentCategoryChoices, INVEST_KINDS, investDate, prepareInvestmentCashBatch,
+  recentStores, toHHmm, txnCurrency, type InvestmentCashBatchDetails, type InvestSnapshot, type Lottery, type LotterySide, type MoneySnapshot } from '@life/db';
 import { AccountSelect } from '@life/ui/account-select';
 import { BudgetSelect } from '@life/ui/budget-select';
 import { OrganizationPicker } from '@life/ui/organization-picker';
 import { TimeField } from '@life/ui/time-field';
 import { formatInvestmentAmount } from './display';
+import { LotteryCash, type LotteryCashActions } from './LotteryCash';
 
-export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, onEdit, onCancel }: {
+export function CashBatch({ snap, money, busy, lotteries, lotteryCash, onOpenLottery, onLoadMoney, onConfirm, onLink, onEdit, onCancel }: {
   snap: InvestSnapshot; money: MoneySnapshot | null; busy: boolean;
+  lotteries: Lottery[]; lotteryCash: LotteryCashActions; onOpenLottery: (id: string) => void;
   onLoadMoney: () => void;
   onConfirm: (ids: string[], date: string, account: string, categories: Record<string, string>, details: InvestmentCashBatchDetails) => void;
   onLink: (ids: string[], date: string, moneyId: string) => void;
@@ -16,6 +18,7 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
   onCancel: () => void;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
+  const [lotteryPick, setLotteryPick] = useState<{ side: LotterySide; ids: string[] }>({ side: 'charge', ids: [] });
   const [dateOverride, setDateOverride] = useState<string>();
   const [accountOverride, setAccountOverride] = useState<string>();
   const [mode, setMode] = useState<'new' | 'existing'>('new');
@@ -28,6 +31,7 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
   const candidates = investmentCashCandidates(snap.events);
   const rows = candidates.filter((row) => selected.includes(row.id));
   const first = rows[0];
+  const lotteryRows = lotteryCashCandidates(lotteries, lotteryPick.side).filter((l) => lotteryPick.ids.includes(l.id));
   const dividend = rows.length === 1 && first.kind === 'dividend' ? first : undefined;
   const details: InvestmentCashBatchDetails = { time, store, lineCategories,
     budgetIds: Object.fromEntries(Object.entries(budgetIds).filter(([, id]) => budgets.some((budget) => budget.id === id))) };
@@ -59,8 +63,10 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
         const source = row.kind === 'rebate' ? snap.events.find((item) => item.id === row.sourceEvent) : undefined;
         return <li key={row.id}>
           <label>
-            <input type="checkbox" checked={checked} disabled={busy} onChange={() => setSelected((current) =>
-              checked ? current.filter((id) => id !== row.id) : [...current, row.id])} />
+            <input type="checkbox" checked={checked} disabled={busy} onChange={() => {
+              setLotteryPick((current) => ({ ...current, ids: [] }));
+              setSelected((current) => checked ? current.filter((id) => id !== row.id) : [...current, row.id]);
+            }} />
             <span><strong>{asset?.symbol} {asset?.name} · {INVEST_KINDS[row.kind]}</strong>
               <small>{row.cashDate || `${investDate(row)} · 扣款／入帳日未填`} · {row.cashAccount || '帳戶未填'}
                 {amount != null && ` · ${formatInvestmentAmount(amount, row.cashCurrency)}`}</small>
@@ -71,6 +77,22 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
         </li>;
       })}
     </ul> : <p className="hint">目前沒有待產生記帳的投資紀錄。</p>}
+    {/* （2026-12-29 使用者決定：到了預計日的抽籤扣款／退款自動列入，確認銀行實際異動後才產生。） */}
+    {(['charge', 'refund'] as const).map((side) => {
+      const list = lotteryCashCandidates(lotteries, side);
+      return list.length > 0 && <section key={side}><h3>股票抽籤{LOTTERY_SIDES[side]}</h3><ul className="invest-list invest-cash-list">{list.map((l) => {
+        const asset = snap.assets.find((item) => item.id === l.asset), checked = lotteryPick.side === side && lotteryPick.ids.includes(l.id);
+        const account = money?.accounts.find((item) => item.id === sideAccount(l, side))?.name;
+        return <li key={l.id}><label><input type="checkbox" checked={checked} disabled={busy} onChange={() => {
+          setSelected([]);
+          setLotteryPick((current) => ({ side, ids: current.side !== side ? [l.id] : checked ? current.ids.filter((id) => id !== l.id) : [...current.ids, l.id] }));
+        }} /><span><strong>{asset?.symbol} {asset?.name !== asset?.symbol && asset?.name} · 抽籤{LOTTERY_SIDES[side]}</strong>
+          <small>{sideDate(l, side) ? `${sideDate(l, side)} 已確認` : `預計 ${sideDue(l, side)}，尚未確認`} · {account ?? '帳戶未填'} · {fmtMoney(lotteryTotal(sideAmounts(l, side)))}</small></span></label>
+          <button className="link" type="button" disabled={busy} onClick={() => onOpenLottery(l.id)}>查看</button></li>;
+      })}</ul></section>;
+    })}
+    {lotteryRows.length > 0 && <LotteryCash key={lotteryPick.side} side={lotteryPick.side} rows={lotteryRows} lotteries={lotteries} assets={snap.assets} money={money} busy={busy}
+      onLoadMoney={onLoadMoney} onCancel={onCancel} {...lotteryCash} />}
     {rows.length > 0 && <>
       <div className="invest-actions" role="group" aria-label="記帳方式">
         <button type="button" className={mode === 'new' ? 'btn primary' : 'btn'} aria-pressed={mode === 'new'} disabled={busy}

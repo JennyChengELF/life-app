@@ -9,6 +9,7 @@ import {
 } from '@life/db';
 import { ExchangeRateLookup, useSwitchReferenceRate } from './ExchangeRateLookup';
 import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
+import { AssetPicker } from './AssetPicker';
 import { format, formatInvestmentAmount } from './display';
 
 const unitLabel = (label: string, currency: string) => currency ? `${label}（${currency}）` : label;
@@ -48,8 +49,6 @@ export function Editor({ initial, day, onDate, snap, money, brokers, busy, fromM
   const [estimateText, setEstimateText] = useState<Partial<Record<EstimateField, string>>>({});
   const [dividendInputs, setDividendInputs] = useState<Partial<Record<DividendField, DividendInput>>>({});
   const dividendFieldId = useId();
-  const [showQuickAsset, setShowQuickAsset] = useState(false);
-  const [symbol, setSymbol] = useState('');
   const [pickedCashCurrency, setPickedCashCurrency] = useState(!!initial.id || !!initial.cashAccount);
   const [pickedAccount, setPickedAccount] = useState(!!initial.cashAccount);
   const autoAccount = useRef('');
@@ -246,14 +245,6 @@ export function Editor({ initial, day, onDate, snap, money, brokers, busy, fromM
     return dividendInputs[field]?.invalid && <small id={`${dividendFieldId}-${field}-error`} className="field-help warn" role="alert">請輸入有效的非負數字。</small>;
   }
 
-  async function addQuickAsset() {
-    if (busy || !symbol.trim()) return;
-    const id = await onQuickAsset(symbol);
-    if (!id) return;
-    patch({ asset: id, category: '' });
-    setShowQuickAsset(false);
-    setSymbol('');
-  }
   return <form className="card" onSubmit={(ev) => {
     ev.preventDefault();
     if (isDividend) {
@@ -296,25 +287,15 @@ export function Editor({ initial, day, onDate, snap, money, brokers, busy, fromM
       <label className="field">交易種類<select value={draft.kind} disabled={!!draft.id} onChange={(e) => changeKind(e.currentTarget.value as InvestKind)}>
         {Object.entries(INVEST_KINDS).filter(([k]) => k !== 'rebate').filter(([k]) => !fromMoney || k === draft.kind || !['switch', 'stockDividend', 'bonus', 'insuranceCost', 'policyFee'].includes(k))
           .map(([k, title]) => <option value={k} key={k}>{title}</option>)}</select></label>
-      <div><label className="field">投資標的<select required value={draft.asset} onChange={(e) => {
-        const asset = snap.assets.find((x) => x.id === e.currentTarget.value);
-        const nextCash = draft.cashAccount || pickedCashCurrency ? draft.cashCurrency : asset?.currency || 'TWD';
+      <AssetPicker value={draft.asset} assets={snap.assets} busy={busy} onSelect={(asset) => {
+        const nextCash = draft.cashAccount || pickedCashCurrency ? draft.cashCurrency : asset.currency || 'TWD';
         if (nextCash !== draft.cashCurrency) clearEstimateText('cashAmount');
-        patch({ asset: asset?.id ?? '', category: '',
-          cashCurrency: nextCash });
-      }}><option value="">選擇標的</option>{snap.assets.map((asset) => <option key={asset.id} value={asset.id}>
-        {asset.symbol} {asset.name}{asset.account ? ` · ${asset.account}` : ''}{asset.kind === 'pending' ? '（類型待補）' : ''}
-      </option>)}</select></label>
-        {!showQuickAsset ? <button className="btn" type="button" disabled={busy} onClick={() => setShowQuickAsset(true)}>＋ 新增投資標的</button>
-          : <div className="invest-quick-asset">
-            <label className="field">新標的代號<input value={symbol} onChange={(e) => setSymbol(e.currentTarget.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void addQuickAsset(); } }} /></label>
-            <div className="invest-actions">
-              <button className="btn primary" type="button" disabled={busy || !symbol.trim()} onClick={() => void addQuickAsset()}>新增代號</button>
-              <button className="btn" type="button" disabled={busy} onClick={() => { setShowQuickAsset(false); setSymbol(''); }}>取消新增</button>
-            </div>
-          </div>}
-      </div>
+        patch({ asset: asset.id, category: '', cashCurrency: nextCash });
+      }} onCreate={async (text) => {
+        const id = await onQuickAsset(text);
+        if (id) patch({ asset: id, category: '' });
+        return !!id;
+      }} />
       {isDividend && date('exDate', draft.kind === 'stockDividend' ? '除權日' : '除息日')}
       {!isCashDividend && date('tradeDate', isSwitch ? '換出日' : draft.kind === 'stockDividend' ? '實際入股日' : '成交／實際價格日')}
       {(gen || historic || isCashDividend) && date('cashDate', isCashDividend ? '發放／實際入帳日' : '扣款／入帳日')}

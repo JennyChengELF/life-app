@@ -28,6 +28,8 @@ export interface InvestAsset {
   quoteSource: string;
   quoteFx: number | null;
   quoteFxDate: string;
+  /** 不納入一般投資統計（2026-12-29 使用者決定：以整個標的為單位完全排除） */
+  excludeStats: boolean;
 }
 
 export interface InvestEvent {
@@ -70,12 +72,14 @@ export interface InvestEvent {
   /** 所屬投資計畫及原定期別 */
   planId: string;
   planPeriodId: string;
+  /** 由股票抽籤建立的買進；內容依抽籤紀錄更新 */
+  lotteryId: string;
   note: string;
 }
 
 export const blankAsset: InvestAsset = {
   id: '', symbol: '', name: '', kind: 'stock', account: '', currency: 'TWD',
-  market: 'TW', quoteUrl: '', quote: null, quoteDate: '', quoteSource: '', quoteFx: null, quoteFxDate: '',
+  market: 'TW', quoteUrl: '', quote: null, quoteDate: '', quoteSource: '', quoteFx: null, quoteFxDate: '', excludeStats: false,
 };
 
 export function blankInvestEvent(kind: InvestKind = 'buy', date = todayKey()): InvestEvent {
@@ -85,7 +89,7 @@ export function blankInvestEvent(kind: InvestKind = 'buy', date = todayKey()): I
     cashAmount: null, cashCurrency: 'TWD', fx: null, fxSource: '', fxDate: '', fee: null, feeCurrency: '',
     tax: null, healthFee: null, externalFee: null,
     eligible: null, perUnit: null, cashAccount: '', category: '', moneyId: '', moneyMode: '', pending: false,
-    removePending: false, cashBatchDetails: '', dividendFeeCategory: '', sourceEvent: '', planId: '', planPeriodId: '', note: '',
+    removePending: false, cashBatchDetails: '', dividendFeeCategory: '', sourceEvent: '', planId: '', planPeriodId: '', lotteryId: '', note: '',
   };
 }
 
@@ -518,18 +522,21 @@ export class InvestStore {
     return this.save('investAssets', { ...a });
   }
 
-  async addAssetBySymbol(value: string) {
-    const symbol = value.trim().toUpperCase();
+  /** 可輸入「代號」或「代號 名稱」。 */
+  async addAssetBySymbol(value: string, defaults: Partial<InvestAsset> = {}) {
+    const parts = /^([0-9A-Za-z.\-]+)\s+(.+)$/.exec(value.trim());
+    const symbol = (parts?.[1] ?? value.trim()).toUpperCase();
     if (!symbol) throw new Error('請填標的代號');
     const { assets } = await this.load();
-    const matches = assets.filter((asset) => asset.symbol.trim().toUpperCase() === symbol);
+    const matches = assets.filter((asset) => asset.symbol.trim().toUpperCase() === symbol && (!defaults.account || asset.account === defaults.account));
     if (matches.length > 1) throw new Error('已有多筆相同代號，請在原清單選擇正確的標的');
     if (matches[0]) return matches[0].id;
     // （2026-11-27 使用者決定：交易表單快速新增只收代號，其餘資料到更多補填。）
-    return this.saveAsset({ ...blankAsset, symbol, kind: 'pending', currency: '', market: '' });
+    return this.saveAsset({ ...blankAsset, symbol, name: parts?.[2] ?? '', kind: 'pending', currency: '', market: '', ...defaults });
   }
 
   async saveEvent(event: InvestEvent) {
+    if (event.lotteryId) throw new Error('這筆買進由股票抽籤建立，請到抽籤紀錄修改');
     const snap = await this.load();
     const { assets, events } = snap;
     validateInvest(event, assets);

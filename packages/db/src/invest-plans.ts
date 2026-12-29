@@ -206,6 +206,7 @@ export function validatePlanLink(event: InvestEvent, { plans, planPeriods, event
   }
   const versions = plans.filter((plan) => plan.seriesId === event.planId);
   if (!versions.length) throw new Error('找不到投資計畫，請重新整理');
+  if (event.lotteryId) throw new Error('股票抽籤的買進不能歸入投資計畫');
   if (!investIsPurchase(event)) throw new Error('只有買進或續期保費可以歸入投資計畫');
   if (!versions.some((plan) => plan.asset === event.asset)) throw new Error('投資標的與計畫不同');
   if (!event.planPeriodId) return;

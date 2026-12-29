@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fmtMoney, impliedInvestPrice, INVEST_KINDS, investmentMemo, investOriginal, type Txn } from '@life/db';
+import { fmtMoney, impliedInvestPrice, INVEST_KINDS, investmentMemo, investOriginal, isLotteryMoney, LOTTERY_PROGRESS, LOTTERY_SIDES, lotteryMoneySide, lotteryProgress, lotteryTotal, sideAmounts, type Txn } from '@life/db';
 import type { MoneyApi } from '../useMoney';
 
 const quantityFormat = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 10 });
@@ -12,7 +12,33 @@ export function investUrl(values: Record<string, string>) {
   return url.href;
 }
 
+/** 股票抽籤的扣款／退款：顯示各檔金額與目前進度，修改抽籤資料到投資 APP。 */
+function LotteryEntry({ txn, api }: { txn: Txn; api: MoneyApi }) {
+  const [detail, setDetail] = useState<Awaited<ReturnType<MoneyApi['lotteryDetail']>> | null>(null);
+  const [error, setError] = useState('');
+  const { lotteryDetail } = api;
+  const side = lotteryMoneySide(txn);
+  useEffect(() => {
+    let live = true;
+    void lotteryDetail(txn).then((result) => { if (live) { setDetail(result); setError(result.length ? '' : '找不到連結的抽籤紀錄。'); } })
+      .catch(() => { if (live) setError('無法讀取抽籤明細，可重開這筆交易再試。'); });
+    return () => { live = false; };
+  }, [txn, lotteryDetail]);
+  return <section className="card">
+    <h2>股票抽籤{LOTTERY_SIDES[side]}{detail && detail.length > 1 ? `（${detail.length} 檔）` : ''}</h2>
+    {!detail?.length && <p className="hint">{error || '讀取抽籤明細中…'}</p>}
+    <ul className="invest-money-links">{detail?.map(({ lottery, asset }) => <li key={lottery.id}>
+      <strong>{asset ? `${asset.symbol} ${asset.name !== asset.symbol ? asset.name : ''}` : '標的待補'}</strong>
+      <p>{LOTTERY_PROGRESS[lotteryProgress(lottery)]} · {LOTTERY_SIDES[side]} {fmtMoney(lotteryTotal(sideAmounts(lottery, side)))}</p>
+      <a className="link" href={investUrl({ fromMoney: '1', lottery: lottery.id, date: txn.date })}>查看或修改抽籤</a></li>)}</ul>
+  </section>;
+}
+
 export function InvestEntry({ txn, api }: { txn: Txn; api: MoneyApi }) {
+  return isLotteryMoney(txn) ? <LotteryEntry txn={txn} api={api} /> : <InvestmentEntry txn={txn} api={api} />;
+}
+
+function InvestmentEntry({ txn, api }: { txn: Txn; api: MoneyApi }) {
   const [detail, setDetail] = useState<Awaited<ReturnType<MoneyApi['investmentDetail']>> | null>(null);
   const [error, setError] = useState('');
   const investmentId = txn.investmentId;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Backend, MoneySnapshot, TxnInput } from '@life/db';
-import { AuthError, GoogleAuth, InvestMoney, InvestStore, investmentsForMoney, LocalBackend, SheetsBackend, MoneyStore, ExpiryStore, type ExpirySnapshot, type Txn } from '@life/db';
+import { AuthError, GoogleAuth, InvestMoney, InvestStore, investmentsForMoney, isLotteryMoney, LotteryMoney, LotteryStore, lotteriesForMoney, lotteryMoneySide, LocalBackend, SheetsBackend, MoneyStore, ExpiryStore, type ExpirySnapshot, type Txn } from '@life/db';
 
 const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? '';
 /** 網址加 ?local 可強制用本機測試模式 */
@@ -54,9 +54,17 @@ export function useMoney() {
     }));
   }, [backend, connectInvest]);
 
+  /** 這筆記帳對應的股票抽籤（扣款或退款） */
+  const lotteryDetail = useCallback(async (txn: Txn) => {
+    await connectInvest();
+    const [lotteries, assets] = await Promise.all([new LotteryStore(backend).load(), new InvestStore(backend).loadAssets()]);
+    return lotteriesForMoney(lotteries, txn.id, lotteryMoneySide(txn)).map((lottery) => ({ lottery, asset: assets.find((asset) => asset.id === lottery.asset) }));
+  }, [backend, connectInvest]);
+
   const deleteLinkedTxn = useCallback(async (txn: Txn) => {
     if (txn.investmentId) {
       await connectInvest();
+      if (isLotteryMoney(txn)) { await new LotteryMoney(backend, store).deleteFromMoney(txn); return; }
       const bridge = new InvestMoney(backend);
       const rows = investmentsForMoney((await bridge.investments.load(true)).events, txn.id);
       const generated = rows.find((row) => row.moneyMode === 'generated');
@@ -68,8 +76,8 @@ export function useMoney() {
 
   const saveInvestmentCash = useCallback(async (input: TxnInput, txn: Txn) => {
     await connectInvest();
-    return new InvestMoney(backend).saveFromMoney(input, txn);
-  }, [backend, connectInvest]);
+    return isLotteryMoney(txn) ? new LotteryMoney(backend, store).saveFromMoney(input, txn) : new InvestMoney(backend).saveFromMoney(input, txn);
+  }, [backend, connectInvest, store]);
 
   const showToast = useCallback((t: Omit<Toast, 'id'>, ms = 6000) => {
     window.clearTimeout(toastTimer.current);
@@ -198,6 +206,7 @@ export function useMoney() {
     refresh,
     run,
     investmentDetail,
+    lotteryDetail,
     expiryGroup,
     saveInvestmentCash,
     deleteLinkedTxn,

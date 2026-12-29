@@ -33,6 +33,8 @@ describe('店家／機構清單', () => {
     await backend.append('calendarEvents', [{ id: 'event', startPlace: '舊機構', endPlace: '舊機構附近' }, { id: 'route', startPlace: '其他', endPlace: '舊機構' }]);
     await backend.append('investAssets', [{ id: 'asset', account: '舊機構', kind: 'stock' }, { id: 'policy', account: '舊機構', kind: 'policy' }]);
     await backend.append('investEvents', [{ id: 'pending', cashBatchDetails: JSON.stringify({ store: '舊機構', time: 10 }) }]);
+    await backend.append('investLotteries', [{ id: 'lottery', asset: 'asset', broker: '舊機構', cashDraft: JSON.stringify({ store: '舊機構' }) }]);
+    await backend.append('moneySettings', [{ key: 'invest.lotteryBroker', value: '舊機構' }]);
     await backend.append('bujoTasks', [{ id: 'task', organizationId: id }]);
     const original = (await directory.load())[0];
     const draft = { ...original, name: '新機構' };
@@ -53,6 +55,8 @@ describe('店家／機構清單', () => {
     expect((await backend.read('calendarEvents')).map((row) => [row.values.startPlace, row.values.endPlace])).toEqual([['新機構', '舊機構附近'], ['其他', '新機構']]);
     expect((await backend.read('investAssets')).map((row) => row.values.account)).toEqual(['新機構', '舊機構']);
     expect(JSON.parse(String((await backend.read('investEvents'))[0].values.cashBatchDetails))).toEqual({ store: '新機構', time: 10 });
+    expect((await backend.read('investLotteries'))[0].values).toMatchObject({ broker: '新機構', cashDraft: JSON.stringify({ store: '新機構' }) });
+    expect((await backend.read('moneySettings'))[0].values.value).toBe('新機構');
     expect((await backend.read('bujoTasks'))[0].values.organizationId).toBe(id);
   });
 });

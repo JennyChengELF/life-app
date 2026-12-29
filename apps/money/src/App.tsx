@@ -215,7 +215,7 @@ export function App() {
                 if (editing.recurring) closeEditor(); else setEditing(null);
               }
             }}><Icon name="left" size={18} /> 更換項目</button>
-            {editing.txn && <InvestEntry key={editing.txn.id} txn={editing.txn} api={api} />}
+            {editing.txn && <InvestEntry key={`invest-${editing.txn.id}`} txn={editing.txn} api={api} />}
             <EntryEditor
               key={editing.txn?.id ?? `new-${editing.form.mode}-${editing.form.person ?? ''}`}
               api={api}

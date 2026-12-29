@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { fmtMoney, INVEST_KINDS, investDate, todayKey, type InvestAsset, type InvestEvent, type InvestPosition, type InvestSnapshot } from '@life/db';
+import { fmtMoney, INVEST_KINDS, investDate, lotteryDates, todayKey, type Lottery, type InvestAsset, type InvestEvent, type InvestPosition, type InvestSnapshot } from '@life/db';
 import { Icon, type IconName } from '@life/ui/icon';
 import { DateSwitcher } from '@life/ui/date-switcher';
 import { MonthCalendar } from '@life/ui/month-calendar';
@@ -27,6 +27,8 @@ const tradeGroups = {
 } as const;
 type TradeGroup = typeof tradeGroups[keyof typeof tradeGroups];
 const tradeGroupList = Object.values(tradeGroups);
+// （2026-12-29 使用者決定：股票抽籤另外分類，預計和已完成用顏色區別。）
+const lotteryGroups = { planned: { label: '抽籤預計', color: '#9aa3b2' }, done: { label: '抽籤已完成', color: '#5b4bc4' } } as const;
 const groupByKind = {
   buy: tradeGroups.buy, sell: tradeGroups.sell, redeem: tradeGroups.sell, switch: tradeGroups.switch,
   rebate: tradeGroups.rebate, dividend: tradeGroups.dividend, stockDividend: tradeGroups.dividend, premium: tradeGroups.policyFee,
@@ -50,11 +52,13 @@ function changes(events: InvestEvent[], assets: InvestAsset[]) {
   }).filter((row) => row.date);
 }
 
-export function InvestmentCalendar({ day, setDate, events }: { day: string; setDate: (date: string) => void; events: InvestEvent[] }) {
-  const groupsByDate = new Map<string, Set<TradeGroup>>();
-  const record = (date: string, group: TradeGroup) => {
+export function InvestmentCalendar({ day, setDate, events, lotteries }: { day: string; setDate: (date: string) => void; events: InvestEvent[]; lotteries: Lottery[] }) {
+  type Mark = TradeGroup | typeof lotteryGroups[keyof typeof lotteryGroups];
+  const allGroups: Mark[] = [...tradeGroupList, ...(lotteries.length ? [lotteryGroups.planned, lotteryGroups.done] : [])];
+  const groupsByDate = new Map<string, Set<Mark>>();
+  const record = (date: string, group: Mark) => {
     if (!date) return;
-    const groups = groupsByDate.get(date) ?? new Set<TradeGroup>();
+    const groups = groupsByDate.get(date) ?? new Set<Mark>();
     groups.add(group);
     groupsByDate.set(date, groups);
   };
@@ -63,15 +67,16 @@ export function InvestmentCalendar({ day, setDate, events }: { day: string; setD
     record(tradeDate(event), group);
     if (event.kind === 'switch') record(event.secondDate, group);
   }
+  for (const { date, done } of lotteryDates(lotteries)) record(date, done ? lotteryGroups.done : lotteryGroups.planned);
   return <>
     <MonthCalendar selected={day} setDate={setDate} wrapMarks dayInfo={(date) => {
       const groups = groupsByDate.get(date);
       if (!groups) return null;
-      const marks = tradeGroupList.filter((group) => groups.has(group));
+      const marks = allGroups.filter((group) => groups.has(group));
       return { marks, label: marks.map(({ label }) => label).join('、') };
     }} />
     <ul className="invest-calendar-legend" aria-label="投資日曆圖例">
-      {tradeGroupList.map(({ label, color }) => <li key={label}><i style={{ backgroundColor: color }} aria-hidden="true" />{label}</li>)}
+      {allGroups.map(({ label, color }) => <li key={label}><i style={{ backgroundColor: color }} aria-hidden="true" />{label}</li>)}
     </ul>
   </>;
 }
@@ -101,13 +106,22 @@ function TradeRows({ rows, snap, onOpen, shortages }: {
   })}</ul>;
 }
 
-export function DayInvestmentList({ day, snap, onOpen, shortages }: {
+export function DayInvestmentList({ day, snap, onOpen, shortages, lotteries, onOpenLottery }: {
+  lotteries: Lottery[]; onOpenLottery: (id: string) => void;
   day: string; snap: InvestSnapshot; shortages: Set<string>; onOpen: (event: InvestEvent) => void;
 }) {
   const rows = changes(snap.events.filter((row) => !row.removePending), snap.assets).filter((row) => row.date === day);
+  const draws = lotteryDates(lotteries).filter((row) => row.date === day);
   return <div className="invest-day-list">
     <h2>{day} 投資紀錄</h2>
-    {!rows.length && <section className="card"><p className="day-record-empty">這天沒有投資紀錄</p></section>}
+    {!rows.length && !draws.length && <section className="card"><p className="day-record-empty">這天沒有投資紀錄</p></section>}
+    {draws.length > 0 && <section className="card"><h3>股票抽籤</h3><ul className="app-row-list">{draws.map(({ lottery, label, done }) => {
+      const asset = snap.assets.find((item) => item.id === lottery.asset);
+      return <li key={`${lottery.id}:${label}`}><button type="button" className="app-row" onClick={() => onOpenLottery(lottery.id)}>
+        <span className="invest-row-icon"><Icon name="tag" /></span>
+        <span className="app-row-main"><strong>{asset ? `${asset.symbol} ${asset.name !== asset.symbol ? asset.name : ''}` : '標的待補'}</strong><small>{label}{lottery.broker && ` · ${lottery.broker}`}</small></span>
+        <span className={`lottery-badge ${done ? 'ok' : 'muted'}`}>{done ? '已完成' : '預計'}</span></button></li>;
+    })}</ul></section>}
     {assetKinds.map(({ kind, label }) => {
       const group = rows.filter((row) => (row.asset?.kind ?? 'pending') === kind);
       if (!group.length) return null;
@@ -165,17 +179,22 @@ export function InvestmentAllocation({ positions }: { positions: InvestPosition[
 export function AssetDirectory({ assets, positions, onOpen, onNew }: {
   assets: InvestAsset[]; positions: Map<string, InvestPosition>; onOpen: (asset: InvestAsset) => void; onNew: () => void;
 }) {
+  const [filter, setFilter] = useState<'all' | 'included' | 'excluded'>('all');
+  const shown = assets.filter((asset) => filter === 'all' || asset.excludeStats === (filter === 'excluded'));
   return <section className="card">
     <h2>標的與保單</h2>
+    <label className="field">統計歸屬<select value={filter} onChange={(event) => setFilter(event.currentTarget.value as typeof filter)}>
+      <option value="all">全部</option><option value="included">納入一般投資統計</option><option value="excluded">不納入一般投資統計</option></select></label>
+    {!shown.length && <p className="hint">沒有符合的標的。</p>}
     {assetKinds.map(({ kind, label }) => {
       // （2026-12-13 使用者決定：按類型分組後依代號排序。）
-      const group = assets.filter((asset) => asset.kind === kind).sort((a, b) => symbolOrder.compare(a.symbol, b.symbol));
+      const group = shown.filter((asset) => asset.kind === kind).sort((a, b) => symbolOrder.compare(a.symbol, b.symbol));
       return group.length > 0 && <section className="invest-trade-group" key={kind}>
         <h3>{kind === 'policy' ? '保險' : label}</h3>
         <ul className="app-row-list">{group.map((asset) => <li key={asset.id}>
           <button type="button" className="app-row" onClick={() => onOpen(asset)}>
             <span className="app-row-main"><strong>{asset.symbol} {asset.name}</strong>
-              <small>{[asset.currency, asset.account].filter(Boolean).join(' · ')}</small></span>
+              <small>{[asset.currency, asset.account, asset.excludeStats && '不納入一般統計'].filter(Boolean).join(' · ')}</small></span>
             <span className="app-row-value">{format(positions.get(asset.id)?.quantity ?? 0)} {unit(asset)}</span><Icon name="right" />
           </button>
         </li>)}</ul>
@@ -246,7 +265,7 @@ export function AssetDetail({ asset, position, day, snap, shortages, onOpen, onB
     <section className="card">
       <button type="button" className="link more-back" onClick={onBack}><Icon name="left" size={18} /> 返回標的與保單</button>
       <h2>{asset.symbol} {asset.name}</h2>
-      <p className="hint">{[assetKinds.find(({ kind }) => kind === asset.kind)?.label, asset.currency, asset.account].filter(Boolean).join(' · ')}</p>
+      <p className="hint">{[assetKinds.find(({ kind }) => kind === asset.kind)?.label, asset.currency, asset.account, asset.excludeStats && '不納入一般投資統計'].filter(Boolean).join(' · ')}</p>
       <p>目前持有 <strong>{format(position?.quantity ?? 0)} {unit(asset)}</strong>{value != null && ` · 市值 ${fmtMoney(value)}`}</p>
       <PaidDividends asset={asset} events={events.filter((event) => event.asset === asset.id)} />
       {position && position.quantity > 0 && value == null && <p className="hint">待估值</p>}

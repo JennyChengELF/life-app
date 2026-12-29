@@ -64,6 +64,8 @@ export function investmentMemo(e: InvestEvent, a: InvestAsset) {
 }
 
 export function canGenerateCash(e: InvestEvent) {
+  // 抽籤買進沿用原扣款記帳，不再產生另一筆。
+  if (e.lotteryId) return false;
   return investIsPurchase(e) || investIsIncome(e) || (e.kind === 'switch' && !!e.externalFee);
 }
 
@@ -81,7 +83,7 @@ export function investmentsForMoney(events: InvestEvent[], moneyId: string) {
   return events.filter((event) => event.moneyId === moneyId && !event.removePending);
 }
 
-function withMoneyLock<T>(moneyId: string, action: () => Promise<T>): Promise<T> {
+export function withMoneyLock<T>(moneyId: string, action: () => Promise<T>): Promise<T> {
   const locks = globalThis.navigator?.locks;
   return locks ? locks.request(`life-invest-money-${moneyId}`, action) : action();
 }
@@ -136,6 +138,10 @@ export function investmentCashInput(e: InvestEvent, a: InvestAsset): TxnInput {
   };
 }
 
+/** 記帳交易屬於股票抽籤的扣款或退款 */
+export const LOTTERY_MONEY_REF = { charge: 'lottery-charge', refund: 'lottery-refund' } as const;
+export const isLotteryMoney = (txn: Pick<Txn, 'investmentId'>) => txn.investmentId === LOTTERY_MONEY_REF.charge || txn.investmentId === LOTTERY_MONEY_REF.refund;
+
 const batchMoneyPrefix = 'invest-batch-';
 export const isInvestmentCashBatch = (moneyId: string) => moneyId.startsWith(batchMoneyPrefix);
 
@@ -143,7 +149,7 @@ export const isInvestmentCashBatch = (moneyId: string) => moneyId.startsWith(bat
 const canShareCash = (rows: InvestEvent[]) => rows.every((row) => row.kind === 'buy') || rows.every((row) => row.kind === 'rebate');
 
 export function canLinkInvestmentCash(rows: InvestEvent[], txn: Txn) {
-  return rows.length > 0 && !txn.investmentGenerated &&
+  return rows.length > 0 && !txn.investmentGenerated && !isLotteryMoney(txn) &&
     ((rows.length === 1 && !txn.investmentId) || canShareCash(rows)) &&
     rows.every((row) => canGenerateCash(row) && txn.direction === (investIsIncome(row) ? '入' : '出'));
 }
@@ -570,6 +576,7 @@ export class InvestMoney {
     const snapshot = await this.money.load();
     const txn = snapshot.txns.find((t) => t.id === moneyId);
     if (!txn) throw new Error('找不到這筆記帳');
+    if (isLotteryMoney(txn)) throw new Error('這筆記帳已連到股票抽籤');
     const { events } = await this.investments.load();
     const current = events.find((row) => row.id === id);
     if (current?.moneyId && current.moneyId !== moneyId) throw new Error('這筆投資已連結記帳，請重新整理');
@@ -613,6 +620,7 @@ export class InvestMoney {
   }
 
   private async removeLocked(event: InvestEvent) {
+    if (event.lotteryId) throw new Error('這筆買進由股票抽籤建立，請到抽籤紀錄取消入帳');
     const { events: all } = await this.investments.load(true);
     const current = all.find((row) => row.id === event.id);
     if (all.some((row) => row.kind === 'rebate' && row.sourceEvent === event.id)) throw new Error('這筆交易有手續費折讓，請先刪除折讓再刪除交易');
