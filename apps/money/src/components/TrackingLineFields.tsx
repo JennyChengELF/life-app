@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { expiryDateLabel, expiryDisplayName, expiryMonthEnd, lastName, newId, type EntryForm, type ExpiryBatch, type ExpiryTracking, type MoneySnapshot } from '@life/db';
+import { Icon } from '@life/ui/icon';
 import type { MoneyApi } from '../useMoney';
 
 function groupUrl(group: string) {
@@ -9,10 +10,21 @@ function groupUrl(group: string) {
   return url.href;
 }
 
-export function ExpiryLineFields({ line, snap, api, onChange }: {
-  line: EntryForm['cats'][number]; snap: MoneySnapshot; api: MoneyApi; onChange: (tracking: ExpiryTracking | null) => void;
+function itemUrl(id: string) {
+  const url = new URL(import.meta.env.DEV ? `${location.protocol}//${location.hostname}:5184/` : '../usage/', location.href);
+  url.searchParams.set('item', id);
+  if (new URLSearchParams(location.search).has('local')) url.searchParams.set('local', '');
+  return url.href;
+}
+
+export function TrackingLineFields({ line, snap, api, onExpiryChange, onUsageChange }: {
+  line: EntryForm['cats'][number]; snap: MoneySnapshot; api: MoneyApi;
+  onExpiryChange: (tracking: ExpiryTracking | null) => void;
+  onUsageChange: (itemId: string | null) => void;
 }) {
-  const existing = useMemo(() => snap.txns.flatMap((txn) => txn.lines).find((item) => item.id === line.id)?.expiry, [snap, line.id]);
+  const savedLine = useMemo(() => snap.txns.flatMap((txn) => txn.lines).find((item) => !!line.id && item.id === line.id), [snap, line.id]);
+  const existing = savedLine?.expiry;
+  const savedUsage = savedLine?.usageItemId;
   const tracking = line.expiry;
   const groupId = tracking?.groupId ?? existing?.groupId ?? '';
   const primary = useMemo(() => {
@@ -38,7 +50,7 @@ export function ExpiryLineFields({ line, snap, api, onChange }: {
   const merged = !!tracking && !tracking.primary && !!groupId;
   const update = (patch: Partial<ExpiryTracking>) => {
     if (!tracking) return;
-    onChange({ ...tracking, count: tracking.count ?? primary?.tracking.count ?? 1,
+    onExpiryChange({ ...tracking, count: tracking.count ?? primary?.tracking.count ?? 1,
       defaultDate: tracking.defaultDate ?? primary?.tracking.defaultDate ?? '', precision: tracking.precision ?? primary?.tracking.precision ?? 'day',
       ...patch, primary: tracking.primary });
   };
@@ -46,12 +58,20 @@ export function ExpiryLineFields({ line, snap, api, onChange }: {
   const needed = batches ? Math.max(0, batches.length - count) : Math.max(0, previousCount - count);
   const historyCount = batches?.filter((item) => item.endReason).length ?? 0;
   const canEdit = !merged || tracking?.installment;
-  return <div className="expiry-line-fields" style={{ padding: '8px 0', borderTop: '1px solid var(--line)' }}>
+  return <div className="tracking-line-fields">
+    {/* 2026-12-29 使用者決定：兩個追蹤按鈕同列，獨立切換，選取時藍底白字。 */}
+    <div className="tracking-toggle-row" role="group" aria-label="明細追蹤">
+      {canEdit && <button type="button" className={`chip${tracking ? ' active' : ''}`} aria-pressed={!!tracking}
+        onClick={() => onExpiryChange(tracking ? null : existing ?? { groupId: newId(), primary: true, count: 1, defaultDate: '', precision: 'day' })}>
+        <Icon name="check" size={16} /> 效期追蹤
+      </button>}
+      <button type="button" className={`chip${line.usageItemId ? ' active' : ''}`} aria-pressed={!!line.usageItemId}
+        onClick={() => onUsageChange(line.usageItemId ? null : savedUsage ?? newId())}>
+        <Icon name="check" size={16} /> 使用追蹤
+      </button>
+    </div>
     {merged && <p><a href={groupUrl(groupId)} target="_blank" rel="noreferrer">已合併至「{primary?.name ?? '效期群組'}」的效期追蹤</a></p>}
     {canEdit && <>
-      <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="checkbox" checked={!!tracking} onChange={(event) => {
-        onChange(event.target.checked ? existing ?? { groupId: newId(), primary: true, count: 1, defaultDate: '', precision: 'day' } : null);
-      }} /> 加入效期追蹤</label>
       {tracking && <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
         <label className="field" style={{ flex: '1 1 8rem' }}>效期份數<input type="number" min="1" max="100" step="1" value={count || 1} onChange={(event) => update({ count: Number(event.target.value || '1'), removeIds: [] })} /></label>
         <label className="field" style={{ flex: '1 1 8rem' }}>日期精度<select value={tracking.precision ?? primary?.tracking.precision ?? 'day'} onChange={(event) => {
@@ -75,5 +95,6 @@ export function ExpiryLineFields({ line, snap, api, onChange }: {
         </label>)}
       </section>}
     </>}
+    {savedUsage && line.usageItemId === savedUsage && <a href={itemUrl(savedUsage)} target="_blank" rel="noreferrer">查看使用追蹤</a>}
   </div>;
 }
