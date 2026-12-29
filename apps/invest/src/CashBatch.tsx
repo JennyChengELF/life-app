@@ -50,12 +50,13 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
 
   return <section className="card">
     <h2>產生記帳</h2>
-    <p className="hint">勾選同一次銀行扣款的投資，或選一筆實際入帳。已手動記過的交易請使用「連到既有記帳」。</p>
+    <p className="hint">勾選同一次銀行扣款的投資，或選一筆實際入帳；券商同一次退回的手續費折讓可一起勾選。已手動記過的交易請使用「連到既有記帳」。</p>
     {candidates.length ? <ul className="invest-list invest-cash-list">
       {candidates.map((row) => {
         const asset = snap.assets.find((item) => item.id === row.asset);
         const amount = row.kind === 'switch' ? row.externalFee : row.cashAmount;
         const checked = selected.includes(row.id);
+        const source = row.kind === 'rebate' ? snap.events.find((item) => item.id === row.sourceEvent) : undefined;
         return <li key={row.id}>
           <label>
             <input type="checkbox" checked={checked} disabled={busy} onChange={() => setSelected((current) =>
@@ -63,6 +64,7 @@ export function CashBatch({ snap, money, busy, onLoadMoney, onConfirm, onLink, o
             <span><strong>{asset?.symbol} {asset?.name} · {INVEST_KINDS[row.kind]}</strong>
               <small>{row.cashDate || `${investDate(row)} · 扣款／入帳日未填`} · {row.cashAccount || '帳戶未填'}
                 {amount != null && ` · ${formatInvestmentAmount(amount, row.cashCurrency)}`}</small>
+              {source && <small>原交易 {investDate(source)} {INVEST_KINDS[source.kind]}</small>}
             </span>
           </label>
           <button className="link" type="button" disabled={busy} onClick={() => onEdit(row.id)}>編輯</button>

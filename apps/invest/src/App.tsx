@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   addSharedOrganization, AuthError, blankAsset, blankInvestEvent, dividendEligibility, dividendEstimate, fmtMoney, GoogleAuth, INVEST_KINDS, InvestMoney, investDate,
-  investPortfolio, investRealizedResults, investmentsForMoney, isInvestmentCashBatch, loadSharedOrganizations, LocalBackend, parseDateText, SheetsBackend, todayKey, txnCurrency,
-  type InvestAsset, type InvestEvent, type InvestSnapshot, type MoneySnapshot, type SharedOrganization, type Txn,
+  investPortfolio, investRealizedResults, investmentsForMoney, isInvestmentCashBatch, canRebate, loadBrokerSettings, loadSharedOrganizations, saveBrokerSettings, LocalBackend, parseDateText, SheetsBackend, todayKey, txnCurrency,
+  type BrokerSettings, type BrokerSettingsChange, type InvestAsset, type InvestEvent, type InvestSnapshot, type MoneySnapshot, type SharedOrganization, type Txn,
 } from '@life/db';
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
@@ -12,7 +12,9 @@ import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
 import { OrganizationPicker } from '@life/ui/organization-picker';
 import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
+import { BrokerSettingsView } from './BrokerSettingsView';
 import { CashBatch } from './CashBatch';
+import { RebateForm, RebateSummary } from './RebateForm';
 import { InvestmentCategorySettings } from './InvestmentCategorySettings';
 import { dividendHint, Editor } from './Editor';
 import { format, formatInvestmentAmount } from './display';
@@ -45,6 +47,10 @@ const moneyUrl = (id?: string) => {
   return url.href;
 };
 
+// 股票交易可選交割帳戶及折讓帳戶，需要記帳的帳戶清單。
+const needsMoney = (event: InvestEvent, assets: InvestAsset[]) => !!event.moneyId || !!event.cashAccount ||
+  assets.find((asset) => asset.id === event.asset)?.kind === 'stock';
+
 export function App() {
   const [{ auth, backend, bridge }] = useState(() => {
     const auth = clientId && !params.has('local') ? new GoogleAuth(clientId) : null;
@@ -53,6 +59,8 @@ export function App() {
   });
   const [snap, setSnap] = useState<InvestSnapshot | null>(null);
   const [money, setMoney] = useState<MoneySnapshot | null>(null);
+  const [brokers, setBrokers] = useState<BrokerSettings[]>([]);
+  const [rebateFor, setRebateFor] = useState('');
   const [tab, setTab] = useState<Tab>(viaMoney || oldMoney || requestedEvent ? 'add' : requestedAsset ? 'more' : 'calendar');
   const [statsTab, setStatsTab] = useState<StatsTab>('持有成分');
   const [realizedAssetId, setRealizedAssetId] = useState('');
@@ -64,7 +72,7 @@ export function App() {
   const [asset, setAsset] = useState<InvestAsset | null>(null);
   const [organizations, setOrganizations] = useState<SharedOrganization[]>([]);
   const [assetId, setAssetId] = useState(requestedAsset);
-  const [morePage, setMorePage] = useState<'assets' | 'categories' | 'data' | null>(requestedAsset ? 'assets' : null);
+  const [morePage, setMorePage] = useState<'assets' | 'brokers' | 'categories' | 'data' | null>(requestedAsset ? 'assets' : null);
   const [status, setStatus] = useState<'loading' | 'connect' | 'ready' | 'error'>('loading');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -84,8 +92,9 @@ export function App() {
         .catch((e) => { cashInitialized.current = null; throw e; });
     }
     await cashInitialized.current;
-    const next = await bridge.money.load();
+    const [next, settings] = await Promise.all([bridge.money.load(), loadBrokerSettings(backend)]);
     setMoney(next);
+    setBrokers(settings);
     return next;
   }
 
@@ -120,7 +129,7 @@ export function App() {
       const row = next.events.find((e) => e.id === requestedEvent);
       if (row) setEvent(row); else setError('找不到這筆投資紀錄');
     }
-    if (viaMoney || oldMoney || next.events.some((e) => e.id === requestedEvent && (e.moneyId || e.cashAccount))) await loadMoney();
+    if (viaMoney || oldMoney || next.events.some((e) => e.id === requestedEvent && needsMoney(e, next.assets))) await loadMoney();
   }
 
   async function run<T>(action: () => Promise<T>): Promise<T | undefined> {
@@ -156,9 +165,9 @@ export function App() {
   }, [tab, Boolean(snap)]);
 
   const open = (row: InvestEvent) => {
-    setEvent(row); setTab('add'); setAddMode('investment');
+    setEvent(row); setRebateFor(''); setTab('add'); setAddMode('investment');
     if (investDate(row)) setDay(investDate(row));
-    if ((row.moneyId || row.cashAccount) && !money) void run(async () => { await loadMoney(); });
+    if (needsMoney(row, snap?.assets ?? []) && !money) void run(async () => { await loadMoney(); });
   };
   const openAsset = (row: InvestAsset) => {
     setAsset(null); setAssetId(row.id); setMorePage('assets'); setTab('more');
@@ -179,7 +188,8 @@ export function App() {
     }
     setEvent(null); setAddMode(null); setTab('calendar');
   };
-  const save = (draft: InvestEvent, cash: boolean) => void run(async () => {
+  const save = (draft: InvestEvent, cash: boolean) => void run(() => saveDraft(draft, cash));
+  const saveDraft = async (draft: InvestEvent, cash: boolean) => {
     if (oldMoney && !draft.moneyId) {
       const ledger = money ?? await loadMoney();
       const txn = ledger.txns.find((t) => t.id === oldMoney);
@@ -203,6 +213,25 @@ export function App() {
       await after(result.id);
     } else {
       await after(await bridge.saveStandalone(draft));
+    }
+  };
+  const storeBrokers = async (changes: BrokerSettingsChange[]) => {
+    await saveBrokerSettings(backend, changes);
+    setBrokers(await loadBrokerSettings(backend));
+  };
+  const saveRebates = (rows: InvestEvent[], broker?: BrokerSettingsChange) => void run(async () => {
+    const adding = !rows[0]?.id;
+    if (adding) await store.addRebates(rows);
+    else await saveDraft(rows[0], rows[0].moneyMode === 'generated');
+    if (adding) {
+      setDay(rows[0].cashDate);
+      setRebateFor('');
+      await load();
+      setEvent(null); setAddMode(null); setTab('calendar');
+    }
+    if (broker) {
+      try { await storeBrokers([broker]); }
+      catch (error) { throw new Error(`折讓已儲存，但券商預設比例沒有更新：${error instanceof Error ? error.message : String(error)}`); }
     }
   });
   const remove = (row: InvestEvent) => {
@@ -249,7 +278,11 @@ export function App() {
     cashDate: oldTxn?.date ?? (viaMoney ? day : ''), cashAmount: oldTxn?.direction === '入' ? oldTxn.amount : null, cashAccount: oldTxn?.account ?? '',
     cashCurrency: money?.accounts.find((a) => a.name === oldTxn?.account)?.currency ?? 'TWD',
   };
+  const eventAsset = snap?.assets.find((row) => row.id === event?.asset);
+  const rebateSource = event && (event.kind === 'rebate' ? active.find((row) => row.id === event.sourceEvent)
+    : rebateFor === event.id && canRebate(event, eventAsset) ? event : undefined);
   const changeTab = (next: Tab) => {
+    setRebateFor('');
     setTab(next);
     setAsset(null);
     if (next !== 'add') { setEvent(null); setAddMode(null); }
@@ -285,6 +318,7 @@ export function App() {
           <div className="entry-card-grid">
           <button type="button" disabled={busy} onClick={() => {
             setEvent(null); setEditorVersion((n) => n + 1); setAddMode('investment');
+            if (!money) void run(async () => { await loadMoney(); });
           }}><Icon name="trend" /><b>新增投資</b><small>填寫股票、基金或保單交易</small></button>
           <button type="button" disabled={busy} onClick={() => {
             setEvent(null); setAddMode('cash');
@@ -324,7 +358,7 @@ export function App() {
         {event?.moneyId && !event.pending && !linkedTxn && <div className="invest-actions">
           <a className="invest-link" href={moneyUrl(event.moneyId)}>查看記帳</a></div>}
         {oldMoney && !event && <section className="card"><h2>從既有記帳連到投資</h2><ul className="invest-list">
-          {active.filter((e) => !e.moneyId && (!moneyGroup.length || e.kind === 'buy')).map((row) => <li key={row.id}><button type="button"
+          {active.filter((e) => !e.moneyId && (!moneyGroup.length || (e.kind === moneyGroup[0].kind && (e.kind === 'buy' || e.kind === 'rebate')))).map((row) => <li key={row.id}><button type="button"
             onClick={() => void run(async () => { await bridge.link(row, oldMoney); await after(row.id); })}>
             {investDate(row)} · {snap.assets.find((a) => a.id === row.asset)?.symbol} · {INVEST_KINDS[row.kind]}</button></li>)}
         </ul></section>}
@@ -338,8 +372,24 @@ export function App() {
             });
           }}>取消產生的記帳</button>
         </div>}
-        {(!oldMoney || oldTxn) && !event?.pending && <Editor key={event ? `${event.id}:${event.pending}:${event.moneyId}` : `new:${editorVersion}:${oldTxn?.id ?? ''}`}
-          initial={editor} day={day} onDate={setDay} snap={snap} money={money}
+        {event && !event.pending && event.kind !== 'rebate' && !rebateSource && canRebate(event, eventAsset) &&
+          <RebateSummary source={event} asset={eventAsset!} events={active} busy={busy} onOpen={open} onAdd={() => {
+            setRebateFor(event.id);
+            if (!money) void run(async () => { await loadMoney(); });
+          }} />}
+        {event && !event.pending && rebateSource && eventAsset && <RebateForm key={`${event.id}:${event.moneyId}`}
+          source={rebateSource} initial={event.kind === 'rebate' ? event : undefined} asset={eventAsset} events={active}
+          money={money} brokers={brokers} busy={busy} onSave={saveRebates} onOpenSource={() => open(rebateSource)}
+          onCancel={() => {
+            if (event.kind !== 'rebate') { setRebateFor(''); return; }
+            setEvent(null); setTab('calendar');
+          }}
+          onUnlink={(row) => void run(async () => { await bridge.unlink(row); await after(row.id); })} onRemove={remove} />}
+        {event?.kind === 'rebate' && !event.pending && !rebateSource && <section className="card">
+          <p className="msg warn">找不到這筆折讓的原股票交易。</p>
+          <button type="button" className="btn danger" disabled={busy} onClick={() => remove(event)}>刪除折讓</button></section>}
+        {(!oldMoney || oldTxn) && !event?.pending && !rebateSource && event?.kind !== 'rebate' && <Editor key={event ? `${event.id}:${event.pending}:${event.moneyId}` : `new:${editorVersion}:${oldTxn?.id ?? ''}`}
+          initial={editor} day={day} onDate={setDay} snap={snap} money={money} brokers={brokers}
           busy={busy} fromMoney={viaMoney} linking={!!oldMoney} onSave={save}
           onQuickAsset={async (symbol) => {
             let id: string | undefined;
@@ -380,6 +430,10 @@ export function App() {
       {tab === 'more' && <>
         {!morePage && <nav className="app-menu-rows" aria-label="更多功能">
           <MoreMenuRow icon="trend" title="標的與保單" detail="股票、基金和保單持有紀錄" onClick={() => setMorePage('assets')} />
+          <MoreMenuRow icon="bank" title="券商設定" detail="預設交割帳戶與手續費折讓比例" onClick={() => {
+            setMorePage('brokers');
+            if (!money) void run(loadMoney);
+          }} />
           <MoreMenuRow icon="settings" title="記帳分類設定" detail="產生新記帳的預設收入與支出分類" onClick={() => {
             setMorePage('categories');
             if (!money) void run(loadMoney);
@@ -394,6 +448,15 @@ export function App() {
           ? <AssetDetail key={selectedAsset.id} asset={selectedAsset} position={positions.positions.get(selectedAsset.id)} day={day}
             snap={snap} shortages={positions.shortages} onOpen={open} onEdit={() => setAsset(selectedAsset)} onBack={() => setAssetId('')} />
           : <AssetDirectory assets={snap.assets} positions={positions.positions} onOpen={openAsset} onNew={() => setAsset({ ...blankAsset })} />)}
+        {morePage === 'brokers' && (money
+          ? <BrokerSettingsView brokers={brokers} assets={snap.assets} accounts={money.accounts} busy={busy} onSave={(changes) => void run(async () => {
+            await storeBrokers(changes);
+            setNotice('已儲存券商設定。');
+          })} />
+          : <section className="card"><h2>券商設定</h2>
+            {busy ? <p className="hint">讀取券商與帳戶中…</p>
+              : <button type="button" onClick={() => void run(loadMoney)}>重試讀取券商與帳戶</button>}
+          </section>)}
         {morePage === 'categories' && (money
           ? <InvestmentCategorySettings money={money} busy={busy} onSave={async (defaults) => {
             await run(async () => {

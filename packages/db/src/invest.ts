@@ -2,12 +2,13 @@ import type { Backend, RowUpdate, RowValues, TableRow } from './backend';
 import { ConflictError } from './backend';
 import { newId } from './ids';
 import { roundMoney } from './money';
+import { rebateAdjustments, validateRebates } from './invest-rebate';
 import { parseDateText, todayKey } from './time';
 
 export const INVEST_KINDS = {
   buy: '買進', sell: '賣出', redeem: '贖回', switch: '基金換購',
   dividend: '現金股利／配息', stockDividend: '股票配股', premium: '續期保費',
-  bonus: '加值回饋', insuranceCost: '保險成本', policyFee: '保單維持費用',
+  rebate: '手續費折讓', bonus: '加值回饋', insuranceCost: '保險成本', policyFee: '保單維持費用',
 } as const;
 export type InvestKind = keyof typeof INVEST_KINDS;
 export type AssetKind = 'pending' | 'stock' | 'fund' | 'policy';
@@ -63,6 +64,8 @@ export interface InvestEvent {
   removePending: boolean;
   cashBatchDetails: string;
   dividendFeeCategory: string;
+  /** 手續費折讓所屬的原股票交易 */
+  sourceEvent: string;
   note: string;
 }
 
@@ -78,7 +81,7 @@ export function blankInvestEvent(kind: InvestKind = 'buy', date = todayKey()): I
     cashAmount: null, cashCurrency: 'TWD', fx: null, fxSource: '', fxDate: '', fee: null, feeCurrency: '',
     tax: null, healthFee: null, externalFee: null,
     eligible: null, perUnit: null, cashAccount: '', category: '', moneyId: '', moneyMode: '', pending: false,
-    removePending: false, cashBatchDetails: '', dividendFeeCategory: '', note: '',
+    removePending: false, cashBatchDetails: '', dividendFeeCategory: '', sourceEvent: '', note: '',
   };
 }
 
@@ -95,6 +98,8 @@ const assetKey = (a: Pick<InvestAsset, 'symbol' | 'account' | 'market' | 'kind'>
 export const investDate = (e: InvestEvent) => e.tradeDate || e.cashDate;
 export const investIsPurchase = (e: InvestEvent) => e.kind === 'buy' || e.kind === 'premium';
 export const investIsSale = (e: InvestEvent) => e.kind === 'sell' || e.kind === 'redeem';
+/** 賣出、贖回、股利、折讓都是入帳 */
+export const investIsIncome = (e: InvestEvent) => investIsSale(e) || e.kind === 'dividend' || e.kind === 'rebate';
 export const investIsDividend = (e: InvestEvent) => e.kind === 'dividend' || e.kind === 'stockDividend';
 export function investUnitAmount(quantity: number | null, price: number | null) {
   if (quantity == null || price == null) return null;
@@ -202,7 +207,9 @@ export function investPortfolio(assets: InvestAsset[], events: InvestEvent[], th
   const gains = new Map<string, InvestGain>();
   const shortages = new Set<string>();
   const switched = new Map<string, { basis: Basis; currency: string }>();
-  const moves = events.flatMap((e, order) => e.removePending ? [] : [
+  // （2026-12-29 使用者決定：折讓算在原交易，已入帳的才計入；買進降低成本、賣出增加損益，全部賣出後也重算。）
+  const rebates = rebateAdjustments(assets, events, through);
+  const moves = events.flatMap((e, order) => e.removePending || e.kind === 'rebate' ? [] : [
     { e, order, date: investDate(e), incoming: false },
     ...(e.kind === 'switch' && e.secondDate ? [{ e, order, date: e.secondDate, incoming: true }] : []),
   ]).filter(({ date }) => date && date <= through).sort((a, b) =>
@@ -251,7 +258,8 @@ export function investPortfolio(assets: InvestAsset[], events: InvestEvent[], th
       increase(p, quantity, { cost, twdCost });
     } else if (investIsPurchase(e)) {
       const amount = amountForPosition(e, p.asset, 'buy');
-      increase(p, quantity, { cost: amount.native, twdCost: amount.twd });
+      const rebate = rebates.get(e.id) ?? { native: 0, twd: 0 };
+      increase(p, quantity, { cost: add(amount.native, rebate.native == null ? null : -rebate.native), twdCost: add(amount.twd, rebate.twd == null ? null : -rebate.twd) });
     } else if (e.kind === 'stockDividend' || e.kind === 'bonus') {
       increase(p, quantity, { cost: 0, twdCost: 0 });
     } else {
@@ -260,7 +268,9 @@ export function investPortfolio(assets: InvestAsset[], events: InvestEvent[], th
       if (e.kind === 'switch') switched.set(e.id, { basis, currency: p.asset.currency });
       if (investIsSale(e)) {
         const amount = amountForPosition(e, p.asset, 'sell');
-        gains.set(e.id, { native: add(amount.native, basis.cost == null ? null : -basis.cost), twd: add(amount.twd, basis.twdCost == null ? null : -basis.twdCost) });
+        const rebate = rebates.get(e.id) ?? { native: 0, twd: 0 };
+        gains.set(e.id, { native: add(add(amount.native, rebate.native), basis.cost == null ? null : -basis.cost),
+          twd: add(add(amount.twd, rebate.twd), basis.twdCost == null ? null : -basis.twdCost) });
       }
     }
   }
@@ -385,7 +395,7 @@ function eventFill(row: TableRow, assets: Map<string, InvestAsset>, now: number)
     values[field] = value;
   };
   // （2026-12-13 使用者決定：補登時只補空值；實收／實扣、成交日及記帳連結沿用原資料。）
-  if (!e.moneyId && !e.pending && !e.removePending) {
+  if (e.kind !== 'rebate' && !e.moneyId && !e.pending && !e.removePending) {
     const second = e.kind === 'switch' ? assets.get(e.secondAsset) : undefined;
     const rateCurrency = e.kind === 'switch' ? second?.currency : asset.currency;
     e.cashCurrency = text(parsed.cashCurrency);
@@ -513,14 +523,30 @@ export class InvestStore {
   }
 
   async saveEvent(event: InvestEvent) {
-    const { assets } = await this.load();
+    const { assets, events } = await this.load();
     validateInvest(event, assets);
+    // 改原交易的標的或手續費時，已登記的折讓也要仍然成立。
+    const rebates = event.kind === 'rebate' ? [event] : events.filter((e) => e.kind === 'rebate' && e.sourceEvent === event.id && event.id);
+    if (rebates.length && !event.removePending) validateRebates(rebates, assets, [...events.filter((e) => e.id !== event.id), event]);
     const asset = assets.find((item) => item.id === event.asset);
     const inferred = event.fxSource === 'inferred' && asset ? investPurchaseAmounts(event, asset).inferredFx : null;
     const values = event.fxSource === 'inferred'
       ? { ...event, fx: inferred, fxSource: inferred == null ? '' : 'inferred', fxDate: '' }
       : event;
     return this.save('investEvents', { ...values });
+  }
+
+  /** 同一次入帳的折讓一起新增，不會只存一部分。 */
+  async addRebates(rows: InvestEvent[]) {
+    if (!this.backend.writeBatch) throw new Error('資料來源不支援新增折讓');
+    if (!rows.length) throw new Error('請選擇折讓所屬的交易');
+    const { assets, events } = await this.load();
+    const now = Date.now();
+    const added = rows.map((row) => ({ ...row, id: newId(now) }));
+    for (const row of added) validateInvest(row, assets);
+    validateRebates(added, assets, [...events, ...added]);
+    await this.backend.writeBatch([{ table: 'investEvents', append: added.map((row) => ({ ...row, createdAt: now, updatedAt: now })) }]);
+    return added.map((row) => row.id);
   }
 
   async saveCashLinks(events: InvestEvent[], assets: InvestAsset[]) {

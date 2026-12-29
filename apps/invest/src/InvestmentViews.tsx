@@ -21,6 +21,7 @@ const tradeGroups = {
   sell: { label: '賣出／贖回', color: '#e56b3f' },
   switch: { label: '基金轉換', color: '#a672e7' },
   dividend: { label: '股利／配息', color: '#23a37a' },
+  rebate: { label: '手續費折讓', color: '#2aa5b8' },
   policyFee: { label: '保費與費用', color: '#bc8512' },
   bonus: { label: '保單回饋', color: '#d65096' },
 } as const;
@@ -28,7 +29,7 @@ type TradeGroup = typeof tradeGroups[keyof typeof tradeGroups];
 const tradeGroupList = Object.values(tradeGroups);
 const groupByKind = {
   buy: tradeGroups.buy, sell: tradeGroups.sell, redeem: tradeGroups.sell, switch: tradeGroups.switch,
-  dividend: tradeGroups.dividend, stockDividend: tradeGroups.dividend, premium: tradeGroups.policyFee,
+  rebate: tradeGroups.rebate, dividend: tradeGroups.dividend, stockDividend: tradeGroups.dividend, premium: tradeGroups.policyFee,
   insuranceCost: tradeGroups.policyFee, policyFee: tradeGroups.policyFee, bonus: tradeGroups.bonus,
 } satisfies Record<InvestEvent['kind'], TradeGroup>;
 const tradeGroup = (event: InvestEvent) => groupByKind[event.kind] ?? tradeGroups.policyFee;
@@ -40,7 +41,7 @@ function changes(events: InvestEvent[], assets: InvestAsset[]) {
     const asset = assets.find((item) => item.id === event.asset);
     const group = tradeGroup(event);
     const negative = ['sell', 'redeem', 'switch', 'insuranceCost', 'policyFee'].includes(event.kind);
-    const quantity = event.kind === 'dividend' || event.quantity == null ? null : event.quantity * (negative ? -1 : 1);
+    const quantity = event.kind === 'dividend' || event.kind === 'rebate' || event.quantity == null ? null : event.quantity * (negative ? -1 : 1);
     const rows = [{ key: event.id, event, asset, date, group, quantity,
       label: event.kind === 'switch' ? '基金轉出' : INVEST_KINDS[event.kind], incoming: false }];
     if (event.kind !== 'switch' || !event.secondDate) return rows;
@@ -81,6 +82,7 @@ function TradeRows({ rows, snap, onOpen, shortages }: {
   return <ul className="app-row-list">{rows.map(({ key, event, asset, label, quantity, incoming }) => {
     const kind = assetKinds.find((item) => item.kind === asset?.kind) ?? assetKinds[3];
     const hint = dividendHint(event, snap);
+    const source = event.kind === 'rebate' ? snap.events.find((item) => item.id === event.sourceEvent) : undefined;
     return <li key={key}><button type="button" className="app-row" onClick={() => onOpen(event)}>
       <span className={`invest-row-icon invest-kind-${kind.kind}`}><Icon name={kind.icon} /></span>
       <span className="app-row-main">
@@ -88,12 +90,13 @@ function TradeRows({ rows, snap, onOpen, shortages }: {
         <small>{label}{!incoming && event.cashAmount != null && ` · ${fmtMoney(event.cashAmount, event.cashCurrency)}`}</small>
         {shortages.has(event.id) && <small className="invest-row-alert">買進資料待補，損益尚未計算</small>}
         {hint.startsWith('股數待核對') && <small className="invest-row-alert">{hint}</small>}
-        {event.kind === 'dividend' && !event.moneyId && <small>尚未連結記帳</small>}
+        {source && <small>原交易 {investDate(source)} {INVEST_KINDS[source.kind]}</small>}
+        {(event.kind === 'dividend' || event.kind === 'rebate') && !event.moneyId && <small>尚未連結記帳</small>}
       </span>
       {quantity != null && <strong className={`app-row-value ${quantity < 0 ? 'invest-quantity-out' : 'invest-quantity-in'}`}>
         {quantity > 0 ? '+' : quantity < 0 ? '−' : ''}{format(Math.abs(quantity))} {unit(asset)}
       </strong>}
-      {quantity == null && event.kind !== 'dividend' && <small className="app-row-value">數量待補</small>}
+      {quantity == null && event.kind !== 'dividend' && event.kind !== 'rebate' && <small className="app-row-value">數量待補</small>}
     </button></li>;
   })}</ul>;
 }

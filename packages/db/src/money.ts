@@ -371,11 +371,13 @@ export interface DividendCategoryDefaults {
   dividendFeeCategoryId: string;
 }
 
-// （2026-12-18 使用者決定：10 種投資記帳用途各自設定，沿用原系統預設。）
+// （2026-12-18 使用者決定：投資記帳用途各自設定，沿用原系統預設。）
 export const INVESTMENT_CATEGORY_FIELDS = [
   { key: 'stockSaleCategoryId', label: '股票賣出', kind: '收入', fallback: '投資收入 / 投資贖回' },
   { key: 'redemptionCategoryId', label: '基金／保單贖回', kind: '收入', fallback: '投資收入 / 投資贖回' },
   { key: 'dividendIncomeCategoryId', label: '現金股利／配息', kind: '收入', fallback: '投資收入 / 投資配息' },
+  // （2026-12-29 使用者決定：股票手續費折讓可另設收入分類。）
+  { key: 'stockRebateCategoryId', label: '股票手續費折讓', kind: '收入', fallback: '投資收入 / 投資手續費折抵' },
   { key: 'stockBuyCategoryId', label: '股票買進', kind: '支出', fallback: '投資 / 股票' },
   { key: 'fundBuyCategoryId', label: '基金買進', kind: '支出', fallback: '投資 / 基金' },
   { key: 'policyPremiumCategoryId', label: '投資型保單保費（含續期保費）', kind: '支出', fallback: '投資 / 投資型保單' },

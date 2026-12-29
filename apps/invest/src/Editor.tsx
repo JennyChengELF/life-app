@@ -1,10 +1,10 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AccountSelect } from '@life/ui/account-select';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
 import {
   blankInvestEvent, canGenerateCash, investmentCategoryChoices, dividendEligibility, dividendEstimate, impliedInvestPrice, INVEST_KINDS, investCategory,
   fmtMoney, investDate, investIsDividend, investIsPurchase, investIsSale, investPolicyCashEstimate, investPurchaseAmounts,
-  investUnitAmount, investmentMemo, txnCurrency, type InvestEvent, type InvestKind,
+  investUnitAmount, investmentMemo, txnCurrency, type Account, type BrokerSettings, type InvestEvent, type InvestKind,
   type InvestSnapshot, type MoneySnapshot,
 } from '@life/db';
 import { ExchangeRateLookup, useSwitchReferenceRate } from './ExchangeRateLookup';
@@ -35,10 +35,11 @@ export function dividendHint(e: InvestEvent, snap: InvestSnapshot) {
   return dividendCheckText(dividendDifference(e.eligible, dividendEligibility(e, snap.assets, snap.events)));
 }
 
-export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, linking, onQuickAsset, onSave, onRemove, onUnlink, onCancel }: {
+export function Editor({ initial, day, onDate, snap, money, brokers, busy, fromMoney, linking, onQuickAsset, onSave, onRemove, onUnlink, onCancel }: {
   day: string; onDate: (date: string) => void;
   initial: InvestEvent; snap: InvestSnapshot; money: MoneySnapshot | null; busy: boolean; fromMoney: boolean;
   linking?: boolean;
+  brokers: BrokerSettings[];
   onQuickAsset: (symbol: string) => Promise<string | undefined>;
   onSave: (e: InvestEvent, cash: boolean) => void;
   onRemove: (e: InvestEvent) => void; onUnlink: (e: InvestEvent) => void; onCancel: () => void;
@@ -50,6 +51,8 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
   const [showQuickAsset, setShowQuickAsset] = useState(false);
   const [symbol, setSymbol] = useState('');
   const [pickedCashCurrency, setPickedCashCurrency] = useState(!!initial.id || !!initial.cashAccount);
+  const [pickedAccount, setPickedAccount] = useState(!!initial.cashAccount);
+  const autoAccount = useRef('');
   const a = snap.assets.find((asset) => asset.id === draft.asset);
   const targetCurrency = snap.assets.find((asset) => asset.id === draft.secondAsset)?.currency ?? '';
   const typePending = a?.kind === 'pending';
@@ -85,7 +88,27 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
     }
     return next;
   });
+  const pickAccount = (account?: Account) => {
+    const currency = account?.currency ?? (a?.currency || draft.cashCurrency);
+    if (currency !== draft.cashCurrency) clearEstimateText('cashAmount');
+    patch({ cashAccount: account?.name ?? '', cashCurrency: currency });
+  };
+  // （2026-12-29 使用者決定：股票買進、賣出、股利共用券商預設交割帳戶，新增時自動帶入，可手動更換。）
+  const settles = a?.kind === 'stock' && ['buy', 'sell', 'dividend'].includes(draft.kind);
+  const brokerAccountId = settles ? brokers.find((broker) => broker.name === a.account)?.accountId : '';
+  const defaultAccount = brokerAccountId ? money?.accounts.find((account) => account.id === brokerAccountId && !account.archived) : undefined;
+  useEffect(() => {
+    if (initial.id || linking || pickedAccount) return;
+    if (defaultAccount) {
+      autoAccount.current = defaultAccount.name;
+      if (draft.cashAccount !== defaultAccount.name) pickAccount(defaultAccount);
+    } else if (autoAccount.current) {
+      if (draft.cashAccount === autoAccount.current) pickAccount();
+      autoAccount.current = '';
+    }
+  }, [defaultAccount?.id, draft.asset, draft.kind, pickedAccount]);
   const changeKind = (kind: InvestKind) => {
+    setPickedAccount(false);
     setEstimateText({});
     setDividendInputs({});
     setDraft((e) => ({
@@ -259,7 +282,7 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
     <h2>{draft.id ? '修改投資紀錄' : '新增投資紀錄'}</h2>
     <div className="invest-grid">
       <label className="field">交易種類<select value={draft.kind} disabled={!!draft.id} onChange={(e) => changeKind(e.currentTarget.value as InvestKind)}>
-        {Object.entries(INVEST_KINDS).filter(([k]) => !fromMoney || k === draft.kind || !['switch', 'stockDividend', 'bonus', 'insuranceCost', 'policyFee'].includes(k))
+        {Object.entries(INVEST_KINDS).filter(([k]) => k !== 'rebate').filter(([k]) => !fromMoney || k === draft.kind || !['switch', 'stockDividend', 'bonus', 'insuranceCost', 'policyFee'].includes(k))
           .map(([k, title]) => <option value={k} key={k}>{title}</option>)}</select></label>
       <div><label className="field">投資標的<select required value={draft.asset} onChange={(e) => {
         const asset = snap.assets.find((x) => x.id === e.currentTarget.value);
@@ -364,13 +387,17 @@ export function Editor({ initial, day, onDate, snap, money, busy, fromMoney, lin
     {typePending && <p className="hint">類型待補。要產生記帳時，請先到「更多 → 標的與保單」補上類型。</p>}
     {draft.kind === 'stockDividend' && draft.perUnit != null && (draft.eligible ?? eligible) != null &&
       <p className="hint">應配約 {format(draft.perUnit * (draft.eligible ?? eligible)!)} 股</p>}
+    {settles && !draft.moneyId && !linking && !showCashFields && (money
+      ? <AccountSelect label="交割帳戶（選填）" accounts={money.accounts} value={draft.cashAccount || null}
+        extraChoices={draft.cashAccount ? [{ value: '', label: '暫不指定' }] : []}
+        onChange={(name) => { setPickedAccount(true); pickAccount(money.accounts.find((account) => account.name === name)); }} />
+      : <p className="hint">{busy ? '讀取交割帳戶中…' : '無法讀取交割帳戶，可先儲存投資，產生記帳時再選帳戶。'}</p>)}
     {text('note', '補充備註')}
     {showCashFields && <div className="invest-grid">
       <AccountSelect label="記帳帳戶" accounts={money?.accounts ?? []} required={showCash} value={draft.cashAccount || null}
         placeholder="選擇實際收付款帳戶" onChange={(name) => {
-          const account = money?.accounts.find((x) => x.name === name);
-          if (account && account.currency !== draft.cashCurrency) clearEstimateText('cashAmount');
-          patch({ cashAccount: account?.name ?? '', cashCurrency: account?.currency ?? draft.cashCurrency });
+          setPickedAccount(true);
+          pickAccount(money?.accounts.find((x) => x.name === name));
         }} />
       <label className="field">記帳分類<select value={selectedCategory} onChange={(e) => patch({ category: e.currentTarget.value })}>
         <option value={root}>{root.replaceAll(' / ', '／')}</option>

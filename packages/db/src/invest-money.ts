@@ -1,9 +1,10 @@
 import { type Backend } from './backend';
 import {
-  dividendEligibility, dividendEstimate, INVEST_KINDS, investFeeInCurrency, investIsPurchase, investIsSale,
+  dividendEligibility, dividendEstimate, INVEST_KINDS, investFeeInCurrency, investIsIncome, investIsPurchase, investIsSale,
   investOriginal, InvestStore, type InvestAsset, type InvestEvent,
 } from './invest';
 import { INVESTMENT_CATEGORY_FIELDS, MoneyStore, roundMoney, type Budget, type CategoryKind, type InvestmentCategoryKey, type LineInput, type MoneySnapshot, type Txn, type TxnInput } from './money';
+import { validateRebates } from './invest-rebate';
 import { newId } from './ids';
 import { parseDateText, parseDateTimeText, startOfDay, toDateKey } from './time';
 
@@ -23,6 +24,7 @@ export function dividendCategoryPaths(ledger: CategoryConfig) {
 
 function principalCategoryKey(e: InvestEvent, a: InvestAsset): InvestmentCategoryKey {
   if (e.kind === 'dividend') return 'dividendIncomeCategoryId';
+  if (e.kind === 'rebate') return 'stockRebateCategoryId';
   if (investIsSale(e)) return e.kind === 'sell' && a.kind === 'stock' ? 'stockSaleCategoryId' : 'redemptionCategoryId';
   if (e.kind === 'switch') return 'switchFeeCategoryId';
   return a.kind === 'stock' ? 'stockBuyCategoryId' : a.kind === 'policy' ? 'policyPremiumCategoryId' : 'fundBuyCategoryId';
@@ -53,6 +55,7 @@ export function investLabel(a: InvestAsset) {
 }
 
 export function investmentMemo(e: InvestEvent, a: InvestAsset) {
+  if (e.kind === 'rebate') return `${investLabel(a)} ${INVEST_KINDS.rebate}`;
   const prefix = e.kind === 'buy' ? '' : INVEST_KINDS[e.kind];
   const rate = e.fx ?? (a.currency && a.currency === e.cashCurrency ? 1 : null);
   return [`${prefix}${investLabel(a)}`,
@@ -61,7 +64,7 @@ export function investmentMemo(e: InvestEvent, a: InvestAsset) {
 }
 
 export function canGenerateCash(e: InvestEvent) {
-  return investIsPurchase(e) || investIsSale(e) || e.kind === 'dividend' || (e.kind === 'switch' && !!e.externalFee);
+  return investIsPurchase(e) || investIsIncome(e) || (e.kind === 'switch' && !!e.externalFee);
 }
 
 // 「產生記帳」待產生清單。
@@ -86,7 +89,7 @@ function withMoneyLock<T>(moneyId: string, action: () => Promise<T>): Promise<T>
 export function investmentCashInput(e: InvestEvent, a: InvestAsset): TxnInput {
   if (a.kind === 'pending') throw new Error('請先在「更多 → 標的與保單」補上標的類型，再產生記帳');
   if (!canGenerateCash(e) || !e.cashDate || !e.cashAccount) throw new Error('請填扣款／入帳日和記帳帳戶');
-  const income = investIsSale(e) || e.kind === 'dividend';
+  const income = investIsIncome(e);
   const cur = e.cashCurrency;
   const convert = (value: number | null) => value == null ? null
     : a.currency === cur ? roundMoney(value, cur)
@@ -101,7 +104,7 @@ export function investmentCashInput(e: InvestEvent, a: InvestAsset): TxnInput {
     if (fee == null) throw new Error('匯費需要匯率才能換成記帳帳戶幣別');
     const amount = round(fee);
     if (amount > 0) lines.push({ kind: '支出', amount, category: e.dividendFeeCategory || DIVIDEND_FEE_CATEGORY, note: `${label} 匯費` });
-  } else if (e.kind !== 'dividend' && e.kind !== 'switch') {
+  } else if (e.kind !== 'dividend' && e.kind !== 'switch' && e.kind !== 'rebate') {
     for (const [raw, converted, category, note] of [
       [e.fee, investFeeInCurrency(e, a, cur), '投資 / 投資手續費', feeLabel],
       [e.tax, convert(e.tax), '投資 / 證券交易稅', '證券交易稅'],
@@ -122,7 +125,7 @@ export function investmentCashInput(e: InvestEvent, a: InvestAsset): TxnInput {
   if (base <= 0) throw new Error('扣款金額必須大於另列費用');
   lines.unshift({
     kind: income ? '收入' : '支出', amount: base, category: e.category || investCategory(e, a),
-    note: e.kind === 'switch' ? `${label} 換購手續費` : e.kind === 'dividend' ? `${label} 股利` : label,
+    note: e.kind === 'switch' ? `${label} 換購手續費` : e.kind === 'dividend' ? `${label} 股利` : e.kind === 'rebate' ? investmentMemo(e, a) : label,
   });
   return {
     time: startOfDay(e.cashDate), dateOnly: true, direction: income ? '入' : '出',
@@ -136,10 +139,13 @@ export function investmentCashInput(e: InvestEvent, a: InvestAsset): TxnInput {
 const batchMoneyPrefix = 'invest-batch-';
 export const isInvestmentCashBatch = (moneyId: string) => moneyId.startsWith(batchMoneyPrefix);
 
+// 一筆記帳可對應多筆投資的情況：多檔買進的合併扣款，或券商同一次退回的多筆折讓。
+const canShareCash = (rows: InvestEvent[]) => rows.every((row) => row.kind === 'buy') || rows.every((row) => row.kind === 'rebate');
+
 export function canLinkInvestmentCash(rows: InvestEvent[], txn: Txn) {
   return rows.length > 0 && !txn.investmentGenerated &&
-    ((rows.length === 1 && !txn.investmentId) || rows.every((row) => row.kind === 'buy')) &&
-    rows.every((row) => canGenerateCash(row) && txn.direction === (investIsSale(row) || row.kind === 'dividend' ? '入' : '出'));
+    ((rows.length === 1 && !txn.investmentId) || canShareCash(rows)) &&
+    rows.every((row) => canGenerateCash(row) && txn.direction === (investIsIncome(row) ? '入' : '出'));
 }
 
 export interface InvestmentCashBatchDetails {
@@ -177,7 +183,7 @@ export function prepareInvestmentCashBatch(
   const time = details.time ? parseDateTimeText(`${cashDate} ${details.time}`) : startOfDay(cashDate);
   if (time == null || (details.time && !/^\d{2}:\d{2}$/.test(details.time))) throw new Error('請填有效的 24 小時制時間');
   // （2026-11-28 使用者決定：只將勾選的同一筆扣款合併，各檔本金和手續費各列一筆。）
-  if (rows.length > 1 && rows.some((row) => row.kind !== 'buy')) throw new Error('一筆合併扣款只能勾選買進紀錄');
+  if (rows.length > 1 && !canShareCash(rows)) throw new Error('合併成一筆記帳時，只能都勾選買進，或都勾選手續費折讓');
   const symbols = new Set<string>();
   const parts = rows.map((row) => {
     const asset = assets.find((item) => item.id === row.asset);
@@ -206,11 +212,21 @@ export function prepareInvestmentCashBatch(
       throw new Error(`${asset.symbol}：${error instanceof Error ? error.message : String(error)}`);
     }
   });
+  // （2026-12-29 使用者決定：同一次入帳的折讓合成一筆收入，各標的分列一筆明細。）
+  const byAsset = new Map<string, TxnInput>();
+  const lineParts = parts.filter(({ event, input, asset }) => {
+    if (event.kind !== 'rebate') return true;
+    const merged = byAsset.get(asset.id);
+    if (!merged) { byAsset.set(asset.id, { ...input, lines: input.lines.map((line) => ({ ...line })) }); return false; }
+    merged.lines[0].amount = roundMoney(merged.lines[0].amount + input.lines[0].amount, cashCurrency);
+    return false;
+  });
+  for (const [assetId, input] of byAsset) lineParts.push({ ...parts.find(({ asset }) => asset.id === assetId)!, input });
   const first = parts[0].input;
   const amount = roundMoney(parts.reduce((total, { input }) => total + (input.amount ?? 0), 0), cashCurrency);
   const confirmedCategories: Record<string, string> = {};
-  const lines = parts.flatMap(({ event, input, asset }) => input.lines.map((line, index) => {
-    const key = JSON.stringify([event.id, index === 0 ? '本金' : event.kind === 'dividend' ? '匯費' : line.category]);
+  const lines = lineParts.flatMap(({ event, input, asset }) => input.lines.map((line, index) => {
+    const key = JSON.stringify([event.kind === 'rebate' ? asset.id : event.id, event.kind === 'rebate' ? '折讓' : index === 0 ? '本金' : event.kind === 'dividend' ? '匯費' : line.category]);
     const field = lineCategoryKey(event, asset, line, index);
     const root = investmentCategoryRoot(field, ledger);
     const selected = details.lineCategories?.[key] || (event.kind === 'dividend' && index > 0 ? details.dividendFeeCategory : undefined);
@@ -229,9 +245,13 @@ export function prepareInvestmentCashBatch(
     if (budgetId && !budget) throw new Error('選取的預算已變更，請重新選擇');
     return { key, root, eventId: index === 0 ? event.id : null, input: { ...line, category, budget: budget?.name ?? null } };
   }));
+  for (const { event } of parts) {
+    if (event.kind === 'rebate') event.category = lineParts.find((part) => part.event.asset === event.asset)!.event.category;
+  }
   const input: TxnInput = { ...first, amount, time, dateOnly: !details.time, store: details.store?.trim() || null,
     lines: lines.map((line) => line.input),
-    note: rows[0].kind === 'buy' ? `${[...symbols].join(', ')} 扣款` : first.note };
+    note: rows[0].kind === 'buy' ? `${[...symbols].join(', ')} 扣款`
+      : rows[0].kind === 'rebate' ? `${[...symbols].join(', ')} 股票手續費折讓` : first.note };
   return { input, events: parts.map((part) => part.event), lineEvents: lines.map((line) => line.eventId), lineKeys: lines.map((line) => line.key),
     lineCategoryRoots: lines.map((line) => line.root), confirmedCategories };
 }
@@ -278,7 +298,7 @@ export class InvestMoney {
         const asset = assets.find((item) => item.id === row.asset);
         if (!asset) throw new Error('找不到投資標的');
         const root = investCategory(row, asset, ledger);
-        const kind = investIsSale(row) || row.kind === 'dividend' ? '收入' : '支出';
+        const kind = investIsIncome(row) ? '收入' : '支出';
         if (!isCategoryChoice(ledger, root, kind, category)) {
           throw new Error('選取的記帳分類已變更，請重新選擇');
         }
@@ -360,6 +380,7 @@ export class InvestMoney {
     if (investmentsForMoney(events, linked.moneyId).some((row) => row.id !== linked.id)) {
       if (!prior || linked.cashAmount !== prior.cashAmount || linked.cashAccount !== prior.cashAccount ||
         linked.cashDate !== prior.cashDate || linked.cashCurrency !== prior.cashCurrency) {
+        if (linked.kind === 'rebate') throw new Error('這筆折讓已合併記帳，請先取消產生的記帳，修改後再重新產生');
         throw new Error('這筆扣款有多檔投資，請在記帳 APP 編輯整筆扣款');
       }
       const previousOriginal = investOriginal(prior);
@@ -378,7 +399,7 @@ export class InvestMoney {
     const existing = ledger.txns.find((txn) => txn.id === linked.moneyId);
     if (!existing && !linked.cashBatchDetails) {
       const root = investCategory(linked, asset, ledger);
-      const kind = investIsSale(linked) || linked.kind === 'dividend' ? '收入' : '支出';
+      const kind = investIsIncome(linked) ? '收入' : '支出';
       if (!isCategoryChoice(ledger, root, kind, linked.category)) linked.category = root;
       if (linked.kind === 'dividend') {
         const feeRoot = investmentCategoryRoot('dividendFeeCategoryId', ledger);
@@ -485,6 +506,12 @@ export class InvestMoney {
         input.account !== existing.account || input.origCurrency !== existing.origCurrency || toDateKey(input.time) !== existing.date)) {
         throw new Error('這筆扣款有多檔投資。請先解除其他投資連結，再調整整筆金額、日期或帳戶');
       }
+      if (event.kind === 'rebate') {
+        // 先檢查折讓上限，避免記帳已改而投資無法同步。
+        const { assets, events } = await this.investments.load();
+        const next = { ...event, cashAmount: roundMoney(amount, account.currency), cashCurrency: account.currency };
+        validateRebates([next], assets, [...events.filter((row) => row.id !== event.id), next]);
+      }
       const txnId = await this.money.saveTxn({
         ...input, investmentId: id, investmentGenerated: true, investmentDeferred: existing.investmentDeferred,
       }, existing, existing.id);
@@ -519,8 +546,8 @@ export class InvestMoney {
       });
       if (!txn || !canLinkInvestmentCash(rows, txn)) throw new Error('請選擇當天可連結的記帳交易');
       const siblings = investmentsForMoney(events, moneyId);
-      if (siblings.length && [...siblings, ...rows].some((row) => row.kind !== 'buy')) {
-        throw new Error('同一筆記帳連結多筆投資時，請選擇買進紀錄');
+      if (siblings.length && !canShareCash([...siblings, ...rows])) {
+        throw new Error('同一筆記帳連結多筆投資時，請都選買進，或都選手續費折讓');
       }
       const currency = ledger.accounts.find((account) => account.name === txn.account)?.currency ?? txn.currency;
       const pending = rows.map((row) => ({
@@ -548,13 +575,13 @@ export class InvestMoney {
     if (current?.moneyId && current.moneyId !== moneyId) throw new Error('這筆投資已連結記帳，請重新整理');
     const siblings = investmentsForMoney(events, moneyId).filter((e) => e.id !== id);
     // （2026-11-27 使用者決定：一筆定期定額扣款可對應多檔買進。）
-    if (siblings.length && (event.kind !== 'buy' || siblings.some((e) => e.kind !== 'buy'))) {
-      throw new Error('同一筆記帳連結多筆投資時，請選擇買進紀錄');
+    if (siblings.length && !canShareCash([event, ...siblings])) {
+      throw new Error('同一筆記帳連結多筆投資時，請都選買進，或都選手續費折讓');
     }
     if (siblings.length && txn.investmentGenerated && siblings.some((e) => e.moneyMode === 'generated' && e.cashAmount === txn.amount)) {
       throw new Error('這筆記帳原本以全部金額建立單一投資。請用既有扣款的方式建立多檔連結');
     }
-    const expected = investIsSale(event) || event.kind === 'dividend' ? '入' : '出';
+    const expected = investIsIncome(event) ? '入' : '出';
     if (txn.direction !== expected) throw new Error('請選擇對應的支出或收入');
     const currency = snapshot.accounts.find((a) => a.name === txn.account)?.currency ?? txn.currency;
     const confirmedCash = event.kind === 'dividend' && txn.amount != null
@@ -586,7 +613,9 @@ export class InvestMoney {
   }
 
   private async removeLocked(event: InvestEvent) {
-    const current = (await this.investments.load(true)).events.find((row) => row.id === event.id);
+    const { events: all } = await this.investments.load(true);
+    const current = all.find((row) => row.id === event.id);
+    if (all.some((row) => row.kind === 'rebate' && row.sourceEvent === event.id)) throw new Error('這筆交易有手續費折讓，請先刪除折讓再刪除交易');
     if (current && current.moneyId !== event.moneyId) throw new Error('投資連結已變更，請重新整理');
     if (event.moneyMode === 'linked') await this.unlink(event);
     if (event.moneyMode === 'generated') {

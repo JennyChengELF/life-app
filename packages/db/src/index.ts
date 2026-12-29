@@ -31,6 +31,8 @@ export * from './meds';
 export * from './bujo';
 export * from './invest';
 export * from './invest-money';
+export * from './invest-rebate';
+export * from './broker-settings';
 export * from './life-notes';
 export * from './expiry';
 export * from './expiry-link';

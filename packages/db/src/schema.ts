@@ -38,7 +38,8 @@
 // 37：效期追蹤與記帳雙向連動（2026-12-23）
 // 38：信用卡可指定自動扣款帳戶（2026-12-24）
 // 39：使用追蹤獨立試算表，記帳明細可連到物品（2026-12-24）
-export const SCHEMA_VERSION = 41;
+// 42：股票手續費折讓連到原交易；券商機構保存預設交割帳戶與折讓比例（2026-12-29）
+export const SCHEMA_VERSION = 42;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -272,6 +273,7 @@ export const TABLES = {
       { name: 'fxDate', type: 'date', label: '參考匯率報價日期' },
       { name: 'cashBatchDetails', type: 'text', label: '合併記帳待同步資料（APP 管理）' },
       { name: 'dividendFeeCategory', type: 'text', label: '產生現金股利記帳時的匯費分類（APP 管理）' },
+      { name: 'sourceEvent', type: 'text', label: '手續費折讓所屬的原股票交易編號（investEvents.id）' },
     ],
   },
   investMarketQuotes: {
@@ -802,6 +804,8 @@ export const TABLES = {
       { name: 'phone', type: 'text', label: '電話（選填）' },
       { name: 'website', type: 'text', label: '網站（選填）' },
       { name: 'renameTo', type: 'text', label: '尚未完成同步的改名（APP 管理）' },
+      { name: 'settlementAccountId', type: 'text', label: '券商預設交割帳戶編號（moneyAccounts.id；在投資 APP 設定）' },
+      { name: 'feeRebateRate', type: 'number', label: '券商預設手續費折讓比例（%，例：72；在投資 APP 設定）' },
     ],
   },
   calendarGroups: {

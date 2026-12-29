@@ -43,10 +43,10 @@ export function InvestEntry({ txn, api }: { txn: Txn; api: MoneyApi }) {
       // （2026-12-15 使用者決定：現金股利顯示通知單的符合資格股數／單位，空白才提示待補。）
       const quantityText = event.kind === 'dividend'
         ? `符合資格${asset?.kind === 'stock' ? '股數' : '單位數'} ${event.eligible == null ? '待補' : quantityFormat.format(event.eligible)} ${unit}`
-        : `${event.quantity ?? '待補'} ${unit}`;
+        : event.kind === 'rebate' ? `折讓 ${fmtMoney(event.cashAmount, event.cashCurrency)}` : `${event.quantity ?? '待補'} ${unit}`;
       return <li key={event.id}>
         <strong>{INVEST_KINDS[event.kind]}{asset && ` · ${asset.symbol} ${asset.name}`}</strong>
-        {asset && <p>{event.tradeDate || '成交日待補'} · {quantityText}
+        {asset && <p>{event.kind === 'rebate' ? `${event.cashDate} 入帳` : event.tradeDate || '成交日待補'} · {quantityText}
           {event.price != null && ` · ${asset.kind === 'stock' ? '成交價' : '淨值'} ${event.price} ${asset.currency}`}
           {estimate != null && ` · ${asset.kind === 'fund' && event.kind === 'buy' ? '推算淨值' : '推算單價'} ${estimate} ${asset.currency}`}
           {event.fx != null && ` · ${event.fxSource === 'reference' ? '參考匯率' : event.fxSource === 'inferred' ? '推算匯率' : '匯率'} ${event.fx}`}
