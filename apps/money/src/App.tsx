@@ -78,6 +78,8 @@ export function App() {
   const [tab, setTabState] = useState<Tab>(() => location.hash === '#recurring' ? 'recurring' : 'calendar');
   const [date, setDate] = useState(requestedDate);
   const [reconcileMonth, setReconcileMonth] = useState(() => todayKey().slice(0, 7));
+  // 記帳後回到固定收支時保留選取的年月。
+  const [recurringMonth, setRecurringMonth] = useState('');
   const [editing, setEditing] = useState<Editing | null>(null);
   const [settingSection, setSettingSection] = useState<MoneySettingSection>('settings');
   const [accPage, setAccPageState] = useState<AccPage>(null);
@@ -250,7 +252,7 @@ export function App() {
             {tab === 'budgetsAdmin' && <BudgetsAdmin api={api} snap={api.snap} onBack={() => setTab('budgets')} />}
             {tab === 'settings' && <SettingsView api={api} snap={api.snap} section={settingSection} onBack={() => setTab('more')} />}
             {tab === 'categories' && <><MoreBack onClick={() => setTab('more')} /><CategoriesView api={api} snap={api.snap} /></>}
-            {tab === 'recurring' && <><MoreBack onClick={() => setTab('more')} /><RecurringView api={api} snap={api.snap} onEdit={edit} /></>}
+            {tab === 'recurring' && <><MoreBack onClick={() => setTab('more')} /><RecurringView api={api} snap={api.snap} month={recurringMonth} setMonth={setRecurringMonth} onEdit={edit} /></>}
             {tab === 'more' && <MoreMenu issues={api.snap.issues.length} open={openMore} />}
             {tab === 'issues' && (
               <IssuesView

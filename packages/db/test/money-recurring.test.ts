@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountBalance, addDays, blankRecurring, emptyForm, formToTxn, LocalBackend, memoryStorage, MoneyStore, recurringDate, recurringItems, recurringLinkCandidates, recurringReminders, startOfDay, todayKey, txnToForm } from '../src';
+import { accountBalance, addDays, blankRecurring, emptyForm, formToTxn, LocalBackend, memoryStorage, MoneyStore, recurringDate, recurringItems, recurringLinkCandidates, recurringList, recurringReminders, startOfDay, todayKey, txnToForm } from '../src';
 import type { RecurringInput } from '../src';
 
 describe('固定收支', () => {
@@ -92,6 +92,19 @@ describe('固定收支', () => {
     expect(recurringItems(snap)).toMatchObject([{ status: 'completed', txn: { id, amount: 41000 } }]);
     expect(recurringReminders(snap)).toHaveLength(0);
     expect(accountBalance(snap.accounts[0], snap.txns, today)).toBe(41000);
+  });
+
+  it('待處理依原訂年月篩選，完成或跳過的年月不列，未選或年月已處理完則顯示全部', () => {
+    const rule = { ...blankRecurring('2026-10-05'), id: 'r', rowNumber: 2, seriesId: 'r', effectiveDate: '2026-10-05', name: '房租' };
+    const item = (dueDate: string, status: 'overdue' | 'future' | 'completed' | 'skipped') => ({ id: `r:${dueDate}`, rule, dueDate, status });
+    const items = [item('2026-10-05', 'completed'), item('2026-10-20', 'skipped'), item('2026-11-05', 'overdue'), item('2026-12-05', 'overdue'), item('2026-12-20', 'completed'), item('2026-12-25', 'overdue'), item('2027-01-05', 'future')];
+    const dates = (history: boolean, month?: string) => recurringList(items, history, month).rows.map((row) => row.dueDate);
+    expect(recurringList(items, false).months).toEqual([{ value: '2026-11', count: 1 }, { value: '2026-12', count: 2 }, { value: '2027-01', count: 1 }]);
+    expect(dates(false)).toEqual(['2026-11-05', '2026-12-05', '2026-12-25', '2027-01-05']);
+    expect(dates(false, '2026-12')).toEqual(['2026-12-05', '2026-12-25']);
+    expect(recurringList(items, false, '2026-10').selected).toBe('');
+    expect(dates(false, '2026-10')).toHaveLength(4);
+    expect(dates(true, '2026-12')).toEqual(['2026-10-05', '2026-10-20', '2026-12-20']);
   });
 
   it('連到既有記帳只列設定分類的交易，未設定分類則列出全部，已連結及收支不符的不列', () => {

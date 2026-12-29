@@ -142,6 +142,21 @@ export function recurringItems(snap: RecurringSnapshot, today = todayKey()): Rec
   return [...items.values()].sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.rule.name.localeCompare(b.rule.name, 'zh-Hant'));
 }
 
+const recurringHandled = (item: RecurringItem) => item.status === 'completed' || item.status === 'skipped';
+
+/**
+ * 固定收支清單；待處理可依原訂到期日的年月篩選。
+ * （2026-12-29 使用者決定：只列仍有待處理期別的年月，該月全數完成或跳過後移除；未選年月顯示全部。）
+ */
+export function recurringList(items: RecurringItem[], history: boolean, month = '') {
+  const counts = new Map<string, number>();
+  const pending = items.filter((item) => !recurringHandled(item));
+  for (const { dueDate } of pending) counts.set(dueDate.slice(0, 7), (counts.get(dueDate.slice(0, 7)) ?? 0) + 1);
+  const months = [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([value, count]) => ({ value, count }));
+  const selected = counts.has(month) ? month : '';
+  return { months, selected, rows: history ? items.filter(recurringHandled) : pending.filter((item) => item.dueDate.startsWith(selected)) };
+}
+
 /** （2026-12-29 使用者決定：連到既有記帳只列設定的記帳分類，未設定則列出全部，不提供顯示全部分類。） */
 export function recurringLinkCandidates({ rule }: RecurringItem, snap: Pick<MoneySnapshot, 'txns' | 'categories'>) {
   const category = snap.categories.find((item) => item.id === rule.categoryId)?.path ?? null;

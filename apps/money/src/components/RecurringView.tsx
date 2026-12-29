@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { blankRecurring, emptyForm, fmtMoney, latestRecurringRules, RECURRING_CYCLES, recurringItems, recurringLinkCandidates, startOfDay, todayKey, txnCurrency, txnTitle, type MoneySnapshot, type RecurringInput, type RecurringItem, type RecurringRule, type Txn } from '@life/db';
+import { useEffect, useMemo, useState } from 'react';
+import { blankRecurring, emptyForm, fmtMoney, latestRecurringRules, RECURRING_CYCLES, recurringItems, recurringLinkCandidates, recurringList, startOfDay, todayKey, txnCurrency, txnTitle, type MoneySnapshot, type RecurringInput, type RecurringItem, type RecurringRule, type Txn } from '@life/db';
 import { BudgetSelect } from '@life/ui/budget-select';
 import { OrganizationPicker } from '@life/ui/organization-picker';
 import { CategoryPicker } from './CategoryPicker';
@@ -98,15 +98,16 @@ function LinkExisting({ item, api, snap, close }: { item: RecurringItem; api: Mo
   </section>;
 }
 
-export function RecurringView({ api, snap, onEdit }: { api: MoneyApi; snap: MoneySnapshot; onEdit: (editing: Editing) => void }) {
+export function RecurringView({ api, snap, month, setMonth, onEdit }: { api: MoneyApi; snap: MoneySnapshot; month: string; setMonth: (month: string) => void; onEdit: (editing: Editing) => void }) {
   const [editor, setEditor] = useState<RecurringRule | 'new' | null>(null);
   const [linking, setLinking] = useState<RecurringItem | null>(null);
   const [history, setHistory] = useState(false);
   const today = todayKey();
   const items = useMemo(() => recurringItems(snap, today), [snap, today]);
   const rules = latestRecurringRules(snap.recurringRules ?? []).sort((a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name, 'zh-Hant'));
-  const completed = (item: RecurringItem) => item.status === 'completed' || item.status === 'skipped';
-  const display = items.filter((item) => history ? completed(item) : !completed(item));
+  const { months, selected, rows: display } = recurringList(items, history, month);
+  // 選取的年月全部處理完後回到顯示全部。
+  useEffect(() => { if (month && !selected) setMonth(''); }, [month, selected]);
   const editTxn = (txn: Txn) => onEdit({ form: emptyForm(), txn, back: { tab: 'recurring' } });
   if (editor) return <RuleEditor api={api} snap={snap} rule={editor === 'new' ? undefined : editor} close={() => setEditor(null)} />;
   if (linking) return <LinkExisting api={api} snap={snap} item={linking} close={() => setLinking(null)} />;
@@ -114,6 +115,10 @@ export function RecurringView({ api, snap, onEdit }: { api: MoneyApi; snap: Mone
     <section className="card">
       <div className="recurring-heading"><h2>固定收支</h2><button type="button" className="primary" onClick={() => setEditor('new')}>＋ 新增固定收支</button></div>
       <div className="row recurring-filter"><button type="button" className={!history ? 'primary' : ''} onClick={() => setHistory(false)}>待處理</button><button type="button" className={history ? 'primary' : ''} onClick={() => setHistory(true)}>處理紀錄</button></div>
+      {!history && months.length > 0 && <label className="field">年月<select value={selected} onChange={(e) => setMonth(e.target.value)}>
+        <option value="">全部待處理</option>
+        {months.map(({ value, count }) => <option key={value} value={value}>{Number(value.slice(0, 4))} 年 {Number(value.slice(5))} 月（{count} 筆）</option>)}
+      </select></label>}
       {!display.length && <p className="muted">{history ? '目前沒有處理紀錄。' : '目前沒有待處理的固定收支。'}</p>}
       {display.map((item) => <div className="recurring-row" key={item.id}>
         <div><strong>{item.rule.name}</strong><small>{item.dueDate} · {item.rule.kind} · {snap.accounts.find((a) => a.id === item.rule.accountId)?.name ?? '帳戶待選'}</small>
