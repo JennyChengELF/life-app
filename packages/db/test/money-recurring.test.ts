@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountBalance, addDays, blankRecurring, emptyForm, formToTxn, LocalBackend, memoryStorage, MoneyStore, recurringDate, recurringItems, recurringReminders, startOfDay, todayKey, txnToForm } from '../src';
+import { accountBalance, addDays, blankRecurring, emptyForm, formToTxn, LocalBackend, memoryStorage, MoneyStore, recurringDate, recurringItems, recurringLinkCandidates, recurringReminders, startOfDay, todayKey, txnToForm } from '../src';
 import type { RecurringInput } from '../src';
 
 describe('固定收支', () => {
@@ -92,5 +92,22 @@ describe('固定收支', () => {
     expect(recurringItems(snap)).toMatchObject([{ status: 'completed', txn: { id, amount: 41000 } }]);
     expect(recurringReminders(snap)).toHaveLength(0);
     expect(accountBalance(snap.accounts[0], snap.txns, today)).toBe(41000);
+  });
+
+  it('連到既有記帳只列設定分類的交易，未設定分類則列出全部，已連結及收支不符的不列', () => {
+    const today = todayKey();
+    const rule = { ...blankRecurring(today), id: 'r', rowNumber: 2, seriesId: 'r', effectiveDate: today, name: '電話費', categoryId: 'phone' };
+    const txn = (id: string, categories: (string | null)[], extra = {}) => ({ id, date: today, direction: '出', recurringPeriodId: null,
+      lines: categories.map((category) => ({ kind: '支出', category })), ...extra });
+    const snap = { categories: [{ id: 'phone', path: '生活/電話費' }, { id: 'food', path: '飲食' }], txns: [
+      txn('match', ['生活/電話費']), txn('mixed', ['飲食', '生活/電話費']), txn('food', ['飲食']), txn('none', [null]),
+      txn('linked', ['生活/電話費'], { recurringPeriodId: 'x' }), txn('income', ['生活/電話費'], { direction: '入' }),
+    ] } as unknown as Parameters<typeof recurringLinkCandidates>[1];
+    const pick = (categoryId: string) => {
+      const { category, txns } = recurringLinkCandidates({ id: 'r:1', rule: { ...rule, categoryId }, dueDate: today, status: 'due' }, snap);
+      return [category, txns.map((row) => row.id)];
+    };
+    expect(pick('phone')).toEqual(['生活/電話費', ['match', 'mixed']]);
+    expect(pick('')).toEqual([null, ['match', 'mixed', 'food', 'none']]);
   });
 });

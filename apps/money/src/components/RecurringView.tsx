@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { blankRecurring, emptyForm, fmtMoney, latestRecurringRules, RECURRING_CYCLES, recurringItems, startOfDay, todayKey, txnCurrency, txnTitle, type MoneySnapshot, type RecurringInput, type RecurringItem, type RecurringRule, type Txn } from '@life/db';
+import { blankRecurring, emptyForm, fmtMoney, latestRecurringRules, RECURRING_CYCLES, recurringItems, recurringLinkCandidates, startOfDay, todayKey, txnCurrency, txnTitle, type MoneySnapshot, type RecurringInput, type RecurringItem, type RecurringRule, type Txn } from '@life/db';
 import { BudgetSelect } from '@life/ui/budget-select';
 import { OrganizationPicker } from '@life/ui/organization-picker';
 import { CategoryPicker } from './CategoryPicker';
@@ -78,14 +78,15 @@ function RuleEditor({ api, snap, rule, close }: { api: MoneyApi; snap: MoneySnap
 function LinkExisting({ item, api, snap, close }: { item: RecurringItem; api: MoneyApi; snap: MoneySnapshot; close: () => void }) {
   const [month, setMonth] = useState(item.dueDate.slice(0, 7));
   const [query, setQuery] = useState('');
-  const candidates = snap.txns.filter((t) => !t.recurringPeriodId && t.direction === (item.rule.kind === '支出' ? '出' : '入') &&
-    t.lines.some((line) => line.kind === item.rule.kind) && t.date.startsWith(month) &&
+  const { category, txns } = useMemo(() => recurringLinkCandidates(item, snap), [item, snap]);
+  const candidates = txns.filter((t) => t.date.startsWith(month) &&
     [txnTitle(t), t.account, t.store, t.note, t.amount, ...t.lines.map((l) => l.note)].some((part) => String(part ?? '').toLowerCase().includes(query.trim().toLowerCase())));
   return <section className="card">
     <h2>連到既有記帳</h2><p>{item.rule.name} · {item.dueDate}</p>
+    {category && <p className="hint">只列出「{category}」分類的記帳。</p>}
     <label className="field">選擇月份<input type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
     <label className="field">搜尋交易<input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="店家、內容、帳戶或金額" /></label>
-    {!candidates.length && <p className="muted">這個月沒有可連結的記帳。</p>}
+    {!candidates.length && <p className="muted">{query.trim() ? '沒有符合搜尋的記帳。' : category ? `這個月沒有「${category}」分類的可連結記帳。若當初選了其他分類，請先修改那筆記帳的分類。` : '這個月沒有可連結的記帳。'}</p>}
     {candidates.map((t) => <div className="recurring-row" key={t.id}>
       <div><strong>{txnTitle(t)}</strong><small>{t.date} · {t.account ?? ''} · {fmtMoney(t.amount ?? 0, txnCurrency(t, snap.accounts))}</small></div>
       <button type="button" disabled={api.busy} onClick={async () => {

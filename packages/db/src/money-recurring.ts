@@ -142,6 +142,14 @@ export function recurringItems(snap: RecurringSnapshot, today = todayKey()): Rec
   return [...items.values()].sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.rule.name.localeCompare(b.rule.name, 'zh-Hant'));
 }
 
+/** （2026-12-29 使用者決定：連到既有記帳只列設定的記帳分類，未設定則列出全部，不提供顯示全部分類。） */
+export function recurringLinkCandidates({ rule }: RecurringItem, snap: Pick<MoneySnapshot, 'txns' | 'categories'>) {
+  const category = snap.categories.find((item) => item.id === rule.categoryId)?.path ?? null;
+  const txns = snap.txns.filter((txn) => !txn.recurringPeriodId && txn.direction === (rule.kind === '支出' ? '出' : '入') &&
+    txn.lines.some((line) => line.kind === rule.kind && (!category || line.category === category)));
+  return { category, txns };
+}
+
 export function recurringReminders(snap: RecurringSnapshot, today = todayKey()) {
   return recurringItems(snap, today).filter((item) => ['overdue', 'due', 'upcoming'].includes(item.status));
 }

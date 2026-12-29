@@ -342,6 +342,8 @@ button.bt-row:hover, .bt-row.open { background: var(--bg); }
 .recurring-heading, .recurring-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .recurring-heading h2 { margin: 0; }
 .recurring-filter { margin: 12px 0; }
+/* （2026-12-29 使用者決定：搜尋欄位沿用一般記帳表單的輸入欄樣式。） */
+.field > input[type='search'] { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 9px 11px; width: 100%; min-width: 0; }
 .recurring-row { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .recurring-row:last-child { border-bottom: 0; }
 .recurring-row > div:first-child { min-width: 0; overflow-wrap: anywhere; }
