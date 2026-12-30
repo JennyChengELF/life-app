@@ -51,6 +51,8 @@ import {
   txnTitle,
   txnToForm,
   twdRate,
+  agreedDebtRate,
+  repaymentQuote,
 } from '../src';
 
 const at = (s: string) => parseDateTimeText(s)!;
@@ -822,6 +824,35 @@ describe('外幣、混合付款與回饋', () => {
     expect(snap.issues).toEqual([]);
     expect(accountDelta(snap.txns.find((t) => t.id === id)!, '刷卡')).toBe(-1964);
     expect((await backend.read('moneyPayments')).every((r) => r.values.deletedAt != null)).toBe(true);
+  });
+
+  it('外幣欠款預設沿用交易匯率，還款可只改當次或更新原欠款', async () => {
+    const { store } = await setup();
+    await store.addPerson('小明');
+    const id = await store.saveTxn(formToTxn(form({ account: '刷卡', origCurrency: 'USD',
+      twdAmount: 3250, twdStatus: 'final', manualFxRate: 32.4,
+      cats: [{ category: '食 / 三餐', amount: 50 }], shares: [{ person: '小明', amount: 50 }] })));
+    let snap = await store.load();
+    const [debt] = openRepaymentDebts(snap, '小明');
+    expect(agreedDebtRate(debt, 'TWD')).toBe(32.5);
+    expect(agreedDebtRate(debt, 'USD')).toBe(1);
+    expect(agreedDebtRate(debt, 'JPY')).toBeNull();
+    expect(agreedDebtRate({ ...debt, txn: { ...debt.txn, twdAmount: null } }, 'TWD')).toBe(32.4);
+    expect(agreedDebtRate({ ...debt, txn: { ...debt.txn, twdAmount: null, manualFxRate: null } }, 'TWD')).toBeNull();
+    expect(personRelatedMoney(snap, '小明')).toMatchObject({ net: 1625, missingRates: [],
+      rows: [expect.objectContaining({ rate: 32.5, converted: 1625 })] });
+    expect(repaymentQuote([debt], [{ line: debt.line.id, rate: null }], 'TWD').expected).toBe(1625);
+    const pay = (amount: number, rate: number, updateRate: boolean) => form({ mode: '還款', sub: '他還我',
+      account: '刷卡', person: '小明', amount, debtDraft: { selected: [{ line: debt.line.id, rate, updateRate }], difference: 'debt' } });
+    const first = await store.saveDebtRepayment(pay(300, 30, false));
+    snap = await store.load();
+    expect(snap.txns.find((txn) => txn.id === first)?.debtRepayment?.allocations[0]).toMatchObject({ rate: 30, originalAmount: 10 });
+    expect(personRelatedMoney(snap, '小明').net).toBe(1300);
+    await store.saveDebtRepayment(pay(310, 31, true));
+    snap = await store.load();
+    expect(snap.txns.find((txn) => txn.id === id)?.debtRates).toEqual({ [debt.line.id]: { TWD: 31 } });
+    expect(personRelatedMoney(snap, '小明').net).toBe(930);
+    expect(snap.txns.find((txn) => txn.id === first)?.debtRepayment?.allocations[0].rate).toBe(30);
   });
 
   it('外幣實扣與手動匯率不同時可一起儲存，帳戶分攤與統計以實扣為準', async () => {

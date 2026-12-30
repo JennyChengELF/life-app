@@ -1,4 +1,4 @@
-import { currencyDigits, roundMoney, txnCurrency, txnDebtLines, txnTitle, validAgreedRate } from './money';
+import { currencyDigits, roundMoney, twdRate, txnCurrency, txnDebtLines, txnTitle, validAgreedRate } from './money';
 import type { EntryForm, LineInput, MoneySnapshot, Txn, TxnInput } from './money';
 
 export type DebtSide = '他欠我' | '我欠他';
@@ -91,8 +91,14 @@ export type OpenDebt = ReturnType<typeof openRepaymentDebts>[number];
 
 export function agreedDebtRate(debt: Pick<OpenDebt, 'txn' | 'line' | 'currency'>, currency: string): number | null {
   if (debt.currency === currency) return 1;
-  return debt.txn.debtRates?.[debt.line.id]?.[currency] ??
-    (currency === 'TWD' && debt.txn.paidBy === debt.line.person && debt.line.kind === '我欠他' ? debt.txn.agreedRate ?? null : null);
+  const saved = debt.txn.debtRates?.[debt.line.id]?.[currency];
+  if (validAgreedRate(saved)) return saved;
+  if (currency !== 'TWD') return null;
+  if (debt.txn.paidBy === debt.line.person && debt.line.kind === '我欠他' && validAgreedRate(debt.txn.agreedRate)) return debt.txn.agreedRate;
+  // （2026-12-30 使用者決定：無約定匯率時沿用原交易匯率，還款時可手動調整。）
+  const transactionRate = twdRate(debt.txn);
+  if (validAgreedRate(transactionRate)) return transactionRate;
+  return validAgreedRate(debt.txn.manualFxRate) ? debt.txn.manualFxRate : null;
 }
 
 export function repaymentQuote(debts: OpenDebt[], selected: DebtSelection[], currency: string) {
