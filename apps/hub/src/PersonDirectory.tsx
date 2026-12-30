@@ -166,11 +166,17 @@ function RelatedCalendar({ hub, id, recordHref }: { hub: Hub; id: string; record
   if (!hub.calendarSnap) return <p className="muted">{hub.calendarError ? '行事曆載入失敗，請重新整理。' : '讀取行事曆中⋯⋯'}</p>;
   const events = personRelatedCalendar(hub.calendarSnap, id);
   if (!events.length) return <p className="muted">目前沒有相關行程。</p>;
-  return <ul className="person-records">{events.map((event) => <li key={event.id}>
-    <a href={recordHref('calendar', `#event/${encodeURIComponent(event.id)}`, event.startDate)}>{event.title}</a>
-    <small>{event.startDate}{event.endDate !== event.startDate && ` ～ ${event.endDate}`}
-      {event.recurrence && !event.isRecurrenceInstance && ' ・ 重複行程'}{event.status === 'cancelled' && ' ・ 已取消'}</small>
-  </li>)}</ul>;
+  // （2026-12-30 使用者決定：相關行程以日期、行程兩欄表格呈現。）
+  return <table className="hub-people-table person-calendar-table" aria-label="相關行程">
+    <thead><tr><th scope="col">日期</th><th scope="col">行程</th></tr></thead>
+    <tbody>{events.map((event) => <tr key={event.id}>
+      <td><span>{event.startDate}</span>{event.endDate !== event.startDate && <> ～ <span>{event.endDate}</span></>}</td>
+      <td><a href={recordHref('calendar', `#event/${encodeURIComponent(event.id)}`, event.startDate)}>{event.title}</a>
+        {event.recurrence && !event.isRecurrenceInstance && <small>重複行程</small>}
+        {event.status === 'cancelled' && <small>已取消</small>}
+      </td>
+    </tr>)}</tbody>
+  </table>;
 }
 
 function RelatedNotes({ load, personId, people, recordHref }: {

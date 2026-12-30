@@ -28,6 +28,13 @@
 .hub-people-table { width: 100%; border-collapse: collapse; text-align: left; overflow-wrap: anywhere; }
 .hub-people-table th, .hub-people-table td { border-bottom: 1px solid var(--line); padding: 8px; }
 .hub-people-table th:last-child, .hub-people-table td:last-child { white-space: nowrap; }
+.person-calendar-table { table-layout: fixed; }
+.person-calendar-table th, .person-calendar-table td { vertical-align: top; }
+.person-calendar-table th:first-child { width: min(16rem, 42%); }
+.person-calendar-table td:first-child { font-variant-numeric: tabular-nums; }
+.person-calendar-table td:first-child span { white-space: nowrap; }
+.person-calendar-table td:last-child { white-space: normal; }
+.person-calendar-table small { display: block; color: var(--muted); }
 
 .person-search, .person-fields-grid { display: grid; gap: .65rem; }
 .person-search { margin-block: .75rem; }
