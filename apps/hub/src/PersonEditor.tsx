@@ -119,7 +119,12 @@ function AnniversaryFields({ settings, change }: {
   change: (settings: PersonAnniversarySettings) => void;
 }) {
   return <>
-    <p className="field-help">日期可只填月/日。農曆生日和祭日可填民國年（例如 民國80/12/29），也可填該農曆年的西元對應年份。</p>
+    <label className="field">認識日期（選填）
+      <input value={settings.metDate} placeholder="西元年、年/月 或 年/月/日"
+        onChange={(e) => change({ ...settings, metDate: e.target.value })} />
+    </label>
+    <p className="field-help">填了之後，行事曆從認識的那年、那月或那天起才顯示此人的生日和祭日。例如 2020、2020/5 或 2020/5/3；留空就全部顯示。</p>
+    <p className="field-help">生日和祭日可只填月/日。農曆生日和祭日可填民國年（例如 民國80/12/29），也可填該農曆年的西元對應年份。</p>
     <div className="anniversary-fields">
       {PERSON_ANNIVERSARY_FIELDS.map(([field, label]) => {
         const leap = field === 'lunarBirthday' ? 'lunarBirthdayLeap' : field === 'lunarMemorial' ? 'lunarMemorialLeap' : null;

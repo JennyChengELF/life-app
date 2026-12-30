@@ -150,9 +150,11 @@ function PersonInfo({ person }: { person: PersonDirectoryDraft }) {
     {person.note && <p className="person-note">{person.note}</p>}
     {person.info.length ? <dl className="person-info">{person.info.map(({ item, content }) =>
       <div key={item.id}><dt>{item.name}</dt><dd>{content}</dd></div>)}</dl> : <p className="muted">目前沒有自訂資訊。</p>}
-    {(dates.length > 0 || person.anniversaries.noLongerInContact) && <section>
+    {(dates.length > 0 || person.anniversaries.metDate || person.anniversaries.noLongerInContact) && <section>
       <h4>紀念日</h4>
-      <dl className="person-info">{dates.map(([field, label]) =>
+      <dl className="person-info">
+        {person.anniversaries.metDate && <div><dt>認識日期</dt><dd>{person.anniversaries.metDate}</dd></div>}
+        {dates.map(([field, label]) =>
         <div key={field}><dt>{label}</dt><dd>{field.startsWith('lunar')
           ? formatLunarAnniversary(person.anniversaries.dates[field]) : person.anniversaries.dates[field]}</dd></div>)}</dl>
       {person.anniversaries.noLongerInContact && <p className="muted">不再聯繫，行事曆已隱藏此人的紀念日。</p>}

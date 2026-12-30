@@ -49,6 +49,50 @@ describe('人物紀念日', () => {
     expect(() => personAnniversaryValues(readPersonAnniversaries({ solarBirthday: '民國80/12/29' }))).toThrow('國曆生日');
   });
 
+  it('認識日期可只填年、年月或年月日，生日與祭日從那時起才顯示（含當天）', () => {
+    const dates = (metDate: unknown) => personAnniversaryOccurrences(
+      readPersonAnniversaries({ solarBirthday: '1990/05/03', solarMemorial: '01/01', metDate: metDate as string }),
+      '測試人物', '2019-01-01', '2021-12-31').map((row) => row.date).sort();
+    const all = ['2019-01-01', '2019-05-03', '2020-01-01', '2020-05-03', '2021-01-01', '2021-05-03'];
+    expect(dates(null)).toEqual(all);
+    // 直接在試算表輸入年份時可能讀到數字。
+    expect(dates(2020)).toEqual(all.slice(2));
+    expect(dates('2020/5')).toEqual(all.slice(3));
+    expect(dates('2020/06')).toEqual(all.slice(4));
+    expect(dates('2020/5/3')).toEqual(all.slice(3));
+    expect(dates('2020-05-04')).toEqual(all.slice(4));
+    // 看不懂的內容不隱藏紀念日。
+    expect(dates('很久以前')).toEqual(all);
+  });
+
+  it('農曆紀念日用對應的國曆日期和認識日期比較', () => {
+    // 農曆 2026/12/12 落在國曆 2027-01-19。
+    const dates = (metDate: string) => personAnniversaryOccurrences(
+      readPersonAnniversaries({ lunarBirthday: '12/12', lunarMemorial: '12/12', metDate }),
+      '測試人物', '2027-01-01', '2027-12-31').map((row) => row.date);
+    expect(dates('2027')).toEqual(['2027-01-19', '2027-01-19']);
+    expect(dates('2027/1/19')).toEqual(['2027-01-19', '2027-01-19']);
+    expect(dates('2027/1/20')).toEqual([]);
+  });
+
+  it('認識日期統一格式儲存，無效日期不可儲存，清空後恢復顯示', async () => {
+    const values = (metDate: string) => personAnniversaryValues(readPersonAnniversaries({ metDate })).metDate;
+    expect([' 2020 ', '2020/5', '2020-5-3', ''].map(values)).toEqual(['2020', '2020/05', '2020/05/03', null]);
+    for (const value of ['20', '5/3', '2020/13', '2021/02/29', '2020/5/']) expect(() => values(value)).toThrow('認識日期');
+
+    const backend = new LocalBackend(memoryStorage());
+    const directory = new PersonDirectoryStore(backend);
+    const calendar = new CalendarStore(backend);
+    const shown = async () => expandPersonAnniversaries(await calendar.load(), '2020-01-01', '2021-12-31').map((event) => event.startDate);
+    const blank = personDirectoryDraft(await directory.load(), 'met-person');
+    await directory.save({ ...blank, nickname: '測試人物', anniversaries: readPersonAnniversaries({ solarBirthday: '5/3', metDate: '2021' }) }, null);
+    expect(await shown()).toEqual(['2021-05-03']);
+    const saved = personDirectoryDraft(await directory.load(), 'met-person');
+    expect(saved.anniversaries.metDate).toBe('2021');
+    await directory.save({ ...saved, anniversaries: { ...saved.anniversaries, metDate: '' } }, saved);
+    expect(await shown()).toEqual(['2020-05-03', '2021-05-03']);
+  });
+
   it('從人物資料表儲存民國年月日，農曆年底在隔年日曆出現且按農曆年算歲數', async () => {
     const backend = new LocalBackend(memoryStorage());
     const directory = new PersonDirectoryStore(backend);

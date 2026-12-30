@@ -14,6 +14,8 @@ export interface PersonAnniversarySettings {
   lunarBirthdayLeap: LeapRule;
   lunarMemorialLeap: LeapRule;
   noLongerInContact: boolean;
+  /** 認識日期（國曆），可只填年或年月；空白 = 不限制。 */
+  metDate: string;
 }
 
 const parseLeap = (value: unknown): LeapRule => value === 'only' || value === 'fallback' ? value : 'regular';
@@ -28,6 +30,7 @@ export function readPersonAnniversaries(values: RowValues): PersonAnniversarySet
     lunarBirthdayLeap: parseLeap(values.lunarBirthdayLeap),
     lunarMemorialLeap: parseLeap(values.lunarMemorialLeap),
     noLongerInContact: values.noLongerInContact === true,
+    metDate: String(values.metDate ?? ''),
   };
 }
 
@@ -46,6 +49,15 @@ function parseDate(value: string, lunar: boolean) {
   return { year, month, day };
 }
 
+function parseMetDate(value: string) {
+  const match = /^(\d{4})(?:[-/](\d{1,2})(?:[-/](\d{1,2}))?)?$/.exec(value.trim());
+  if (!match) return null;
+  const [, year, month, day] = match;
+  if (Number(year) < 1000) return null;
+  if (month && !parseDate(`${year}/${month}/${day ?? 1}`, false)) return null;
+  return [year, ...[month, day].filter(Boolean).map((part) => pad(Number(part)))];
+}
+
 export function formatLunarAnniversary(value: string) {
   const date = parseDate(value, true);
   if (!date?.year || date.year <= ROC_YEAR_OFFSET) return value;
@@ -57,7 +69,13 @@ export function personAnniversaryValues(settings: PersonAnniversarySettings): Ro
     lunarBirthdayLeap: settings.lunarBirthdayLeap === 'regular' ? null : settings.lunarBirthdayLeap,
     lunarMemorialLeap: settings.lunarMemorialLeap === 'regular' ? null : settings.lunarMemorialLeap,
     noLongerInContact: settings.noLongerInContact || null,
+    metDate: null,
   };
+  if (settings.metDate.trim()) {
+    const met = parseMetDate(settings.metDate);
+    if (!met) throw new Error('認識日期請填有效的西元年、年/月或年/月/日（例如 2020、2020/5 或 2020/5/3）');
+    values.metDate = met.join('/');
+  }
   for (const [field, label] of PERSON_ANNIVERSARY_FIELDS) {
     if (!settings.dates[field].trim()) { values[field] = null; continue; }
     const lunar = field.startsWith('lunar');
@@ -99,6 +117,9 @@ export function personAnniversaryOccurrences(
 ) {
   const entries: { field: PersonAnniversaryField; date: string; title: string; label: string }[] = [];
   if (settings.noLongerInContact || to < from) return entries;
+  // （2026-12-30 使用者決定：生日與祭日從認識日期起才顯示；只填年或年月時，含該年或該月。農曆看當年對應的國曆日期。）
+  const met = parseMetDate(settings.metDate);
+  const metFrom = met ? [met[0], met[1] ?? '01', met[2] ?? '01'].join('-') : '';
   for (const [field, label] of PERSON_ANNIVERSARY_FIELDS) {
     const lunar = field.startsWith('lunar');
     const date = parseDate(settings.dates[field], lunar);
@@ -117,7 +138,7 @@ export function personAnniversaryOccurrences(
       } else if (date.day <= new Date(Date.UTC(year, date.month, 0)).getUTCDate()) {
         occurrence = `${year}-${pad(date.month)}-${pad(date.day)}`;
       }
-      if (!occurrence || occurrence < from || occurrence > to) continue;
+      if (!occurrence || occurrence < metFrom || occurrence < from || occurrence > to) continue;
       const age = field.endsWith('Birthday') && date.year != null ? `（滿 ${year - date.year} 歲）` : '';
       entries.push({ field, date: occurrence, title: `${nickname}${label}${age}`, label });
     }

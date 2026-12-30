@@ -42,7 +42,8 @@
 // 43：投資計畫、計畫期別，投資交易可歸入計畫（2026-12-29）
 // 44：股票抽籤；標的可不納入一般投資統計，中籤買進記下所屬抽籤（2026-12-29）
 // 45：標的可指定股利入帳帳戶（2026-12-29）
-export const SCHEMA_VERSION = 45;
+// 46：共用人物可記認識日期（2026-12-30）
+export const SCHEMA_VERSION = 46;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -819,6 +820,7 @@ export const TABLES = {
       { name: 'lunarBirthdayLeap', type: 'text', label: '農曆生日閏月（fallback = 無閏月時用普通月；only = 只在同閏月）' },
       { name: 'lunarMemorialLeap', type: 'text', label: '農曆祭日閏月（fallback = 無閏月時用普通月；only = 只在同閏月）' },
       { name: 'noLongerInContact', type: 'bool', label: '不再聯繫（TRUE = 行事曆不顯示人物紀念日）' },
+      { name: 'metDate', type: 'text', label: '認識日期（選填；YYYY、YYYY/MM 或 YYYY/MM/DD，生日與祭日從這時起顯示）' },
     ],
   },
   hubPersonGroups: {
