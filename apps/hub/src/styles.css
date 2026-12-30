@@ -30,7 +30,11 @@
 .hub-people-table th:last-child, .hub-people-table td:last-child { white-space: nowrap; }
 .person-calendar-table { table-layout: fixed; }
 .person-calendar-table th, .person-calendar-table td { vertical-align: top; }
-.person-calendar-table th:first-child { width: min(16rem, 42%); }
+/* （2026-12-30 使用者決定：日期欄只留足夠顯示日期的寬度。） */
+.person-calendar-table th:first-child { width: 16rem; }
+@media (max-width: 760px) {
+  .person-calendar-table th:first-child { width: 7rem; }
+}
 .person-calendar-table td:first-child { font-variant-numeric: tabular-nums; }
 .person-calendar-table td:first-child span { white-space: nowrap; }
 .person-calendar-table td:last-child { white-space: normal; }
