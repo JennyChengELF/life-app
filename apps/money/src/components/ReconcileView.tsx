@@ -13,6 +13,7 @@ import {
   parseStatementText,
   reconcile,
   statementPaid,
+  statementPeriodOptions,
   statementPaymentRemaining,
   stmtAmount,
   statementFxPlan,
@@ -56,7 +57,7 @@ export function ReconcileView({
   const stmt = snap.statements.find((s) => s.account === acc.name && s.closeDate === closeDate) ?? null;
   const items = snap.statementItems.filter((i) => i.account === acc.name && i.closeDate === closeDate);
   const r = useMemo(() => reconcile(snap, acc, { id: stmt?.id ?? '', closeDate }), [snap, acc, stmt, closeDate]);
-  const others = snap.statements.filter((s) => s.account === acc.name).slice(-6);
+  const others = statementPeriodOptions(snap.statements, acc.name).slice(0, 6).reverse();
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pairing, setPairing] = useState<string | null>(null);
   const [fxChoices, setFxChoices] = useState<Record<string, StatementFxChoice>>({});
@@ -115,9 +116,9 @@ export function ReconcileView({
       {others.length > 0 && (
         <div className="chips" style={{ marginBottom: 8 }}>
           <span className="chips-label">已建立</span>
-          {others.map((s) => (
+          {others.map(({ statement: s, label }) => (
             <button key={s.id} className={`chip ${s.closeDate === closeDate ? 'active' : ''}`} onClick={() => setCloseDate(s.closeDate)}>
-              {s.closeDate.slice(0, 7).replace('-', '/')}
+              {label}
               {s.doneAt ? ' ✓' : ''}
             </button>
           ))}

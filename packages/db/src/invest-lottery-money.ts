@@ -27,9 +27,9 @@ export interface LotteryCashDetails {
   time?: string;
   store?: string | null;
   /** 各明細選的分類與預算（預算名稱），key 為 抽籤編號~項目 */
-  lines?: Record<string, { category?: string; budget?: string | null }>;
+  lines?: Record<string, { category?: string | null; budget?: string | null }>;
 }
-export interface LotteryCashLine { key: string; root: string; input: LineInput }
+export interface LotteryCashLine { key: string; root: string; input: LineInput; missingChargeLine: boolean }
 
 const lineKey = (id: string, part: LotteryPart) => `${id}~${part}`;
 const lineId = (moneyId: string, key: string) => `${moneyId}~${key}`;
@@ -42,14 +42,38 @@ export const lotteriesForMoney = (lotteries: Lottery[], moneyId: string, side: L
 
 type Ledger = Pick<MoneySnapshot, 'settings' | 'categories' | 'txns'>;
 
-/** 退款預設沿用原扣款明細實際的分類與預算；連到既有記帳時用相同金額的明細，只有一筆明細就用那筆。 */
-function lineDefaults(l: Lottery, side: LotterySide, part: LotteryPart, ledger: Ledger): { root: string; category: string; budget: string | null } {
+/** 2026-12-30 使用者決定：扣款與退款預設使用抽籤券商。同次異動有不同券商時由使用者選擇。 */
+export function lotteryDefaultStore(rows: Pick<Lottery, 'broker'>[]): string | null {
+  const brokers = new Set(rows.map((row) => row.broker.trim()));
+  return brokers.size === 1 ? [...brokers][0] || null : null;
+}
+
+/** 2026-12-30 使用者決定：逐筆沿用原扣款明細，固定編號優先；舊資料只有能辨認的明細才帶入。 */
+function chargeLine(l: Lottery, part: LotteryPart, charge: Txn, lotteries: Lottery[], assets: InvestAsset[]) {
+  const spent = charge.lines.filter((line) => line.kind === '支出');
+  const exact = spent.find((line) => line.id === lineId(charge.id, lineKey(l.id, part)));
+  if (exact) return exact;
+  if (l.chargeMoneyMode === 'linked' && spent.length === 1) return spent[0];
+  const related = lotteries.filter((row) => row.chargeMoneyId === charge.id && !row.removePending);
+  const symbol = (row: Lottery) => assets.find((asset) => asset.id === row.asset)?.symbol;
+  const code = symbol(l);
+  const note = `${code} ${PART_LABELS.charge[part]}`;
+  if (code && related.filter((row) => symbol(row) === code).length === 1) {
+    const named = spent.filter((line) => line.note === note || line.note?.startsWith(`${note}：`));
+    if (named.length === 1) return named[0];
+  }
+  const amount = chargeAmounts(l)[part];
+  if (!amount) return undefined;
+  const matching = spent.filter((line) => line.amount === amount);
+  const expected = related.flatMap((row) => Object.values(chargeAmounts(row))).filter((value) => value === amount);
+  return matching.length === 1 && expected.length === 1 ? matching[0] : undefined;
+}
+
+function lineDefaults(l: Lottery, side: LotterySide, part: LotteryPart, ledger: Ledger, lotteries: Lottery[], assets: InvestAsset[]) {
   const root = investmentCategoryRoot(PART_FIELDS[part], ledger);
   const charge = side === 'refund' && l.chargeMoneyId ? ledger.txns.find((txn) => txn.id === l.chargeMoneyId) : undefined;
-  const spent = charge?.lines.filter((line) => line.kind === '支出') ?? [];
-  const source = spent.find((line) => line.id === lineId(l.chargeMoneyId, lineKey(l.id, part)))
-    ?? (l.chargeMoneyMode === 'linked' ? spent.find((line) => line.amount === chargeAmounts(l)[part]) ?? (spent.length === 1 ? spent[0] : undefined) : undefined);
-  return { root, category: source?.category || root, budget: source?.budget ?? null };
+  const source = charge ? chargeLine(l, part, charge, lotteries, assets) : undefined;
+  return { root, category: source ? source.category : root, budget: source?.budget ?? null, missingChargeLine: side === 'refund' && !!l.chargeMoneyId && !source };
 }
 
 /** 產生前的預覽與實際寫入共用同一份內容。 */
@@ -62,7 +86,7 @@ export function prepareLotteryCash(side: LotterySide, entries: LotteryCashEntry[
   if (account.currency !== 'TWD') throw new Error('股票抽籤請選擇台幣帳戶');
   const time = details.time ? parseDateTimeText(`${details.date} ${details.time}`) : startOfDay(details.date);
   if (time == null) throw new Error('請填有效的 24 小時制時間');
-  const symbols: string[] = [];
+  const symbols: string[] = [], selectedLotteries: Lottery[] = [];
   const lines = entries.flatMap(({ id, amounts }): LotteryCashLine[] => {
     const lottery = lotteries.find((l) => l.id === id);
     const asset = assets.find((item) => item.id === lottery?.asset);
@@ -70,21 +94,22 @@ export function prepareLotteryCash(side: LotterySide, entries: LotteryCashEntry[
     if (LOTTERY_PARTS.some((part) => !Number.isFinite(amounts[part]) || amounts[part] < 0)) throw new Error(`${asset.symbol}：金額請填 0 或正數`);
     if (lotteryTotal(amounts) <= 0) throw new Error(`${asset.symbol}：${LOTTERY_SIDES[side]}金額須大於 0`);
     symbols.push(asset.symbol);
+    selectedLotteries.push(lottery);
     return LOTTERY_PARTS.flatMap((part) => {
       const amount = roundMoney(amounts[part], 'TWD');
       if (!amount) return [];
-      const key = lineKey(id, part), chosen = details.lines?.[key], fallback = lineDefaults(lottery, side, part, ledger);
-      const category = chosen?.category || fallback.category;
-      if (category !== fallback.root && !ledger.categories.some((item) => item.path === category && item.kind === '支出' && !item.archived)) throw new Error('選取的記帳分類已變更，請重新選擇');
+      const key = lineKey(id, part), chosen = details.lines?.[key], fallback = lineDefaults(lottery, side, part, ledger, lotteries, assets);
+      const category = chosen?.category === undefined ? fallback.category : chosen.category;
+      if (category && category !== fallback.root && !ledger.categories.some((item) => item.path === category && item.kind === '支出' && (!item.archived || category === fallback.category))) throw new Error('選取的記帳分類已變更，請重新選擇');
       const budget = chosen && 'budget' in chosen ? chosen.budget ?? null : fallback.budget;
       if (budget && !ledger.budgets.some((item) => item.name === budget)) throw new Error('選取的預算已變更，請重新選擇');
-      return [{ key, root: fallback.root, input: { kind: '支出', amount: side === 'charge' ? amount : -amount, category, budget, note: partNote(asset.symbol, lottery, side, part) } }];
+      return [{ key, root: fallback.root, missingChargeLine: fallback.missingChargeLine, input: { kind: '支出', amount: side === 'charge' ? amount : -amount, category, budget, note: partNote(asset.symbol, lottery, side, part) } }];
     });
   });
   const input: TxnInput = {
     time, dateOnly: !details.time, direction: side === 'charge' ? '出' : '入', account: account.name,
     amount: Math.abs(roundMoney(lines.reduce((sum, line) => sum + line.input.amount, 0), 'TWD')), paidBy: null, currency: null, toAccount: null, toAmount: null,
-    store: details.store?.trim() || null, branch: null, statementText: null, note: `${[...new Set(symbols)].join(', ')} 股票抽籤${LOTTERY_SIDES[side]}`, tagIds: [],
+    store: details.store === undefined ? lotteryDefaultStore(selectedLotteries) : details.store?.trim() || null, branch: null, statementText: null, note: `${[...new Set(symbols)].join(', ')} 股票抽籤${LOTTERY_SIDES[side]}`, tagIds: [],
     investmentId: LOTTERY_MONEY_REF[side], investmentGenerated: true, investmentDeferred: false, lines: lines.map((line) => line.input),
   };
   return { input, lines };
@@ -248,7 +273,7 @@ export class LotteryMoney {
       return LOTTERY_PARTS.flatMap((part): LineInput[] => {
         const id = lineId(moneyId, lineKey(l.id, part)), old = existing.get(id);
         if (!amounts[part]) return [];
-        const defaults = lineDefaults(l, side, part, ledger), auto = partNote(symbol, l, side, part);
+        const defaults = lineDefaults(l, side, part, ledger, all, assets), auto = partNote(symbol, l, side, part);
         const amount = side === 'charge' ? amounts[part] : -amounts[part];
         if (!old) return [{ id, kind: '支出', amount, category: defaults.category, budget: defaults.budget, note: auto }];
         return [{ ...old, amount, note: !old.note || old.note.includes(PART_LABELS[side][part]) ? auto : old.note }];

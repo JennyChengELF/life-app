@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  canLinkLotteryCash, fmtMoney, investmentCategoryChoices, LOTTERY_PARTS, LOTTERY_SIDES, lotteryTotal, prepareLotteryCash, recentStores, sideAccount, sideAmounts, sideDate, sideDue, todayKey, toHHmm,
+  canLinkLotteryCash, fmtMoney, investmentCategoryChoices, LOTTERY_PARTS, LOTTERY_SIDES, lotteryDefaultStore, lotteryTotal, prepareLotteryCash, recentStores, sideAccount, sideAmounts, sideDate, sideDue, todayKey, toHHmm,
   type InvestAsset, type Lottery, type LotteryAmounts, type LotteryCashDetails, type LotteryCashEntry, type LotterySide, type MoneySnapshot,
 } from '@life/db';
 import { AccountSelect } from '@life/ui/account-select';
@@ -29,7 +29,8 @@ export function LotteryCash({ side, rows, lotteries, assets, money, busy, initia
   const [edits, setEdits] = useState<Record<string, Partial<Record<keyof LotteryAmounts, string>>>>({});
   const [lines, setLines] = useState<NonNullable<LotteryCashDetails['lines']>>({});
   const [time, setTime] = useState('');
-  const [store, setStore] = useState<string | null>(null);
+  const [storeOverride, setStore] = useState<string | null>();
+  const store = storeOverride === undefined ? lotteryDefaultStore(rows) : storeOverride;
   const [moneyId, setMoneyId] = useState('');
   const planned = rows.map((l) => sideDate(l, side) || sideDue(l, side)).find(Boolean) ?? '';
   const date = dateOverride ?? (planned && planned <= today ? planned : today);
@@ -43,7 +44,7 @@ export function LotteryCash({ side, rows, lotteries, assets, money, busy, initia
   const total = entries.reduce((sum, entry) => sum + lotteryTotal(entry.amounts), 0);
   const matching = mode === 'existing' ? money?.txns.filter((txn) => txn.date === date && canLinkLotteryCash(side, txn)) ?? [] : [];
   const existing = matching.find((txn) => txn.id === moneyId);
-  const details: LotteryCashDetails = { date, accountId: account?.id ?? '', time, store, lines };
+  const details: LotteryCashDetails = { date, accountId: account?.id ?? '', time, store: storeOverride, lines };
   let preview: ReturnType<typeof prepareLotteryCash> | undefined, problem = '';
   if (mode === 'new' && money) {
     try { preview = prepareLotteryCash(side, entries, lotteries, assets, details, money); }
@@ -84,14 +85,15 @@ export function LotteryCash({ side, rows, lotteries, assets, money, busy, initia
       <h3>記帳預覽</h3>
       <p><strong>{side === 'charge' ? '支出' : '退款'} {fmtMoney(total)}</strong> · {[date, time, account?.name, store].filter(Boolean).join(' · ')}</p>
       {side === 'refund' && <p className="hint">退款記為負數支出，會減少原分類的支出並補回原預算。</p>}
-      <ul className="invest-cash-lines">{preview.lines.map(({ key, root, input: line }) => {
+      <ul className="invest-cash-lines">{preview.lines.map(({ key, root, input: line, missingChargeLine }) => {
         const choices = investmentCategoryChoices(money!, root, '支出').map((item) => item.path);
-        const category = line.category ?? root;
-        // 改成別的項目時，原本沿用的分類與預算一起保留。
-        const update = (value: { category?: string; budget?: string | null }) => setLines((previous) => ({ ...previous, [key]: { category, budget: line.budget ?? null, ...value } }));
+        const category = line.category ?? '';
+        // 只保存使用者實際修改的欄位；產生時其餘欄位依最新原扣款資料補入（2026-12-30）。
+        const update = (value: { category?: string | null; budget?: string | null }) => setLines((previous) => ({ ...previous, [key]: { ...previous[key], ...value } }));
         return <li key={key}><span>{line.note}
-          <select aria-label={`${line.note} 的記帳分類`} value={category} disabled={busy} onChange={(e) => update({ category: e.currentTarget.value })}>
-            {[...new Set([root, category, ...choices])].map((path) => <option key={path} value={path}>{path.replaceAll(' / ', '／')}</option>)}
+          {missingChargeLine && <small className="field-help warn">找不到可唯一對應的原扣款明細，請確認分類及預算。</small>}
+          <select aria-label={`${line.note} 的記帳分類`} value={category} disabled={busy} onChange={(e) => update({ category: e.currentTarget.value || null })}>
+            {[...new Set([root, category, ...choices])].map((path) => <option key={path} value={path}>{path ? path.replaceAll(' / ', '／') : '尚未選分類'}</option>)}
           </select>
           <BudgetSelect snap={money!} kind="支出" value={line.budget ?? null} disabled={busy} label={`${line.note} 的預算`} onChange={(budget) => update({ budget })} />
         </span><strong>{fmtMoney(line.amount)}</strong></li>;
@@ -100,7 +102,7 @@ export function LotteryCash({ side, rows, lotteries, assets, money, busy, initia
     <div className="sticky-form-actions">
       {mode === 'new' && <button type="button" className="btn primary" disabled={busy || !preview || future} onClick={() => {
         if (!preview) return;
-        onGenerate(side, entries, { ...details, lines: Object.fromEntries(preview.lines.map(({ key, input }) => [key, { category: input.category ?? undefined, budget: input.budget ?? null }])) });
+        onGenerate(side, entries, details);
       }}>確認產生一筆記帳</button>}
       {mode === 'existing' && <button type="button" className="btn primary" disabled={busy || !existing || future || invalid} onClick={() => existing && onLink(side, entries, existing.id)}>確認連結</button>}
       {mode === 'later' && <button type="button" className="btn primary" disabled={busy || future || invalid || !date} onClick={() => onConfirm(side, entries, { date, accountId: account?.id ?? '' })}>確認已{word}</button>}

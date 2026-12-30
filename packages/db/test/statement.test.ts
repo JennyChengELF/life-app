@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { MoneySnapshot, TxnInput } from '../src';
+import type { MoneySnapshot, Statement, TxnInput } from '../src';
 import {
   bookBalance,
   accountDelta,
@@ -25,6 +25,7 @@ import {
   stocktakeStatus,
   stocktakeWindow,
   statementPaid,
+  statementPeriodOptions,
   statementPaymentRemaining,
   storeForStatementText,
   txnToForm,
@@ -69,6 +70,17 @@ describe('帳單日期', () => {
     expect(dueDateFor({ type: '信用卡', dueDay: 30 }, '2027-01-15')).toBe('2027-01-30');
     expect(dueDateFor({ type: '信用卡', dueDay: 30 }, '2027-02-15')).toBe('2027-02-28');
     expect(dueDateFor({ type: '銀行', dueDay: 3 }, '2026-11-15')).toBeNull();
+  });
+  it('所有帳單由新到舊，只有該帳戶同月多期時顯示完整日期', () => {
+    const make = (closeDate: string, account = '大戶卡'): Statement => ({ id: `${account}-${closeDate}`, rowNumber: 2, account, closeDate, dueDate: null, amountDue: null, doneAt: null, note: null });
+    const rows = [make('2026-11-15'), make('2027-01-15'), make('2026-11-30'), make('2026-12-15'), make('2026-12-31', '別家卡'),
+      ...Array.from({ length: 12 }, (_, index) => make(`2025-${String(index + 1).padStart(2, '0')}-15`))];
+    const options = statementPeriodOptions(rows, '大戶卡');
+    expect(options).toHaveLength(16);
+    expect(options.slice(0, 4).map(({ statement, label }) => [statement.closeDate, label])).toEqual([
+      ['2027-01-15', '2027/01'], ['2026-12-15', '2026/12'], ['2026-11-30', '2026/11/30'], ['2026-11-15', '2026/11/15'],
+    ]);
+    expect(options.at(-1)?.label).toBe('2025/01');
   });
 });
 

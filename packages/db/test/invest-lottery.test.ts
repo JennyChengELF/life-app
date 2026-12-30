@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   accountBalance, addDays, applyLotteryProgress, awaitingResult, blankAsset, blankInvestEvent, blankLottery, canRebate, duplicateLotteries, InvestMoney, investmentCashCandidates, investPortfolio, LocalBackend, LotteryMoney,
-  lotteryCashCandidates, lotteryDates, lotteryFunds, lotteryProgress, lotteryStats, memoryStorage, prepareLotteryCash, refundAmounts, setLotteryResult, todayKey, type Lottery,
+  lotteryCashCandidates, lotteryDates, lotteryDefaultStore, lotteryFunds, lotteryProgress, lotteryStats, memoryStorage, prepareLotteryCash, refundAmounts, setLotteryResult, todayKey, type Lottery,
 } from '../src';
 
 const today = todayKey(), ago = (n: number) => addDays(today, -n);
@@ -97,6 +97,53 @@ describe('股票抽籤與記帳', () => {
     expect(lotteryProgress(await get(id))).toBe('won');
     await change(id, { listedDate: ago(1) });
     expect((await invest.investments.load()).events).toMatchObject([{ tradeDate: ago(1) }]);
+  });
+
+  it('抽籤同券商預設帶入店家，合併不同券商留空，手動選擇與清空都保留', async () => {
+    const { invest, lottery, money, add } = await setup();
+    const a = await add({ broker: '甲券商' }), b = await add({ asset: 'b', broker: '乙券商' });
+    const rows = await lottery.lotteries.load(), assets = await invest.investments.loadAssets(), snap = await money.load();
+    const entry = { id: a, amounts: FULL }, details = { date: ago(7), accountId: 'bank' };
+    expect(lotteryDefaultStore(rows)).toBeNull();
+    expect(prepareLotteryCash('charge', [entry], rows, assets, details, snap).input.store).toBe('甲券商');
+    expect(prepareLotteryCash('charge', [entry, { id: b, amounts: FULL }], rows, assets, details, snap).input.store).toBeNull();
+    expect(prepareLotteryCash('charge', [entry], rows, assets, { ...details, store: null }, snap).input.store).toBeNull();
+    expect(prepareLotteryCash('charge', [entry], rows, assets, { ...details, store: '另選機構' }, snap).input.store).toBe('另選機構');
+    const saved = await lottery.generate('charge', [entry], details);
+    expect(saved.error).toBeUndefined();
+    expect((await money.load()).txns.find((txn) => txn.id === saved.moneyId)?.store).toBe('甲券商');
+  });
+
+  it('合併扣款的退款按各檔各項最新明細帶入原分類及預算，保留未選預算與分類', async () => {
+    const { invest, lottery, money, add, get } = await setup();
+    const a = await add({ broker: '甲券商' }), b = await add({ asset: 'b', broker: '甲券商' });
+    const entries = [{ id: a, amounts: FULL }, { id: b, amounts: FULL }];
+    const charge = await lottery.generate('charge', entries, { date: ago(7), accountId: 'bank' });
+    expect(charge.error).toBeUndefined();
+    const original = (await money.load()).txns.find((txn) => txn.id === charge.moneyId)!;
+    await money.ensureInvestmentCategories(['測試 / 甲價款', '測試 / 乙價款', '測試 / 甲通知費'].map((path) => ({ path, kind: '支出' as const, invested: true })));
+    const selections = new Map<string, { category: string | null; budget: string | null }>([
+      [`${charge.moneyId}~${a}~principal`, { category: '測試 / 甲價款', budget: '投資預算' }],
+      [`${charge.moneyId}~${a}~noticeFee`, { category: '測試 / 甲通知費', budget: null }],
+      [`${charge.moneyId}~${b}~principal`, { category: '測試 / 乙價款', budget: null }],
+      [`${charge.moneyId}~${b}~noticeFee`, { category: null, budget: '投資預算' }],
+    ]);
+    await lottery.saveFromMoney({ ...original, lines: original.lines.map((line) => ({ ...line, ...selections.get(line.id) })) }, original);
+    for (const id of [a, b]) await lottery.save(setLotteryResult(await get(id), 'lost', ago(5)));
+    const refunds = [{ id: b, amounts: BACK }, { id: a, amounts: BACK }], details = { date: ago(4), accountId: 'bank' };
+    const preview = prepareLotteryCash('refund', refunds, await lottery.lotteries.load(), await invest.investments.loadAssets(), details, await money.load());
+    expect(preview.input.store).toBe('甲券商');
+    expect(preview.lines.map(({ input, missingChargeLine }) => [input.category, input.budget, missingChargeLine])).toEqual([
+      ['測試 / 乙價款', null, false], [null, '投資預算', false], ['測試 / 甲價款', '投資預算', false], ['測試 / 甲通知費', null, false],
+    ]);
+    const saved = await lottery.generate('refund', refunds, { ...details, store: '手動選擇', lines: { [`${a}~principal`]: { budget: null } } });
+    expect(saved.error).toBeUndefined();
+    const refund = (await money.load()).txns.find((txn) => txn.id === saved.moneyId)!;
+    expect(refund.store).toBe('手動選擇');
+    expect(Object.fromEntries(refund.lines.map(({ id, category, budget }) => [id.slice(saved.moneyId.length + 1), [category, budget]]))).toEqual({
+      [`${b}~principal`]: ['測試 / 乙價款', null], [`${b}~noticeFee`]: [null, '投資預算'],
+      [`${a}~principal`]: ['測試 / 甲價款', null], [`${a}~noticeFee`]: ['測試 / 甲通知費', null],
+    });
   });
 
   it('記帳中斷後重試沿用同一筆，不重複扣款', async () => {

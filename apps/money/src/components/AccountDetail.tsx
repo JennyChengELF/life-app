@@ -11,11 +11,9 @@ import {
   defaultCloseDate,
   emptyForm,
   fmtMoney,
-  isStatementPaid,
   monthlyCloseDate,
   reconciledAccountsByTxn,
-  statementPaid,
-  statementPaymentRemaining,
+  statementPeriodOptions,
   stmtAmount,
   todayKey,
   toHHmm,
@@ -66,7 +64,8 @@ export function AccountDetail({
   const showReconcileStatus = card || acc.type === '銀行';
   const reconciled = useMemo(() => showReconcileStatus ? reconciledAccountsByTxn(snap) : null, [showReconcileStatus, snap]);
   const bal = accountBalance(acc, snap.txns);
-  const statements = snap.statements.filter((s) => s.account === acc.name).reverse();
+  const statementOptions = statementPeriodOptions(snap.statements, acc.name);
+  const statements = statementOptions.map(({ statement }) => statement);
   const monthStatements = statements.filter((s) => s.closeDate.startsWith(month));
   // （2026-12-17 使用者決定：從每月清單進來沿用所選月份。）
   const closeDate = fromMonthly
@@ -174,27 +173,10 @@ export function AccountDetail({
       {canReconcile(acc) && statements.length > 0 && (
         <section className="card">
           <h2>帳單</h2>
-          {statements.slice(0, 12).map((s) => {
-            const n = snap.statementItems.filter((i) => i.account === acc.name && i.closeDate === s.closeDate).length;
-            const paid = statementPaid(s, snap.txns);
-            const creditRemaining = s.amountDue != null && s.amountDue < 0 ? statementPaymentRemaining(s, snap.txns) : null;
-            return (
-              <button className="stmt-row" key={s.id} onClick={() => openReconcile(s.closeDate)}>
-                <span className="num">{s.closeDate.replace(/-/g, '/')}</span>
-                <span className="grow muted small">
-                  {n} 筆{s.doneAt ? '・✓ 對帳完成' : n ? '・還沒完成對帳' : ''}
-                </span>
-                {card && creditRemaining != null ? (
-                  <span className="small ok-text">{creditRemaining === 0 ? '已抵扣' : `可抵扣 ${fmtMoney(creditRemaining, acc.currency)}`}</span>
-                ) : card && s.amountDue != null && (
-                  <span className={`small ${isStatementPaid(s, snap.txns) ? 'ok-text' : 'warn-text'}`}>
-                    {isStatementPaid(s, snap.txns) ? '已繳' : paid > 0 ? `已繳 ${fmtMoney(paid, acc.currency, false)}／` : '未繳 '}
-                    {isStatementPaid(s, snap.txns) ? '' : fmtMoney(s.amountDue, acc.currency)}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+          <select aria-label="選擇帳單" value="" onChange={(e) => e.currentTarget.value && openReconcile(e.currentTarget.value)}>
+            <option value="">請選擇帳單</option>
+            {statementOptions.map(({ statement, label }) => <option key={statement.id} value={statement.closeDate}>{label}</option>)}
+          </select>
         </section>
       )}
 

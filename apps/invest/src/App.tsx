@@ -417,7 +417,7 @@ export function App() {
       {/* 2026-12-10 使用者決定：電腦版分頁在頁首，手機版分頁在底部。 */}
       <AppTabs items={tabs} current={tab} placement="top" onChange={changeTab} />
       <button type="button" className="icon-btn" aria-label="重新整理" title="重新整理"
-        disabled={busy || status !== 'ready'} onClick={() => void run(load)}>
+        disabled={busy || status !== 'ready'} onClick={() => void run(async () => { await load(); if (cashInitialized.current) await loadMoney(); })}>
         <span className={busy ? 'spin' : ''}><Icon name="refresh" /></span>
       </button>
     </header>

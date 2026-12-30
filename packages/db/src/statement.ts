@@ -18,6 +18,21 @@ const dayDiff = (a: string, b: string) => Math.round(Math.abs(startOfDay(a) - st
 export const RECONCILE_TYPES = ['銀行', '信用卡', '電子支付', '儲值卡'];
 export const canReconcile = (acc: Pick<Account, 'type'>) => RECONCILE_TYPES.includes(acc.type);
 
+/** 2026-12-30 使用者決定：帳戶帳單依新到舊，同月多期才在選項顯示日期，完整結帳日保留作為選取依據。 */
+export function statementPeriodOptions(statements: Statement[], account: string) {
+  const rows = statements.filter((statement) => statement.account === account).sort((a, b) => b.closeDate.localeCompare(a.closeDate));
+  const counts = new Map<string, number>();
+  for (const statement of rows) {
+    const month = statement.closeDate.slice(0, 7);
+    counts.set(month, (counts.get(month) ?? 0) + 1);
+  }
+  return rows.map((statement) => {
+    const month = statement.closeDate.slice(0, 7);
+    const label = ((counts.get(month) ?? 0) > 1 ? statement.closeDate : month).replaceAll('-', '/');
+    return { statement, label };
+  });
+}
+
 export type MonthlyReconcileStatus = '未對帳' | '已對帳' | '本期無記帳';
 export interface MonthlyReconcileRow {
   account: Account;
