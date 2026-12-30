@@ -44,7 +44,8 @@
 // 45：標的可指定股利入帳帳戶（2026-12-29）
 // 46：共用人物可記認識日期（2026-12-30）
 // 47：生活隨記可記時間與情緒，新增情緒清單（2026-12-30）
-export const SCHEMA_VERSION = 47;
+// 48：生活隨記可記地點、自訂快捷符號；店家／機構新增「地點」類別（2026-12-30）
+export const SCHEMA_VERSION = 48;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -221,6 +222,23 @@ export const TABLES = {
       { name: 'noteId', type: 'text', label: '隨記編號（lifeNotes.id）' },
       { name: 'personId', type: 'text', label: '共用人物編號（hubPeople.id）' },
       { name: 'mentions', type: 'text', label: '句內提及位置及原文（APP 維護，可空白）' },
+      ...systemCols,
+    ],
+  },
+  lifeNotePlaces: {
+    file: 'notes', description: '一筆隨記與一個地點一列。地點是綜合的店家／機構。',
+    columns: [
+      { name: 'noteId', type: 'text', label: '隨記編號（lifeNotes.id）' },
+      { name: 'placeId', type: 'text', label: '店家／機構編號（hubOrganizations.id）' },
+      { name: 'mentions', type: 'text', label: '句內提及位置及原文（APP 維護，可空白）' },
+      ...systemCols,
+    ],
+  },
+  lifeNoteSettings: {
+    file: 'notes', description: '生活隨記設定。',
+    columns: [
+      { name: 'key', type: 'text', label: '設定名稱（personSymbol = 人物快捷符號、placeSymbol = 地點快捷符號）' },
+      { name: 'value', type: 'text', label: '設定值' },
       ...systemCols,
     ],
   },
@@ -897,7 +915,7 @@ export const TABLES = {
     description: '機構（銀行、證券商、電子支付、商店、醫院⋯⋯）。記帳的帳戶掛在機構底下。可以直接新增一列，只要填 name。',
     columns: [
       { name: 'name', type: 'text', label: '名稱（必填，不可重複；例：永豐銀行）' },
-      { name: 'kind', type: 'text', label: '類別（商店、餐飲、銀行、證券、保險、電子支付、醫療、公司、政府、交通、藝文場館、運動場館、教育機構、宗教團體、旅遊服務、售票平台、數位服務、美容美髮、其他）' },
+      { name: 'kind', type: 'text', label: '類別（商店、餐飲、銀行、證券、保險、電子支付、醫療、公司、政府、交通、藝文場館、運動場館、教育機構、宗教團體、旅遊服務、售票平台、數位服務、美容美髮、地點、其他）' },
       { name: 'foreign', type: 'bool', label: '國外的店家 / 機構（TRUE；刷卡時自動勾國外交易手續費）' },
       { name: 'sort', type: 'number', label: '排序' },
       { name: 'archived', type: 'bool', label: '停用（TRUE）' },

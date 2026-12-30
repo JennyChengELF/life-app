@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Backend, BowelSnapshot, CalendarSnapshot, HealthSnapshot, HubSnapshot, HubTimelineKind, MoneySnapshot, OrganizationDetails, PersonDirectoryChoice, PersonDirectoryChoiceKind, PersonDirectoryDraft, TaiwanCalendarResource, WaterSnapshot } from '@life/db';
-import { AuthError, BowelStore, BujoStore, CalendarStore, GoogleAuth, HealthStore, HubStore, installTaiwanCalendarResource, InvestStore, LifeNoteStore, LocalBackend, MoneyStore, openOrganizationFile, OrganizationDirectoryStore, PersonDirectoryStore, SheetsBackend, WaterStore } from '@life/db';
+import { AuthError, BowelStore, BujoStore, CalendarStore, GoogleAuth, HealthStore, HubStore, installTaiwanCalendarResource, InvestStore, LifeNoteStore, LocalBackend, MoneyStore, openOrganizationFile, OrganizationDirectoryStore, PersonDirectoryStore, SheetsBackend, WaterStore, type LifeNote } from '@life/db';
 
 const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? '';
 /** 網址加 ?local 可強制用本機測試模式 */
@@ -33,6 +33,7 @@ export function useHub() {
   const taiwanCalendarPromise = useRef<Promise<void> | null>(null);
   const loadedAt = useRef(0);
   const organizationTasks = useRef<ReturnType<BujoStore['loadOrganizationTasks']> | null>(null);
+  const organizationNotes = useRef<Promise<LifeNote[]> | null>(null);
   const organizationAssets = useRef<ReturnType<InvestStore['loadAssets']> | null>(null);
 
   const load = useCallback(async () => {
@@ -62,6 +63,7 @@ export function useHub() {
     setHealthSnap(h);
     setBowelSnap(b);
     organizationTasks.current = null;
+    organizationNotes.current = null;
     organizationAssets.current = null;
     loadedAt.current = Date.now();
     setStatus('ready');
@@ -145,15 +147,24 @@ export function useHub() {
   const loadPeople = useCallback(() => directory.load(), [directory]);
   const notesReady = useRef(false);
   // （2026-12-13 使用者決定：只有人物詳情切到相關隨記，才按需讀取該人的隨記。）
-  const loadPersonNotes = useCallback(async (personId: string) => {
+  const openNotes = useCallback(async () => {
     if (backend instanceof SheetsBackend && !notesReady.current) {
-      if (!await backend.openExisting('notes')) return [];
+      if (!await backend.openExisting('notes')) return false;
       // 改版後先開綜合時，補上隨記還沒建立的工作表與欄位，才能讀取。
       await backend.init(['notes']);
       notesReady.current = true;
     }
-    return (await new LifeNoteStore(backend).load({ peopleIds: [personId] })).notes;
+    return true;
   }, [backend]);
+  const loadPersonNotes = useCallback(async (personId: string) =>
+    await openNotes() ? (await new LifeNoteStore(backend).load({ peopleIds: [personId] })).notes : [], [backend, openNotes]);
+  // （2026-12-30 使用者決定：店家／機構切到相關隨記才讀取，換店家或分頁沿用快照。）
+  const loadOrganizationNotes = useCallback(() => {
+    if (!organizationNotes.current) organizationNotes.current = (async () =>
+      await openNotes() ? (await new LifeNoteStore(backend).load()).notes : [])()
+      .catch((cause) => { organizationNotes.current = null; throw cause; });
+    return organizationNotes.current;
+  }, [backend, openNotes]);
   const savePerson = useCallback(async (draft: PersonDirectoryDraft, original: PersonDirectoryDraft | null) => {
     await directory.save(draft, original);
     if (original && draft.nickname.trim() !== original.nickname) {
@@ -192,5 +203,5 @@ export function useHub() {
     }
     return id;
   }, [organizations]);
-  return { mode: backend.kind, status, waterSnap, healthSnap, bowelSnap, moneySnap, hubSnap, calendarSnap, calendarError, error, busy, connect, refresh, saveTimelineKinds, saveAppOrder, loadPeople, loadPersonNotes, savePerson, updatePersonChoice, loadOrganizations, loadOrganizationTasks, loadOrganizationAssets, saveOrganization, fileUrl: () => backend.fileUrl('hub') };
+  return { mode: backend.kind, status, waterSnap, healthSnap, bowelSnap, moneySnap, hubSnap, calendarSnap, calendarError, error, busy, connect, refresh, saveTimelineKinds, saveAppOrder, loadPeople, loadPersonNotes, savePerson, updatePersonChoice, loadOrganizations, loadOrganizationTasks, loadOrganizationNotes, loadOrganizationAssets, saveOrganization, fileUrl: () => backend.fileUrl('hub') };
 }

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { accountBalance, blankOrganization, editHash, fmtMoney, ORG_KINDS, txnCurrency, txnMyNet, txnTitle,
-  type BujoSchedule, type BujoTask, type InvestAsset, type OrganizationDetails } from '@life/db';
+import { accountBalance, blankOrganization, editHash, fmtMoney, noteTitle, ORG_KINDS, txnCurrency, txnMyNet, txnTitle,
+  type BujoSchedule, type BujoTask, type InvestAsset, type LifeNote, type OrganizationDetails } from '@life/db';
 import type { EditState } from './HubMore';
 import type { useHub } from './useHub';
 
 type Hub = ReturnType<typeof useHub>;
-export type OrganizationRecordHref = (app: 'money' | 'calendar' | 'bujo' | 'health' | 'invest', hash: string, date?: string) => string;
-const tabs = ['資料表', '相關帳務', '相關行程', '相關帳戶', '相關待辦', '相關健檢', '相關投資'] as const;
+export type OrganizationRecordHref = (app: 'money' | 'calendar' | 'bujo' | 'health' | 'invest' | 'notes', hash: string, date?: string) => string;
+const tabs = ['資料表', '相關帳務', '相關行程', '相關帳戶', '相關待辦', '相關健檢', '相關投資', '相關隨記'] as const;
 type Tab = typeof tabs[number];
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
@@ -137,18 +137,20 @@ interface RelatedRecord { key: string; title: string; href: string; detail: stri
 
 function OrganizationRelated({ entry, tab, hub, recordHref }: { entry: OrganizationDetails; tab: Exclude<Tab, '資料表'>; hub: Hub; recordHref: OrganizationRecordHref }) {
   const [tasks, setTasks] = useState<{ tasks: BujoTask[]; schedules: BujoSchedule[] } | null>(null);
+  const [notes, setNotes] = useState<LifeNote[] | null>(null);
   const [assets, setAssets] = useState<InvestAsset[] | null>(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  const { loadOrganizationTasks, loadOrganizationAssets } = hub;
+  const { loadOrganizationTasks, loadOrganizationAssets, loadOrganizationNotes } = hub;
   useEffect(() => {
     let current = true;
     setError('');
     const failed = (cause: unknown) => { if (current) setError(errorText(cause)); };
     if (tab === '相關待辦') void loadOrganizationTasks().then((result) => { if (current) setTasks(result); }, failed);
     if (tab === '相關投資') void loadOrganizationAssets().then((result) => { if (current) setAssets(result); }, failed);
+    if (tab === '相關隨記') void loadOrganizationNotes().then((result) => { if (current) setNotes(result); }, failed);
     return () => { current = false; };
-  }, [tab, loadOrganizationTasks, loadOrganizationAssets, hub.hubSnap?.loadedAt, retry]);
+  }, [tab, loadOrganizationTasks, loadOrganizationAssets, loadOrganizationNotes, hub.hubSnap?.loadedAt, retry]);
   if (error) return <p className="msg warn" role="alert">{error} <button type="button" onClick={() => setRetry((value) => value + 1)}>重試</button></p>;
   const matches = (value: string | null | undefined) => value === entry.name || !!entry.renameTo && value === entry.renameTo;
   let rows: RelatedRecord[] = [];
@@ -181,6 +183,9 @@ function OrganizationRelated({ entry, tab, hub, recordHref }: { entry: Organizat
   } else if (tab === '相關投資' && assets) {
     rows = assets.filter((asset) => asset.kind !== 'policy' && matches(asset.account)).sort((a, b) => a.symbol.localeCompare(b.symbol, 'zh-Hant')).map((asset) => ({
       key: asset.id, title: `${asset.symbol} ${asset.name}`, href: recordHref('invest', `#asset/${encodeURIComponent(asset.id)}`), detail: `${asset.kind === 'stock' ? '股票' : asset.kind === 'fund' ? '基金' : '類型待補'} ・ ${asset.currency}` }));
+  } else if (tab === '相關隨記' && notes) {
+    rows = notes.filter((note) => note.placeIds.includes(entry.id)).map((note) => ({ key: note.id, title: noteTitle(note),
+      href: recordHref('notes', `#note/${encodeURIComponent(note.id)}`, note.date), detail: [note.date, note.time].filter(Boolean).join(' '), extra: note.details }));
   } else return <p className="muted" role="status">{tab === '相關行程' && hub.calendarError ? '行事曆載入失敗，請重新整理。' : '讀取相關資料中⋯⋯'}</p>;
   return rows.length ? <ul className="person-records">{rows.map((row) => <li key={row.key}>
     <a href={row.href}>{row.title}</a><small>{row.detail}</small>{row.extra && <small>{row.extra}</small>}

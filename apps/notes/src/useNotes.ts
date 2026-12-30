@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  addSharedTag, AuthError, GoogleAuth, LifeNoteStore, loadSharedPeople, loadSharedTags, LocalBackend, newId, SheetsBackend,
-  type CalendarPerson, type MoodKind, type SharedTag,
+  addSharedOrganization, addSharedTag, AuthError, GoogleAuth, LifeNoteStore, loadSharedOrganizations, loadSharedPeople, loadSharedTags, LocalBackend, newId, SheetsBackend,
+  type CalendarPerson, type MoodKind, type SharedOrganization, type SharedTag,
 } from '@life/db';
 
 const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
 const forceLocal = new URLSearchParams(location.search).has('local');
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+export function placeLabel(places: SharedOrganization[], id: string) {
+  const place = places.find((item) => item.id === id);
+  return place ? `${place.name}${place.archived ? '（已停用）' : ''}` : '找不到的地點';
+}
 
 export function useNotes(needsNotes: boolean) {
   const { auth, backend, store } = useMemo(() => {
@@ -16,6 +21,7 @@ export function useNotes(needsNotes: boolean) {
   }, []);
   const [status, setStatus] = useState<'loading' | 'connect' | 'ready' | 'error'>('loading');
   const [people, setPeople] = useState<CalendarPerson[]>([]);
+  const [places, setPlaces] = useState<SharedOrganization[]>([]);
   const [tags, setTags] = useState<SharedTag[]>([]);
   const [snapshot, setSnapshot] = useState<Awaited<ReturnType<LifeNoteStore['load']>> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,7 +35,8 @@ export function useNotes(needsNotes: boolean) {
 
   const readMetadata = async () => {
     if (backend instanceof SheetsBackend && !metadataReady.current) await backend.init(['hub']);
-    const [people, tags] = await Promise.all([loadSharedPeople(backend), loadSharedTags(backend)]);
+    const [people, tags, places] = await Promise.all([loadSharedPeople(backend), loadSharedTags(backend), loadSharedOrganizations(backend, true)]);
+    setPlaces(places);
     setPeople(people);
     setTags(tags);
     metadataReady.current = true;
@@ -86,7 +93,7 @@ export function useNotes(needsNotes: boolean) {
   }, [status, needsNotes, attempted, busy]);
 
   return {
-    status, people, tags, snapshot, busy, error, notice, local: !auth, store,
+    status, people, places, tags, snapshot, busy, error, notice, local: !auth, store,
     fileUrl: backend.fileUrl('notes'),
     connect: () => run(async () => { await auth?.signIn(); await readMetadata(); }),
     refresh: (includeNotes = needsNotes) => run(async () => { await readMetadata(); if (includeNotes) await readNotes(); }),
@@ -94,6 +101,11 @@ export function useNotes(needsNotes: boolean) {
       const id = await addSharedTag(backend, name);
       setTags(await loadSharedTags(backend));
       return id;
+    }),
+    addPlace: (name: string) => run(async () => {
+      const place = await addSharedOrganization(backend, name, '地點');
+      setPlaces((current) => [...current.filter((item) => item.id !== place.id), place].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant')));
+      return place;
     }),
     // 只補上新的情緒，不重讀整份隨記。
     addMood: (name: string, kind: MoodKind) => run(async () => {

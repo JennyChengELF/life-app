@@ -1,24 +1,26 @@
 import { useEffect, useMemo, useState } from 'react';
-import { addDays, dayMoodShares, MOOD_KINDS, newId, noteDate, noteFocusInRange, notesForPeople, noteTitle, noteWeek, todayKey, toHHmm, type LifeNote, type LifeNoteDraft } from '@life/db';
+import { addDays, blankNoteQuery, dayMoodShares, MOOD_KINDS, newId, noteDate, noteFocusInRange, noteTitle, noteWeek, todayKey, toHHmm, type LifeNote, type LifeNoteDraft } from '@life/db';
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { Icon } from '@life/ui/icon';
 import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
 import { MonthCalendar, type MonthCalendarDayInfo } from '@life/ui/month-calendar';
-import { PeopleFields, personLabel } from '@life/ui/people-fields';
+import { personLabel } from '@life/ui/people-fields';
 import { tagLabel } from '@life/ui/tag-picker';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
+import { QueryView } from './QueryView';
+import { SymbolSettings } from './SymbolSettings';
 import { MoodSettings } from './MoodSettings';
 import { NoteEditor } from './NoteEditor';
-import { useNotes, type NotesApi } from './useNotes';
+import { placeLabel, useNotes, type NotesApi } from './useNotes';
 
-type Tab = 'add' | 'notes' | 'people' | 'focus' | 'more';
+type Tab = 'add' | 'notes' | 'query' | 'focus' | 'more';
 // （2026-12-13 使用者決定：生活隨記採內容導向分頁，第一版不做統計。）
 const tabs: AppTabItem<Tab>[] = [
   { key: 'add', label: '新增', icon: 'plus' },
   { key: 'notes', label: '隨記', icon: 'book' },
-  { key: 'people', label: '人物', icon: 'user' },
+  { key: 'query', label: '查詢', icon: 'search' },
   { key: 'focus', label: '關注', icon: 'calendar' },
   { key: 'more', label: '更多', icon: 'more' },
 ];
@@ -33,7 +35,8 @@ function getInitialDate() {
 
 const blank = (date: string): LifeNoteDraft => ({
   // （2026-12-30 使用者決定：時間預設帶入新增當下，可改可清空。）
-  id: newId(), date, time: toHHmm(Date.now()), content: '', moodIds: [], unknownMoods: [], details: '', tagIds: [], mentions: [], linkedPeopleIds: [], dates: [],
+  id: newId(), date, time: toHHmm(Date.now()), content: '', moodIds: [], unknownMoods: [], details: '', tagIds: [], mentions: [], linkedPeopleIds: [],
+  placeMentions: [], linkedPlaceIds: [], dates: [],
 });
 
 // （2026-12-30 使用者決定：月曆用一條綠／黃／紅／空白的情緒比例色條。）
@@ -64,14 +67,14 @@ export function App() {
   const [returnTab, setReturnTab] = useState<Tab>('notes');
   const [dirty, setDirty] = useState(false);
   const [all, setAll] = useState(false);
-  const [selected, setSelected] = useState<string[]>([]);
+  const [query, setQuery] = useState(blankNoteQuery);
   const [range, setRange] = useState(() => noteWeek(todayKey()));
-  const [morePage, setMorePage] = useState<'data' | 'moods' | null>(null);
+  const [morePage, setMorePage] = useState<'data' | 'moods' | 'symbols' | null>(null);
   const [requested, setRequested] = useState(noteFromHash);
   const [missing, setMissing] = useState(false);
   const [formError, setFormError] = useState('');
   const api = useNotes(tab === 'add' || tab === 'notes' || tab === 'focus' || !!requested ||
-    (tab === 'people' && selected.length > 0) || (tab === 'more' && !!morePage));
+    tab === 'query' || (tab === 'more' && !!morePage));
   const notes = api.snapshot?.notes ?? [];
   const calendarDays = useMemo(() => moodDays(api.snapshot?.notes ?? []), [api.snapshot]);
 
@@ -187,17 +190,9 @@ export function App() {
           {api.snapshot ? <NoteList heading={all ? '全部隨記' : `${date} 的隨記`} notes={all ? notes : notes.filter((note) => note.date === date)}
             api={api} open={(note) => open(note)} group={all} /> : <LoadState api={api} />}
         </>}
-        {tab === 'people' && <>
-          <section className="card notes-people">
-            <h2>人物動態</h2>
-            <PeopleFields label="選擇人物" includeArchived people={api.people} selected={selected} onChange={setSelected} busy={false} />
-            {selected.length > 0 && <button type="button" className="link" onClick={() => setSelected([])}>清除全部</button>}
-            {!selected.length && <p className="muted">請先選擇一位或多位人物。</p>}
-          </section>
-          {selected.length > 0 && (api.snapshot
-            ? <NoteList heading="相關隨記" notes={notesForPeople(notes, selected)} api={api} open={(note) => open(note)} group />
-            : <LoadState api={api} />)}
-        </>}
+        {tab === 'query' && (api.snapshot ? <QueryView api={api} moods={api.snapshot.moods} notes={notes} query={query} onChange={setQuery}
+          results={(found) => <NoteList heading={`找到 ${found.length} 筆`} notes={found} api={api} open={(note) => open(note)} group />} />
+          : <LoadState api={api} />)}
         {tab === 'focus' && <>
           <section className="card">
             <h2>查詢關注日期</h2>
@@ -220,6 +215,8 @@ export function App() {
         </>}
         {tab === 'more' && (morePage === 'moods' ? (api.snapshot
           ? <MoodSettings api={api} moods={api.snapshot.moods} leave={leave} onDirty={setDirty} onBack={() => setMorePage(null)} />
+          : <LoadState api={api} />) : morePage === 'symbols' ? (api.snapshot
+          ? <SymbolSettings api={api} symbols={api.snapshot.symbols} leave={leave} onDirty={setDirty} onBack={() => setMorePage(null)} />
           : <LoadState api={api} />) : morePage === 'data' ? <section className="card">
           <button type="button" className="link" onClick={() => setMorePage(null)}>‹ 返回更多</button>
           <h2>資料與試算表</h2>
@@ -231,6 +228,7 @@ export function App() {
           <h2>更多</h2>
           <div className="app-menu-rows">
             <MoreMenuRow icon="settings" title="情緒設定" detail="新增、改名、改分類、排序與停用" onClick={() => setMorePage('moods')} />
+            <MoreMenuRow icon="pencil" title="快捷符號設定" detail="在句子裡選人物、地點時使用的符號" onClick={() => setMorePage('symbols')} />
             <MoreMenuRow icon="clipboard" title="資料與試算表" warn={!!api.snapshot?.issues.length}
               detail={api.snapshot?.issues.length ? `有 ${api.snapshot.issues.length} 筆資料需要補齊` : '開啟試算表與查看資料問題'} onClick={() => setMorePage('data')} />
             <VersionMenuRow />
@@ -271,6 +269,8 @@ function NoteList({ heading, notes, api, open, group }: {
         {note.details && <small>{note.details}</small>}
         {note.peopleIds.length > 0 && <small>{note.peopleIds.map((id) =>
           personLabel(api.people.find((person) => person.id === id))).join('、')}</small>}
+        {note.placeIds.length > 0 && <small><Icon name="mapPin" size={14} className="inline-icon" /> {note.placeIds.map((id) =>
+          placeLabel(api.places, id)).join('、')}</small>}
         {note.tagIds.length > 0 && <small>{note.tagIds.map((id) => tagLabel(api.tags, id)).join('　')}</small>}
       </li>)}</ul>
     </section>)}

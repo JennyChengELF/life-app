@@ -2,13 +2,20 @@ import { ConflictError, type Backend, type RowUpdate, type RowValues, type Table
 import { newId } from './ids';
 import { checkMoodName, decodeMoods, defaultMoodRows, joinMoodNames, moodKindLabel, readNoteMoods, readNoteTime,
   type MoodKind, type NoteMood } from './note-moods';
+import { checkNoteSymbols, DEFAULT_NOTE_SYMBOLS, NOTE_SYMBOL_KEYS, readNoteSymbols, type NoteSymbols } from './note-query';
 import { readTagIds, writeTagIds } from './shared-tags';
 import { addDays, parseDateText, startOfDay, toHHmm } from './time';
 
-export interface NoteMention {
-  personId: string;
+/** 句內提及的位置與原文；人物、地點改名後，句子仍保留當時的文字。 */
+interface MentionSpan {
   start: number;
   text: string;
+}
+export interface NoteMention extends MentionSpan {
+  personId: string;
+}
+export interface NotePlaceMention extends MentionSpan {
+  placeId: string;
 }
 
 export interface NoteFocus {
@@ -33,11 +40,14 @@ export interface LifeNoteDraft {
   mentions: NoteMention[];
   /** 使用者直接在試算表建立的關聯，沒有句內提及位置。 */
   linkedPeopleIds: string[];
+  placeMentions: NotePlaceMention[];
+  linkedPlaceIds: string[];
   dates: NoteFocus[];
 }
 
 export interface LifeNote extends LifeNoteDraft {
   peopleIds: string[];
+  placeIds: string[];
   moods: NoteMood[];
   createdAt: number;
   updatedAt: number;
@@ -90,13 +100,13 @@ export function noteDateSuggestions(content: string, date: string) {
   });
 }
 
-function mentionMatches(content: string, mention: NoteMention) {
-  return Number.isInteger(mention.start) && mention.start >= 0 && mention.text.startsWith('@') &&
+function mentionMatches(content: string, mention: MentionSpan) {
+  return Number.isInteger(mention.start) && mention.start >= 0 && mention.text.length > 1 &&
     content.slice(mention.start, mention.start + mention.text.length) === mention.text;
 }
 
 /** 保留改動區間以外的提及。用游標界定改動位置，避免把重複出現的名字當成同一處。 */
-export function shiftNoteMentions(before: string, after: string, mentions: NoteMention[], caret = after.length) {
+export function shiftNoteMentions<T extends MentionSpan>(before: string, after: string, mentions: T[], caret = after.length): T[] {
   if (before === after) return mentions;
   let suffix = 0;
   const suffixLimit = after.length - Math.max(0, Math.min(caret, after.length));
@@ -124,13 +134,13 @@ const focusFrom = ({ values }: TableRow): NoteFocus => ({
 const validFocus = (date: NoteFocus) => noteDate(date.startDate) &&
   (!date.endDate || (noteDate(date.endDate) && date.endDate >= date.startDate));
 
-function mentionsFrom(value: unknown, content: string, personId: string): NoteMention[] {
+function mentionsFrom(value: unknown, content: string): MentionSpan[] {
   try {
     const data: unknown = JSON.parse(String(value ?? '[]'));
     if (!Array.isArray(data)) return [];
     return data.flatMap((item) => {
       if (typeof item?.start !== 'number' || typeof item?.text !== 'string') return [];
-      const mention = { personId, start: item.start, text: item.text };
+      const mention = { start: item.start, text: item.text };
       return mentionMatches(content, mention) ? [mention] : [];
     });
   } catch {
@@ -138,12 +148,21 @@ function mentionsFrom(value: unknown, content: string, personId: string): NoteMe
   }
 }
 
+/** 每個人物或地點各存一列，同一筆多處提及合在一起。 */
+function mentionRows(content: string, linked: string[], mentions: (MentionSpan & { id: string })[]) {
+  const wanted = new Map(linked.map((id) => [id, [] as MentionSpan[]]));
+  for (const { id, start, text } of mentions.filter((item) => mentionMatches(content, item))) {
+    wanted.set(id, [...(wanted.get(id) ?? []), { start, text }]);
+  }
+  return [...wanted].map(([id, spans]) => [id, spans.length ? JSON.stringify(spans) : null] as const);
+}
+
 export class LifeNoteStore {
   constructor(private readonly backend: Backend) {}
 
   private read() {
     return Promise.all([this.backend.read('lifeNotes'), this.backend.read('lifeNotePeople'),
-      this.backend.read('lifeNoteDates'), this.backend.read('lifeNoteMoods')]);
+      this.backend.read('lifeNoteDates'), this.backend.read('lifeNoteMoods'), this.backend.read('lifeNotePlaces')]);
   }
 
   private write(writes: TableWrite[]) {
@@ -154,8 +173,10 @@ export class LifeNoteStore {
   async load({ repair = false, peopleIds, now = Date.now() }: {
     repair?: boolean; peopleIds?: string[]; now?: number;
   } = {}) {
-    if (peopleIds?.length === 0) return { notes: [], moods: [], issues: [] };
-    const [noteRows, personRows, dateRows, savedMoodRows] = await this.read();
+    if (peopleIds?.length === 0) return { notes: [], moods: [], symbols: DEFAULT_NOTE_SYMBOLS, issues: [] };
+    const [[noteRows, personRows, dateRows, savedMoodRows, placeRows], settingRows] = await Promise.all([
+      this.read(), this.backend.read('lifeNoteSettings')]);
+    const { symbols, issues: symbolIssues } = readNoteSymbols(settingRows);
     let moodRows = savedMoodRows;
     if (repair && !moodRows.some((row) => !row.empty)) {
       await this.backend.append('lifeNoteMoods', defaultMoodRows(now));
@@ -163,7 +184,7 @@ export class LifeNoteStore {
     }
     const { moods, issues: moodIssues, update: moodFixes } = decodeMoods(moodRows, now);
     const notes = new Map<string, LifeNote>();
-    const issues = [...moodIssues];
+    const issues = [...moodIssues, ...symbolIssues];
     const writes: TableWrite[] = repair ? [{ table: 'lifeNoteMoods', update: moodFixes }] : [];
     const fixes = (table: TableWrite['table']) => {
       const update: RowUpdate[] = [];
@@ -184,6 +205,7 @@ export class LifeNoteStore {
     };
     const noteFixes = fixes('lifeNotes');
     const peopleFixes = fixes('lifeNotePeople');
+    const placeFixes = fixes('lifeNotePlaces');
     const dateFixes = fixes('lifeNoteDates');
     for (const row of noteRows.filter(isLive)) {
       const { values } = row;
@@ -208,7 +230,7 @@ export class LifeNoteStore {
       }
       notes.set(id, {
         id, date, time: time ?? '', content, moods: found, moodIds: found.map((mood) => mood.id), unknownMoods, details: valueText(values.details), tagIds: readTagIds(values.tagIds),
-        peopleIds: [], linkedPeopleIds: [], mentions: [], dates: [],
+        peopleIds: [], linkedPeopleIds: [], mentions: [], placeIds: [], linkedPlaceIds: [], placeMentions: [], dates: [],
         createdAt: Number(values.createdAt ?? now), updatedAt: Number(values.updatedAt ?? now),
       });
     }
@@ -224,9 +246,24 @@ export class LifeNoteStore {
       }
       system(row, peopleFixes);
       note.peopleIds.push(personId);
-      const mentions = mentionsFrom(row.values.mentions, note.content, personId);
-      if (mentions.length) note.mentions.push(...mentions);
+      const mentions = mentionsFrom(row.values.mentions, note.content);
+      if (mentions.length) note.mentions.push(...mentions.map((mention) => ({ ...mention, personId })));
       else note.linkedPeopleIds.push(personId);
+    }
+    for (const row of placeRows.filter(isLive)) {
+      const noteId = valueText(row.values.noteId);
+      if (deleted.has(noteId)) continue;
+      const note = notes.get(noteId);
+      const placeId = valueText(row.values.placeId);
+      if (!note || !placeId || note.placeIds.includes(placeId)) {
+        issues.push(`lifeNotePlaces 第 ${row.rowNumber} 列的關聯缺漏或重複`);
+        continue;
+      }
+      system(row, placeFixes);
+      note.placeIds.push(placeId);
+      const mentions = mentionsFrom(row.values.mentions, note.content);
+      if (mentions.length) note.placeMentions.push(...mentions.map((mention) => ({ ...mention, placeId })));
+      else note.linkedPlaceIds.push(placeId);
     }
     for (const row of dateRows.filter(isLive)) {
       const noteId = valueText(row.values.noteId);
@@ -242,7 +279,7 @@ export class LifeNoteStore {
     }
     if (writes.some(({ update }) => update?.length)) await this.write(writes);
     const sorted = [...notes.values()].sort((a, b) => b.date.localeCompare(a.date) || sortTime(b).localeCompare(sortTime(a)) || b.createdAt - a.createdAt || b.id.localeCompare(a.id));
-    return { notes: peopleIds ? notesForPeople(sorted, peopleIds) : sorted, moods, issues };
+    return { notes: peopleIds ? notesForPeople(sorted, peopleIds) : sorted, moods, symbols, issues };
   }
 
   async save(draft: LifeNoteDraft, original: LifeNote | null, now = Date.now()) {
@@ -255,6 +292,22 @@ export class LifeNoteStore {
 
   async remove(note: LifeNote, now = Date.now()) {
     await this.persist(note, note, true, now);
+  }
+
+  /** 改符號只影響之後輸入；既有隨記的原文與關聯不變。 */
+  async saveSymbols(input: NoteSymbols, now = Date.now()) {
+    const symbols = checkNoteSymbols(input);
+    const rows = (await this.backend.read('lifeNoteSettings')).filter(isLive);
+    const update: RowUpdate[] = [];
+    const append: RowValues[] = [];
+    for (const kind of ['person', 'place'] as const) {
+      const key = NOTE_SYMBOL_KEYS[kind];
+      const matches = rows.filter((row) => row.values.key === key);
+      const values = { value: symbols[kind], updatedAt: now };
+      for (const row of matches) update.push({ rowNumber: row.rowNumber, expectId: rowId(row), values });
+      if (!matches.length) append.push({ ...values, id: newId(now), key, createdAt: now });
+    }
+    await this.write([{ table: 'lifeNoteSettings', update, append }]);
   }
 
   /** 新增或修改情緒。改名時記下舊名稱，讓舊紀錄跟著改。 */
@@ -300,7 +353,7 @@ export class LifeNoteStore {
   }
 
   private async persist(draft: LifeNoteDraft, original: LifeNote | null, deleting: boolean, now: number) {
-    const [notes, people, dates, moodRows] = await this.read();
+    const [notes, people, dates, moodRows, places] = await this.read();
     const found = notes.find((row) => rowId(row) === draft.id);
     if (original ? !found || !isLive(found) || found.values.updatedAt !== original.updatedAt : !!found) throw new ConflictError();
     const deleted = { deletedAt: now, updatedAt: now };
@@ -321,15 +374,10 @@ export class LifeNoteStore {
       ? { table: 'lifeNotes', update: [changed(found, deleting ? deleted : values)] }
       : { table: 'lifeNotes', append: [{ ...values, id: draft.id, createdAt: now, createdVia: 'notes' }] };
 
-    const wantedPeople = new Map(draft.linkedPeopleIds.map((id) => [id, [] as { start: number; text: string }[]]));
-    for (const { personId, start, text } of draft.mentions.filter((item) => mentionMatches(draft.content, item))) {
-      const entries = wantedPeople.get(personId) ?? [];
-      entries.push({ start, text });
-      wantedPeople.set(personId, entries);
-    }
-    const personValues = new Map([...wantedPeople].map(([personId, mentions]) => [personId, {
-      personId, mentions: mentions.length ? JSON.stringify(mentions) : null,
-    }]));
+    const personValues = new Map(mentionRows(draft.content, draft.linkedPeopleIds,
+      draft.mentions.map((mention) => ({ ...mention, id: mention.personId }))).map(([personId, mentions]) => [personId, { personId, mentions }]));
+    const placeValues = new Map(mentionRows(draft.content, draft.linkedPlaceIds,
+      draft.placeMentions.map((mention) => ({ ...mention, id: mention.placeId }))).map(([placeId, mentions]) => [placeId, { placeId, mentions }]));
     const dateValues = new Map(draft.dates.map((date) => [date.id, {
       startDate: date.startDate, endDate: date.endDate || null, focusText: date.focusText.trim() || null,
       originalDateText: date.originalDateText.trim() || null,
@@ -358,6 +406,7 @@ export class LifeNoteStore {
     await this.write([
       main,
       sync('lifeNotePeople', people, personValues, (row) => valueText(row.values.personId)),
+      sync('lifeNotePlaces', places, placeValues, (row) => valueText(row.values.placeId)),
       sync('lifeNoteDates', dates, dateValues, rowId),
     ]);
   }

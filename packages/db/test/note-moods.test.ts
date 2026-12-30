@@ -13,7 +13,7 @@ async function setup() {
   const id = (name: string) => moods.find((mood) => mood.name === name)!.id;
   const draft = (values: Partial<LifeNoteDraft>): LifeNoteDraft => ({
     id: newId(now), date: '2026-12-30', time: '', content: '', moodIds: [], unknownMoods: [], details: '', tagIds: [],
-    mentions: [], linkedPeopleIds: [], dates: [], ...values,
+    mentions: [], linkedPeopleIds: [], placeMentions: [], linkedPlaceIds: [], dates: [], ...values,
   });
   return { backend, store, id, draft };
 }
