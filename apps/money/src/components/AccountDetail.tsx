@@ -154,7 +154,7 @@ export function AccountDetail({
                 {d.now != null && d.now !== 0 && (
                   <button
                     onClick={() =>
-                      confirm(`找不到原因的差額 ${fmtMoney(Math.abs(d.now!), acc.currency)}，記一筆「調整」讓餘額對得上？`) && api.run((s) => s.adjustBalance(c))
+                      confirm(`找不到原因的差額 ${fmtMoney(Math.abs(d.now!), acc.currency)}，記為盤點${(acc.type === '信用卡' ? -d.now! : d.now!) > 0 ? '收入' : '支出'}讓餘額對得上？儲存後可補分類與預算。`) && api.run((s) => s.adjustBalance(c))
                     }
                   >
                     調整差額

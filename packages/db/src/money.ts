@@ -1785,7 +1785,7 @@ export function txnTitle(t: Txn): string {
         return f.mode === '支出' ? `${names} 欠我` : `我欠 ${names}`;
       }
       const cats = [...new Set(f.cats.map((c) => c.category ?? ''))];
-      return cats.length > 1 ? `${cats[0]} 等 ${cats.length} 類` : cats[0] || f.mode;
+      return cats.length > 1 ? `${cats[0]} 等 ${cats.length} 類` : cats[0] || (t.note?.startsWith('盤點調整') ? '盤點調整' : f.mode);
     }
     case '轉帳':
       return t.cardPayments.length ? `繳卡費 → ${new Set(t.cardPayments.map((x) => x.account)).size} 張卡` : `轉帳 → ${t.toAccount ?? ''}`;
@@ -2171,6 +2171,14 @@ export class MoneyStore {
         // 只缺分類（沒有其他問題）→ 可以整批補分類
         if (draft && !t.origCurrency && !t.payments?.length && !t.rewardFor && p.every((m) => m.startsWith('沒有分類') || m.startsWith('分類「'))) issues[issues.length - 1].needsCategory = draft.mode === '收入' ? '收入' : '支出';
         continue;
+      }
+      // （2026-12-30 使用者決定：舊盤點調整依交易出／入納入收支。只轉換載入的明細，編輯儲存才寫回原編號。）
+      if (t.direction === '出' || t.direction === '入') {
+        const kind = t.direction === '出' ? '支出' : '收入';
+        t.lines = t.lines.map((line) => line.kind === '調整' ? {
+          ...line, kind,
+          category: categories.some((category) => category.path === line.category && category.kind === kind) ? line.category : null,
+        } : line);
       }
       txns.push(t);
     }
@@ -3643,7 +3651,7 @@ export class MoneyStore {
   }
 
   /**
-   * 調整差額（使用者按了才做）：在盤點那天記一筆「調整」，讓 APP 的餘額 = 實際餘額。
+   * 調整差額（使用者按了才做）：在盤點那天記一筆收入或支出，讓 APP 的餘額 = 實際餘額。
    * diff = 實際 − APP（信用卡用未繳金額算：實際欠比較多 → 錢從卡片帳戶「出」）
    */
   async adjustBalance(c: BalanceCheck) {
@@ -3670,7 +3678,8 @@ export class MoneyStore {
       statementText: null,
       note: '盤點調整（找不到原因的差額）',
       tagIds: [],
-      lines: [{ kind: '調整', amount: Math.abs(delta) }],
+      // （2026-12-30 使用者決定：盤點差額計入實際收支，可在一般記帳表單補分類及預算。）
+      lines: [{ kind: delta > 0 ? '收入' : '支出', amount: Math.abs(delta) }],
     });
   }
 

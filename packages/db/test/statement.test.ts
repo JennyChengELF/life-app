@@ -3,6 +3,7 @@ import type { MoneySnapshot, Statement, TxnInput } from '../src';
 import {
   bookBalance,
   accountDelta,
+  budgetMonth,
   cardTxnStatus,
   checkDiff,
   checkTxn,
@@ -11,6 +12,8 @@ import {
   formToTxn,
   itemToForm,
   LocalBackend,
+  monthStats,
+  moneyDayTotals,
   memoryStorage,
   noteSuggestions,
   MoneyStore,
@@ -475,8 +478,8 @@ describe('月底盤點', () => {
     await store.adjustBalance(chk);
     snap = await store.load();
     expect(checkDiff(cash, chk, snap.txns).now).toBe(0);
-    const adj = snap.txns.find((t) => t.lines.some((l) => l.kind === '調整'))!;
-    expect(adj).toMatchObject({ direction: '出', amount: 50, date: '2026-11-30' });
+    const adj = snap.txns.find((t) => t.note?.startsWith('盤點調整'))!;
+    expect(adj).toMatchObject({ direction: '出', amount: 50, date: '2026-11-30', lines: [{ kind: '支出', amount: 50 }] });
     expect(bookBalance(cash, snap.txns, '2026-11-30')).toBe(4500);
 
     // 信用卡：實際欠比較多 → 調整是「出」
@@ -485,12 +488,67 @@ describe('月底盤點', () => {
     await store.adjustBalance(snap.balanceChecks.at(-1)!);
     snap = await store.load();
     expect(bookBalance(snap.accounts.find((a) => a.name === '大戶卡')!, snap.txns, '2026-11-30')).toBe(1200);
+    expect(snap.txns.find((t) => t.account === '大戶卡' && t.note?.startsWith('盤點調整'))).toMatchObject({ direction: '出', amount: 200, lines: [{ kind: '支出', amount: 200 }] });
+
+    // 現金實際較多 → 調整是收入，重複按調整也不再產生紀錄。
+    await store.saveBalanceCheck('台幣現金', '2026-11-30', 4530);
+    snap = await store.load();
+    const latestCashCheck = snap.balanceChecks.at(-1)!;
+    await store.adjustBalance(latestCashCheck);
+    await store.adjustBalance(latestCashCheck);
+    snap = await store.load();
+    expect(snap.txns.filter((t) => t.note?.startsWith('盤點調整'))).toHaveLength(3);
+    expect(snap.txns.find((t) => t.account === '台幣現金' && t.direction === '入')).toMatchObject({ amount: 30, lines: [{ kind: '收入', amount: 30 }] });
+    expect(bookBalance(cash, snap.txns, '2026-11-30')).toBe(4530);
+    expect(monthStats(snap.txns, snap.categories, snap.accounts, '2026-11')[0]).toMatchObject({ expense: 1700, income: 30 });
 
     // 沒有期初餘額：用盤點金額當期初
     await store.setOpeningFromCheck('舊帳戶', '2026-11-30', 8000);
     snap = await store.load();
     expect(bookBalance(snap.accounts.find((a) => a.name === '舊帳戶')!, snap.txns, '2026-12-02')).toBe(8000);
     expect(snap.issues).toEqual([]);
+  });
+
+  it('舊盤點調整依原出入納入收支及預算，可編輯分類而保留編號與餘額', async () => {
+    const backend = new LocalBackend(memoryStorage());
+    const store = new MoneyStore(backend);
+    await store.load();
+    await store.saveAccount({ ...base, name: '錢包', type: '現金', org: null, openingBalance: 1000 });
+    await store.ensureCategories(['盤點支出'], '支出');
+    await store.ensureCategories(['盤點收入'], '收入');
+    await store.saveBudget({ name: '日常', ideal: 100, basic: 100, monthly: true, goal: null, archived: false, note: null });
+    await backend.append('moneyTransactions', [
+      { id: 'old-out', date: '2026-11-30', direction: '出', account: '錢包', amount: 5, note: '盤點調整（找不到原因的差額）' },
+      { id: 'old-in', date: '2026-11-30', direction: '入', account: '錢包', amount: 12, note: '盤點調整' },
+      { id: 'old-uncategorized', date: '2026-11-30', direction: '出', account: '錢包', amount: 3, note: '盤點調整' },
+    ]);
+    await backend.append('moneyLines', [
+      { id: 'line-out', transaction: 'old-out', kind: '調整', amount: 5, category: '盤點支出', budget: '日常', note: '舊明細備註' },
+      { id: 'line-in', transaction: 'old-in', kind: '調整', amount: 12, category: '盤點收入', budget: '日常' },
+      { id: 'line-uncategorized', transaction: 'old-uncategorized', kind: '調整', amount: 3, category: '盤點收入' },
+    ]);
+    let snap = await store.load();
+    expect(snap.issues).toEqual([]);
+    const out = snap.txns.find((t) => t.id === 'old-out')!;
+    const income = snap.txns.find((t) => t.id === 'old-in')!;
+    const uncategorized = snap.txns.find((t) => t.id === 'old-uncategorized')!;
+    expect(out.lines).toMatchObject([{ id: 'line-out', kind: '支出', amount: 5, category: '盤點支出', budget: '日常', note: '舊明細備註' }]);
+    expect(income.lines).toMatchObject([{ id: 'line-in', kind: '收入', amount: 12, category: '盤點收入', budget: '日常' }]);
+    expect(uncategorized.lines).toMatchObject([{ id: 'line-uncategorized', kind: '支出', amount: 3, category: null }]);
+    expect(monthStats(snap.txns, snap.categories, snap.accounts, '2026-11')[0]).toMatchObject({ expense: 8, income: 12, realExpense: 8, realIncome: 12 });
+    expect(moneyDayTotals(snap, '2026-11-30')).toEqual({ expense: 8, income: 12 });
+    expect(budgetMonth(snap, '2026-11').rows[0]).toMatchObject({ used: 5, income: 12 });
+    expect(bookBalance(snap.accounts[0], snap.txns, '2026-11-30')).toBe(1004);
+    expect((await backend.read('moneyLines')).every((row) => row.values.kind === '調整')).toBe(true);
+    const draft = txnToForm(uncategorized);
+    expect(draft.mode).toBe('支出');
+    draft.cats[0] = { ...draft.cats[0], category: '盤點支出', budget: '日常' };
+    await store.saveTxn(formToTxn(draft), uncategorized);
+    snap = await store.load();
+    expect(snap.txns.find((t) => t.id === 'old-uncategorized')?.lines[0]).toMatchObject({ id: 'line-uncategorized', kind: '支出', category: '盤點支出', budget: '日常' });
+    expect(budgetMonth(snap, '2026-11').rows[0]).toMatchObject({ used: 8, income: 12 });
+    expect(bookBalance(snap.accounts[0], snap.txns, '2026-11-30')).toBe(1004);
+    expect((await backend.read('moneyLines')).find((row) => row.values.id === 'line-uncategorized')?.values.kind).toBe('支出');
   });
 });
 
