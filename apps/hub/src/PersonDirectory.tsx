@@ -215,7 +215,9 @@ function RelatedMoney({ hub, nickname, balancesOnly, recordHref }: { hub: Hub; n
   const currencyPicker = <CurrencySelect label="還款幣別" value={currency} currencies={currencies} onChange={setCurrency} />;
   const href = (row: PersonMoneyRow) => recordHref('money', editHash({ app: 'money', kind: 'money', id: row.txn.id }), row.txn.date);
   const balanceLabel = (amount: number) => amount > 0 ? `${nickname}應還我` : `我應還${nickname}`;
-  const title = (row: PersonMoneyRow) => row.txn.store || row.txn.note || row.line?.note || row.line?.kind || row.txn.direction || '記帳紀錄';
+  // （2026-12-30 使用者決定：相關帳務明細無備註時，顯示交易總表備註。）
+  const recordNote = (row: PersonMoneyRow) => row.line?.note?.trim() || row.txn.note?.trim();
+  const title = (row: PersonMoneyRow) => row.txn.store || recordNote(row) || row.line?.kind || row.txn.direction || '記帳紀錄';
   if (balancesOnly) return <>
     {balances.length ? <ul className="person-records">{balances.map((balance) => <li key={balance.currency}>
       {balance.net > 0 ? `${nickname}欠我` : `我欠${nickname}`}　<b>{fmtMoney(Math.abs(balance.net), balance.currency)}</b>
@@ -241,13 +243,15 @@ function RelatedMoney({ hub, nickname, balancesOnly, recordHref }: { hub: Hub; n
         <thead><tr>{['日期', '內容', '我欠他', '他欠我', '約定匯率', `換算金額（${currency}）`, '還款狀態'].map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
         <tbody>{rows.map((row) => {
           const { txn, line, remaining, rate, converted, status } = row;
+          const note = recordNote(row);
+          const rowTitle = title(row);
           const debt = remaining != null;
           const amount = line && fmtMoney(line.amount, row.currency);
           const debtAmount = <>{amount}{status === '部分結清' && <small>剩餘 {fmtMoney(remaining!, row.currency)}</small>}</>;
           return <tr key={line?.id ?? txn.id}>
             <td>{txn.date}</td>
-            <td><a href={href(row)}>{title(row)}</a>
-              {line?.note && line.note !== title(row) && <small>{line.note}</small>}
+            <td><a href={href(row)}>{rowTitle}</a>
+              {note && note !== rowTitle && <small>{note}</small>}
               {txn.paidBy === nickname && <small>{nickname}先付</small>}
               {!debt && line && <small>{line.kind}　{amount}</small>}
               {!line && txn.amount != null && <small>{fmtMoney(txn.amount, row.currency)}</small>}
