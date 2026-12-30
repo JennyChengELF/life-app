@@ -8,7 +8,7 @@ function setup() {
   const backend = new LocalBackend(memoryStorage());
   const store = new LifeNoteStore(backend);
   const draft: LifeNoteDraft = {
-    id: newId(now), date: '2026-12-13', content: '@甲 和 @乙 約吃飯', details: '', tagIds: [], linkedPeopleIds: [],
+    id: newId(now), date: '2026-12-13', content: '@甲 和 @乙 約吃飯', time: '', moodIds: [], unknownMoods: [], details: '', tagIds: [], linkedPeopleIds: [],
     mentions: [{ personId: 'a', start: 0, text: '@甲' }, { personId: 'b', start: 5, text: '@乙' }],
     dates: [
       { id: newId(now), startDate: '2026-12-10', endDate: '2026-12-15', focusText: '問候', originalDateText: '' },
@@ -26,7 +26,7 @@ describe('生活隨記', () => {
     expect(snapshot.notes[0]).toMatchObject({ date: draft.date, peopleIds: [], dates: [] });
     expect(await backend.read('lifeNotePeople')).toEqual([]);
     expect(await backend.read('lifeNoteDates')).toEqual([]);
-    expect(await store.load({ peopleIds: [] })).toEqual({ notes: [], issues: [] });
+    expect(await store.load({ peopleIds: [] })).toEqual({ notes: [], moods: [], issues: [] });
   });
 
   it('以人物編號查任一選取的人，並合併同一筆、多處提及', async () => {

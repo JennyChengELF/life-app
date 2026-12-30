@@ -1,7 +1,9 @@
 import { ConflictError, type Backend, type RowUpdate, type RowValues, type TableRow, type TableWrite } from './backend';
 import { newId } from './ids';
+import { checkMoodName, decodeMoods, defaultMoodRows, joinMoodNames, moodKindLabel, readNoteMoods, readNoteTime,
+  type MoodKind, type NoteMood } from './note-moods';
 import { readTagIds, writeTagIds } from './shared-tags';
-import { addDays, parseDateText, startOfDay } from './time';
+import { addDays, parseDateText, startOfDay, toHHmm } from './time';
 
 export interface NoteMention {
   personId: string;
@@ -20,7 +22,12 @@ export interface NoteFocus {
 export interface LifeNoteDraft {
   id: string;
   date: string;
+  /** HH:mm；空白 = 沒填時間。 */
+  time: string;
   content: string;
+  moodIds: string[];
+  /** 試算表裡對不到情緒清單的名稱，保留到使用者修改。 */
+  unknownMoods: string[];
   details: string;
   tagIds: string[];
   mentions: NoteMention[];
@@ -31,9 +38,24 @@ export interface LifeNoteDraft {
 
 export interface LifeNote extends LifeNoteDraft {
   peopleIds: string[];
+  moods: NoteMood[];
   createdAt: number;
   updatedAt: number;
 }
+
+export interface MoodDraft {
+  id: string;
+  name: string;
+  kind: MoodKind;
+  archived: boolean;
+}
+
+/** 只記心情的隨記沒有內容，改用情緒名稱代表。 */
+export const noteTitle = (note: Pick<LifeNote, 'content' | 'moods' | 'unknownMoods'>) =>
+  note.content.trim() ? note.content : [...note.moods.map((mood) => mood.name), ...note.unknownMoods].join('・');
+
+// （2026-12-30 使用者決定：同一天由晚到早；沒填時間的用填寫當下的時間排序。）
+const sortTime = (note: LifeNote) => note.time || toHHmm(note.createdAt);
 
 export const noteDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && parseDateText(value) === value;
 
@@ -120,7 +142,8 @@ export class LifeNoteStore {
   constructor(private readonly backend: Backend) {}
 
   private read() {
-    return Promise.all([this.backend.read('lifeNotes'), this.backend.read('lifeNotePeople'), this.backend.read('lifeNoteDates')]);
+    return Promise.all([this.backend.read('lifeNotes'), this.backend.read('lifeNotePeople'),
+      this.backend.read('lifeNoteDates'), this.backend.read('lifeNoteMoods')]);
   }
 
   private write(writes: TableWrite[]) {
@@ -131,11 +154,17 @@ export class LifeNoteStore {
   async load({ repair = false, peopleIds, now = Date.now() }: {
     repair?: boolean; peopleIds?: string[]; now?: number;
   } = {}) {
-    if (peopleIds?.length === 0) return { notes: [], issues: [] };
-    const [noteRows, personRows, dateRows] = await this.read();
+    if (peopleIds?.length === 0) return { notes: [], moods: [], issues: [] };
+    const [noteRows, personRows, dateRows, savedMoodRows] = await this.read();
+    let moodRows = savedMoodRows;
+    if (repair && !moodRows.some((row) => !row.empty)) {
+      await this.backend.append('lifeNoteMoods', defaultMoodRows(now));
+      moodRows = await this.backend.read('lifeNoteMoods');
+    }
+    const { moods, issues: moodIssues, update: moodFixes } = decodeMoods(moodRows, now);
     const notes = new Map<string, LifeNote>();
-    const issues: string[] = [];
-    const writes: TableWrite[] = [];
+    const issues = [...moodIssues];
+    const writes: TableWrite[] = repair ? [{ table: 'lifeNoteMoods', update: moodFixes }] : [];
     const fixes = (table: TableWrite['table']) => {
       const update: RowUpdate[] = [];
       writes.push({ table, update });
@@ -160,14 +189,25 @@ export class LifeNoteStore {
       const { values } = row;
       const date = valueText(values.date);
       const content = String(values.content ?? '');
-      if (!noteDate(date) || !content.trim() || (rowId(row) && notes.has(rowId(row)))) {
+      const { found, unknownMoods, renamed } = readNoteMoods(values.moods, moods);
+      const time = readNoteTime(values.time);
+      if (!noteDate(date) || !(content.trim() || found.length || unknownMoods.length) || (rowId(row) && notes.has(rowId(row)))) {
         issues.push(`lifeNotes 第 ${row.rowNumber} 列的日期、內容或編號有誤`);
         continue;
       }
       const id = system(row, noteFixes, true);
       if (!id) continue;
+      if (time == null) issues.push(`lifeNotes 第 ${row.rowNumber} 列（${date}）的時間看不懂，請填 24 小時制，例如 14:30`);
+      for (const name of unknownMoods) issues.push(`lifeNotes 第 ${row.rowNumber} 列（${date}）的情緒「${name}」找不到，請改成情緒設定裡的名稱`);
+      // 情緒改名後，把舊紀錄裡的名稱一起換新；中斷時下次載入會接著補。
+      if (repair && renamed) {
+        const names = joinMoodNames([...found.map((mood) => mood.name), ...unknownMoods]);
+        const pending = noteFixes.find((fix) => fix.rowNumber === row.rowNumber);
+        if (pending) pending.values.moods = names;
+        else noteFixes.push(changed(row, { moods: names }));
+      }
       notes.set(id, {
-        id, date, content, details: valueText(values.details), tagIds: readTagIds(values.tagIds),
+        id, date, time: time ?? '', content, moods: found, moodIds: found.map((mood) => mood.id), unknownMoods, details: valueText(values.details), tagIds: readTagIds(values.tagIds),
         peopleIds: [], linkedPeopleIds: [], mentions: [], dates: [],
         createdAt: Number(values.createdAt ?? now), updatedAt: Number(values.updatedAt ?? now),
       });
@@ -201,12 +241,14 @@ export class LifeNoteStore {
       if (date.id) note.dates.push(date);
     }
     if (writes.some(({ update }) => update?.length)) await this.write(writes);
-    const sorted = [...notes.values()].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt || b.id.localeCompare(a.id));
-    return { notes: peopleIds ? notesForPeople(sorted, peopleIds) : sorted, issues };
+    const sorted = [...notes.values()].sort((a, b) => b.date.localeCompare(a.date) || sortTime(b).localeCompare(sortTime(a)) || b.createdAt - a.createdAt || b.id.localeCompare(a.id));
+    return { notes: peopleIds ? notesForPeople(sorted, peopleIds) : sorted, moods, issues };
   }
 
   async save(draft: LifeNoteDraft, original: LifeNote | null, now = Date.now()) {
-    if (!noteDate(draft.date) || !draft.content.trim()) throw new Error('請選擇記錄日期並輸入隨記內容。');
+    if (!noteDate(draft.date)) throw new Error('請選擇記錄日期。');
+    // （2026-12-30 使用者決定：內容與情緒至少填一項。）
+    if (!draft.content.trim() && !draft.moodIds.length) throw new Error('寫一句話或選一個情緒。');
     if (draft.dates.some((date) => !validFocus(date))) throw new Error('請填關注日期，結束日不能早於開始日。');
     await this.persist(draft, original, false, now);
   }
@@ -215,14 +257,65 @@ export class LifeNoteStore {
     await this.persist(note, note, true, now);
   }
 
+  /** 新增或修改情緒。改名時記下舊名稱，讓舊紀錄跟著改。 */
+  async saveMood(draft: MoodDraft, original: NoteMood | null, now = Date.now()) {
+    const name = checkMoodName(draft.name);
+    const rows = await this.backend.read('lifeNoteMoods');
+    const { moods } = decodeMoods(rows, now);
+    const rowOf = (id: string) => rows.find((row) => isLive(row) && rowId(row) === id);
+    const current = moods.find((mood) => mood.id === draft.id);
+    if (original ? !current || !rowOf(draft.id) || current.name !== original.name || current.kind !== original.kind ||
+      current.archived !== original.archived : !!current) throw new ConflictError();
+    const others = moods.filter((mood) => mood.id !== draft.id);
+    const same = others.find((mood) => mood.name === name);
+    if (same) throw new Error(`已經有情緒「${name}」（${moodKindLabel(same.kind)}${same.archived ? '，已停用' : ''}）`);
+    // 舊名稱要拿來當新情緒時，先把還留著舊名稱的紀錄換成新名稱，才不會混在一起。
+    const formerOwner = others.find((mood) => mood.formerNames.includes(name));
+    const writes: TableWrite[] = [];
+    if (formerOwner) {
+      await this.load({ repair: true, now });
+      writes.push({ table: 'lifeNoteMoods', update: [{ rowNumber: rowOf(formerOwner.id)!.rowNumber, expectId: formerOwner.id,
+        values: { formerNames: joinMoodNames(formerOwner.formerNames.filter((former) => former !== name)), updatedAt: now } }] });
+    }
+    const values = {
+      name, kind: moodKindLabel(draft.kind), archived: draft.archived || null, updatedAt: now,
+      ...(current?.kind === draft.kind ? {} : {
+        sort: others.reduce((max, mood) => mood.kind === draft.kind && Number.isFinite(mood.sort) ? Math.max(max, mood.sort) : max, 0) + 1,
+      }),
+    };
+    writes.push(current ? { table: 'lifeNoteMoods', update: [{ rowNumber: rowOf(draft.id)!.rowNumber, expectId: draft.id, values: {
+      ...values, formerNames: joinMoodNames([...new Set([...current.formerNames, current.name])].filter((former) => former !== name)),
+    } }] } : { table: 'lifeNoteMoods', append: [{ ...values, id: draft.id, createdAt: now }] });
+    await this.write(writes);
+  }
+
+  /** 依畫面上的順序重新編號（同一分類）。 */
+  async sortMoods(ids: string[], now = Date.now()) {
+    const rows = await this.backend.read('lifeNoteMoods');
+    await this.write([{ table: 'lifeNoteMoods', update: ids.map((id, index) => {
+      const row = rows.find((item) => isLive(item) && rowId(item) === id);
+      if (!row) throw new ConflictError();
+      return { rowNumber: row.rowNumber, expectId: id, values: { sort: index + 1, updatedAt: now } };
+    }) }]);
+  }
+
   private async persist(draft: LifeNoteDraft, original: LifeNote | null, deleting: boolean, now: number) {
-    const [notes, people, dates] = await this.read();
+    const [notes, people, dates, moodRows] = await this.read();
     const found = notes.find((row) => rowId(row) === draft.id);
     if (original ? !found || !isLive(found) || found.values.updatedAt !== original.updatedAt : !!found) throw new ConflictError();
     const deleted = { deletedAt: now, updatedAt: now };
+    const { moods } = decodeMoods(moodRows, now);
+    const moodNames = deleting ? [] : draft.moodIds.map((id) => {
+      const mood = moods.find((item) => item.id === id);
+      if (!mood) throw new ConflictError();
+      return mood.name;
+    });
     const values = {
       date: draft.date, content: draft.content, details: draft.details.trim() || null,
       tagIds: writeTagIds(draft.tagIds), updatedAt: now,
+      moods: joinMoodNames([...moodNames, ...draft.unknownMoods]),
+      // 沒改時間就不寫，保留試算表裡看不懂、等使用者修改的內容。
+      ...(original && original.time === draft.time ? {} : { time: draft.time || null }),
     };
     const main: TableWrite = found
       ? { table: 'lifeNotes', update: [changed(found, deleting ? deleted : values)] }

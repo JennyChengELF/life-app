@@ -69,7 +69,7 @@ export function PersonMention({ content, mentions, people, disabled, directoryHr
     if (!event.currentTarget.contains(event.relatedTarget)) setActive(null);
   }}>
     <label className="field" htmlFor={id}>隨記內容</label>
-    <textarea id={id} ref={input} value={content} rows={3} disabled={disabled} required
+    <textarea id={id} ref={input} value={content} rows={3} disabled={disabled}
       placeholder="寫下一件小事，輸入 @ 可選人物"
       aria-autocomplete="list" aria-controls={open && choices.length ? `${id}-choices` : undefined}
       aria-activedescendant={open && choices.length ? `${id}-${index}` : undefined}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  addSharedTag, AuthError, GoogleAuth, LifeNoteStore, loadSharedPeople, loadSharedTags, LocalBackend, SheetsBackend,
-  type CalendarPerson, type SharedTag,
+  addSharedTag, AuthError, GoogleAuth, LifeNoteStore, loadSharedPeople, loadSharedTags, LocalBackend, newId, SheetsBackend,
+  type CalendarPerson, type MoodKind, type SharedTag,
 } from '@life/db';
 
 const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
@@ -93,6 +93,18 @@ export function useNotes(needsNotes: boolean) {
     addTag: (name: string) => run(async () => {
       const id = await addSharedTag(backend, name);
       setTags(await loadSharedTags(backend));
+      return id;
+    }),
+    // 只補上新的情緒，不重讀整份隨記。
+    addMood: (name: string, kind: MoodKind) => run(async () => {
+      const id = newId();
+      await store.saveMood({ id, name, kind, archived: false }, null);
+      setSnapshot((current) => {
+        if (!current) return current;
+        const last = current.moods.reduce((index, mood, position) => mood.kind === kind ? position + 1 : index, 0);
+        const mood = { id, name, kind, sort: Infinity, archived: false, formerNames: [] };
+        return { ...current, moods: [...current.moods.slice(0, last), mood, ...current.moods.slice(last)] };
+      });
       return id;
     }),
     save: (action: () => Promise<void>, message: string) => run(async () => {

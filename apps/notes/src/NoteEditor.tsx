@@ -1,8 +1,10 @@
 import { useId, useState, type FormEvent } from 'react';
 import { newId, noteDateSuggestions, type LifeNoteDraft, type NoteFocus } from '@life/db';
+import { TimeField } from '@life/ui/time-field';
 import { PersonMention } from '@life/ui/person-mention';
 import { personLabel } from '@life/ui/people-fields';
 import { TagPicker } from '@life/ui/tag-picker';
+import { MoodPicker } from './MoodPicker';
 import type { NotesApi } from './useNotes';
 
 export function NoteEditor({ draft, api, editing, directoryHref, onChange, onSave, onCancel, onDelete }: {
@@ -16,7 +18,9 @@ export function NoteEditor({ draft, api, editing, directoryHref, onChange, onSav
   onDelete: () => void;
 }) {
   const [expanded, setExpanded] = useState(!!(draft.details || draft.dates.length || draft.tagIds.length));
+  const [empty, setEmpty] = useState(false);
   const extraId = useId();
+  const hasContent = !!draft.content.trim() || draft.moodIds.length > 0;
   const peopleIds = [...new Set([...draft.mentions.map((mention) => mention.personId), ...draft.linkedPeopleIds])];
   const suggestions = noteDateSuggestions(draft.content, draft.date).filter(({ originalDateText }) =>
     !draft.dates.some((date) => date.originalDateText === originalDateText));
@@ -29,7 +33,8 @@ export function NoteEditor({ draft, api, editing, directoryHref, onChange, onSav
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    onSave();
+    setEmpty(!hasContent);
+    if (hasContent) onSave();
   };
 
   return <form className="card notes-editor" onSubmit={submit}>
@@ -37,6 +42,11 @@ export function NoteEditor({ draft, api, editing, directoryHref, onChange, onSav
     <fieldset disabled={api.busy}>
       <PersonMention content={draft.content} mentions={draft.mentions} people={api.people} disabled={api.busy} directoryHref={directoryHref}
         onChange={(content, mentions) => onChange({ ...draft, content, mentions })} />
+      {api.snapshot ? <MoodPicker moods={api.snapshot.moods} selected={draft.moodIds} unknown={draft.unknownMoods} busy={api.busy}
+        onChange={(ids) => set('moodIds', ids)} onAdd={api.addMood}
+        onRemoveUnknown={(name) => set('unknownMoods', draft.unknownMoods.filter((item) => item !== name))} />
+        : <p className="muted" role="status">讀取情緒清單中⋯⋯</p>}
+      <TimeField label="時間（選填）" allowEmpty value={draft.time} onChange={(time) => set('time', time)} />
       {peopleIds.length > 0 && <ul className="selected-people">
         {peopleIds.map((id) => {
           const label = personLabel(api.people.find((person) => person.id === id));
@@ -65,10 +75,11 @@ export function NoteEditor({ draft, api, editing, directoryHref, onChange, onSav
       </div>
     </fieldset>
     <div className="sticky-form-actions">
+      {empty && !hasContent && <p className="msg warn notes-empty" role="alert">寫一句話或選一個情緒。</p>}
       {editing && <button className="link danger" type="button" disabled={api.busy} onClick={onDelete}>刪除</button>}
       <span className="spacer" />
       <button type="button" disabled={api.busy} onClick={onCancel}>取消</button>
-      <button type="submit" className="primary" disabled={api.busy || !api.snapshot || !draft.content.trim()}>儲存</button>
+      <button type="submit" className="primary" disabled={api.busy || !api.snapshot}>儲存</button>
     </div>
   </form>;
 }

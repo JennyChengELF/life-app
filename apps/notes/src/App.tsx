@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react';
-import { addDays, newId, noteDate, noteFocusInRange, notesForPeople, noteWeek, todayKey, type LifeNote, type LifeNoteDraft } from '@life/db';
+import { useEffect, useMemo, useState } from 'react';
+import { addDays, dayMoodShares, MOOD_KINDS, newId, noteDate, noteFocusInRange, notesForPeople, noteTitle, noteWeek, todayKey, toHHmm, type LifeNote, type LifeNoteDraft } from '@life/db';
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { Icon } from '@life/ui/icon';
 import { MoreMenuRow, VersionMenuRow } from '@life/ui/more-menu-row';
-import { MonthCalendar } from '@life/ui/month-calendar';
+import { MonthCalendar, type MonthCalendarDayInfo } from '@life/ui/month-calendar';
 import { PeopleFields, personLabel } from '@life/ui/people-fields';
 import { tagLabel } from '@life/ui/tag-picker';
 import { WeekDateStrip } from '@life/ui/week-date-strip';
+import { MoodSettings } from './MoodSettings';
 import { NoteEditor } from './NoteEditor';
 import { useNotes, type NotesApi } from './useNotes';
 
@@ -31,8 +32,25 @@ function getInitialDate() {
 }
 
 const blank = (date: string): LifeNoteDraft => ({
-  id: newId(), date, content: '', details: '', tagIds: [], mentions: [], linkedPeopleIds: [], dates: [],
+  // （2026-12-30 使用者決定：時間預設帶入新增當下，可改可清空。）
+  id: newId(), date, time: toHHmm(Date.now()), content: '', moodIds: [], unknownMoods: [], details: '', tagIds: [], mentions: [], linkedPeopleIds: [], dates: [],
 });
+
+// （2026-12-30 使用者決定：月曆用一條綠／黃／紅／空白的情緒比例色條。）
+function moodDays(notes: LifeNote[]) {
+  const days = new Map<string, LifeNote[]>();
+  for (const note of notes) days.set(note.date, [...(days.get(note.date) ?? []), note]);
+  return new Map([...days].map(([day, rows]): [string, MonthCalendarDayInfo] => {
+    const shares = dayMoodShares(rows)!;
+    const parts = MOOD_KINDS.filter(({ key }) => shares[key] > 0);
+    const text = parts.map(({ key, label }) => `${label} ${Math.round(shares[key] * 100)}%`).join('、');
+    return [day, {
+      marks: [{ kind: 'meter', segments: parts.map(({ key }) => ({ color: `var(--mood-${key})`, share: shares[key] })) }],
+      label: `${rows.length} 筆隨記，${text || '沒有記心情'}`,
+    }];
+  }));
+}
+
 function noteFromHash() {
   const match = location.hash.match(/^#note\/([0-9A-Z]+)$/i);
   return match?.[1] ?? '';
@@ -48,13 +66,14 @@ export function App() {
   const [all, setAll] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [range, setRange] = useState(() => noteWeek(todayKey()));
-  const [dataPage, setDataPage] = useState(false);
+  const [morePage, setMorePage] = useState<'data' | 'moods' | null>(null);
   const [requested, setRequested] = useState(noteFromHash);
   const [missing, setMissing] = useState(false);
   const [formError, setFormError] = useState('');
   const api = useNotes(tab === 'add' || tab === 'notes' || tab === 'focus' || !!requested ||
-    (tab === 'people' && selected.length > 0) || (tab === 'more' && dataPage));
+    (tab === 'people' && selected.length > 0) || (tab === 'more' && !!morePage));
   const notes = api.snapshot?.notes ?? [];
+  const calendarDays = useMemo(() => moodDays(api.snapshot?.notes ?? []), [api.snapshot]);
 
   const leave = () => !api.busy && (!dirty || confirm('要放棄尚未儲存的隨記嗎？'));
   const reset = (day: string) => {
@@ -92,7 +111,7 @@ export function App() {
     // （2026-12-17 使用者決定：從日曆／隨記切到新增時，沿用所選日期。）
     reset(next === 'add' && tab !== 'notes' ? todayKey() : date);
     setMissing(false);
-    setDataPage(false);
+    setMorePage(null);
     setTab(next);
     window.scrollTo(0, 0);
   };
@@ -150,7 +169,13 @@ export function App() {
               open(note, 'notes');
             }} />
           <NoteEditor key={draft.id} draft={draft} api={api} editing={!!original} directoryHref={directoryHref}
-            onChange={(next) => { setDraft(next); setDirty(true); setFormError(''); }} onSave={() => void save()}
+            onChange={(next) => {
+              // 頁面開著一段時間才開始寫時，時間改用開始填寫的當下。
+              const fresh = !original && !dirty && next.time === draft.time;
+              setDraft(fresh ? { ...next, time: toHHmm(Date.now()) } : next);
+              setDirty(true);
+              setFormError('');
+            }} onSave={() => void save()}
             onCancel={() => { if (leave()) finish(); }} onDelete={() => void remove()} />
         </>}
         {tab === 'notes' && <>
@@ -158,8 +183,7 @@ export function App() {
             <button type="button" aria-pressed={!all} className={!all ? 'primary' : ''} onClick={() => setAll(false)}>按日查看</button>
             <button type="button" aria-pressed={all} className={all ? 'primary' : ''} onClick={() => setAll(true)}>全部隨記</button>
           </div>
-          {!all && <MonthCalendar selected={date} setDate={setDate} dayInfo={(day) =>
-            notes.some((note) => note.date === day) ? { marks: [{ kind: 'dot' }], label: '有隨記' } : null} />}
+          {!all && <MonthCalendar selected={date} setDate={setDate} dayInfo={(day) => calendarDays.get(day) ?? null} />}
           {api.snapshot ? <NoteList heading={all ? '全部隨記' : `${date} 的隨記`} notes={all ? notes : notes.filter((note) => note.date === date)}
             api={api} open={(note) => open(note)} group={all} /> : <LoadState api={api} />}
         </>}
@@ -194,8 +218,10 @@ export function App() {
             ? <FocusList heading="關注事項" notes={notes} start={range.start} end={range.end} open={(note) => open(note)} />
             : <LoadState api={api} />)}
         </>}
-        {tab === 'more' && (dataPage ? <section className="card">
-          <button type="button" className="link" onClick={() => setDataPage(false)}>‹ 返回更多</button>
+        {tab === 'more' && (morePage === 'moods' ? (api.snapshot
+          ? <MoodSettings api={api} moods={api.snapshot.moods} leave={leave} onDirty={setDirty} onBack={() => setMorePage(null)} />
+          : <LoadState api={api} />) : morePage === 'data' ? <section className="card">
+          <button type="button" className="link" onClick={() => setMorePage(null)}>‹ 返回更多</button>
           <h2>資料與試算表</h2>
           {api.local ? <p>本機測試模式，資料存在這個瀏覽器。</p> : api.fileUrl
             ? <a className="btn" href={api.fileUrl} target="_blank" rel="noreferrer">開啟「生活APP－生活隨記」試算表 ↗</a>
@@ -204,7 +230,9 @@ export function App() {
         </section> : <section>
           <h2>更多</h2>
           <div className="app-menu-rows">
-            <MoreMenuRow icon="clipboard" title="資料與試算表" detail="開啟試算表與查看資料問題" onClick={() => setDataPage(true)} />
+            <MoreMenuRow icon="settings" title="情緒設定" detail="新增、改名、改分類、排序與停用" onClick={() => setMorePage('moods')} />
+            <MoreMenuRow icon="clipboard" title="資料與試算表" warn={!!api.snapshot?.issues.length}
+              detail={api.snapshot?.issues.length ? `有 ${api.snapshot.issues.length} 筆資料需要補齊` : '開啟試算表與查看資料問題'} onClick={() => setMorePage('data')} />
             <VersionMenuRow />
           </div>
         </section>)}
@@ -235,7 +263,11 @@ function NoteList({ heading, notes, api, open, group }: {
     {[...groups].map(([day, rows]) => <section key={day}>
       {day && <h3>{day}</h3>}
       <ul className="notes-list">{rows.map((note) => <li key={note.id}>
-        <button type="button" className="link note-content" onClick={() => open(note)}>{note.content}</button>
+        <button type="button" className="link note-content" onClick={() => open(note)}>
+          {note.time && <span className="note-time">{note.time}</span>}{noteTitle(note)}</button>
+        {note.content.trim() && note.moods.length > 0 && <span className="note-moods">{note.moods.map((mood) =>
+          <span key={mood.id} className={`note-mood mood-${mood.kind}`}>{mood.name}</span>)}</span>}
+        {note.unknownMoods.length > 0 && <small className="warn-text">情緒清單裡找不到「{note.unknownMoods.join('」「')}」，請點開修改。</small>}
         {note.details && <small>{note.details}</small>}
         {note.peopleIds.length > 0 && <small>{note.peopleIds.map((id) =>
           personLabel(api.people.find((person) => person.id === id))).join('、')}</small>}
@@ -254,11 +286,11 @@ function FocusList({ heading, notes, start, end, open }: {
     <h2>{heading}</h2>
     {!results.length && <p className="muted">這段日期沒有關注事項。</p>}
     <ul className="notes-list">{results.map(({ note, date }) => <li key={`${note.id}/${date.id}`}>
-      <button type="button" className="link note-content" onClick={() => open(note)}>{date.focusText || note.content}</button>
+      <button type="button" className="link note-content" onClick={() => open(note)}>{date.focusText || noteTitle(note)}</button>
       <small>{date.startDate}{date.endDate && date.endDate !== date.startDate && ` ～ ${date.endDate}`}
         {date.originalDateText && `（${date.originalDateText}）`}
         {date.endDate && date.startDate < today && today <= date.endDate && ' ・ 進行中'}</small>
-      {date.focusText && <small className="note-content">{note.content}</small>}
+      {date.focusText && <small className="note-content">{noteTitle(note)}</small>}
     </li>)}</ul>
   </section>;
 }

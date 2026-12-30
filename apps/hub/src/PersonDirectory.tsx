@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   editHash, fmtMoney, formatLunarAnniversary, newId, PERSON_ANNIVERSARY_FIELDS, personDirectoryDraft, personRelatedCalendar, personRelatedMoney,
-  type LifeNote, type PersonDirectoryDraft, type PersonDirectorySnapshot, type PersonMoneyRow, type PersonRelationEndpoint,
+  noteTitle, type LifeNote, type PersonDirectoryDraft, type PersonDirectorySnapshot, type PersonMoneyRow, type PersonRelationEndpoint,
 } from '@life/db';
 import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
 import { PersonEditor } from './PersonEditor';
@@ -192,7 +192,7 @@ function RelatedNotes({ load, personId, people, recordHref }: {
   if (!notes) return <p className="muted" role="status">讀取相關隨記中⋯⋯</p>;
   if (!notes.length) return <p className="muted">目前沒有相關隨記。</p>;
   return <ul className="person-records">{notes.map((note) => <li key={note.id}>
-    <a href={recordHref('notes', `#note/${encodeURIComponent(note.id)}`, note.date)}>{note.content}</a>
+    <a href={recordHref('notes', `#note/${encodeURIComponent(note.id)}`, note.date)}>{noteTitle(note)}</a>
     <small>{note.date}{note.peopleIds.length > 0 && ` ・ ${note.peopleIds.map((id) =>
       people.find((person) => person.id === id)?.nickname ?? '找不到的人物').join('、')}`}</small>
     {note.details && <small>{note.details}</small>}

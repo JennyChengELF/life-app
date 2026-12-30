@@ -18,3 +18,28 @@
 @media (max-width: 380px) {
   .note-dates { grid-template-columns: 1fr; }
 }
+
+/* （2026-12-30 使用者決定：情緒按鈕與月曆色條同色，正向綠、中性黃、負向紅。） */
+:root { --mood-positive: var(--ok); --mood-neutral: #e0b020; --mood-negative: var(--danger); }
+.mood-positive { --mood: var(--mood-positive); --mood-text: #fff; --mood-soft: var(--ok-soft); }
+.mood-neutral { --mood: var(--mood-neutral); --mood-text: #2b2100; --mood-soft: var(--warn-soft); }
+.mood-negative { --mood: var(--mood-negative); --mood-text: #fff; --mood-soft: var(--danger-soft); }
+.mood-picker { display: grid; gap: 8px; margin: 10px 0; }
+.mood-title { color: var(--muted); font-size: .85rem; }
+.mood-row { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); gap: 4px 8px; }
+.mood-row .field-help { grid-column: 2; margin: 0; }
+.mood-kind { padding-top: 9px; color: var(--muted); font-size: .85rem; }
+.mood-row .chips > .chip.active { background: var(--mood); border-color: var(--mood); color: var(--mood-text); }
+.mood-add { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.mood-add input { width: 8rem; min-height: 40px; }
+.notes-empty { flex-basis: 100%; margin: 0; }
+.note-time { margin-right: .75em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.note-moods { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.note-mood { padding: 1px 9px; border: 1px solid var(--mood); border-radius: 999px; background: var(--mood-soft); color: var(--text); font-size: .8rem; }
+.warn-text { color: var(--warn); }
+.mood-form { border: 0; margin: 0; padding: 0; min-width: 0; }
+.mood-archive { display: flex; align-items: center; gap: 8px; margin: 14px 0 6px; }
+.mood-archive input { width: auto; }
+.mood-heading { flex: 1; margin: 0; padding-left: 8px; border-left: 4px solid var(--mood); }
+.notes-list .mood-setting { display: flex; align-items: center; gap: 6px; }
+.mood-setting > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }

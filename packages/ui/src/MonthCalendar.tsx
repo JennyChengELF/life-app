@@ -12,7 +12,9 @@ export interface MonthCalendarMark {
   color?: string;
   textColor?: string;
   label?: string;
-  kind?: 'dot' | 'bar' | 'text' | 'badge' | 'ring';
+  kind?: 'dot' | 'bar' | 'text' | 'badge' | 'ring' | 'meter';
+  /** meter 的各段顏色與比例（合計不超過 1）；剩下的部分留白，只有外框。 */
+  segments?: { color: string; share: number }[];
   /** bar 的完成比例（0～1）；未提供時維持固定寬度。 */
   progress?: number;
   /** bar 內的短文字，例如喝水達標的 ✓。 */
@@ -26,6 +28,16 @@ export interface MonthCalendarDayInfo {
   label?: string;
   /** 行事曆可用來標示台灣休假日紅字與補班日。 */
   tone?: 'holiday' | 'workday';
+}
+
+function meterFill(segments: { color: string; share: number }[]) {
+  let position = 0;
+  const stops = segments.filter(({ share }) => share > 0).map(({ color, share }) => {
+    const start = position;
+    position += share * 100;
+    return `${color} ${start}% ${position}%`;
+  });
+  return `linear-gradient(to right, ${[...stops, `transparent ${position}% 100%`].join(', ')})`;
 }
 
 const monthOf = (date: string) => date.slice(0, 7);
@@ -161,9 +173,9 @@ export function MonthCalendar({
                 {marks.map((mark, index) => (
                   <i
                     key={`${mark.label ?? mark.color ?? 'mark'}-${index}`}
-                    className={`${mark.kind === 'bar' ? 'bar' : mark.kind === 'text' ? 'text' : mark.kind === 'badge' ? 'badge' : mark.kind === 'ring' ? 'ring' : 'dot'}${mark.dashed ? ' dashed' : ''}`}
+                    className={`${mark.kind === 'bar' ? 'bar' : mark.kind === 'text' ? 'text' : mark.kind === 'badge' ? 'badge' : mark.kind === 'ring' ? 'ring' : mark.kind === 'meter' ? 'meter' : 'dot'}${mark.dashed ? ' dashed' : ''}`}
                     style={{
-                      '--mark-color': mark.color ?? 'var(--accent)',
+                      '--mark-color': mark.segments ? meterFill(mark.segments) : mark.color ?? 'var(--accent)',
                       ...(mark.textColor ? { color: mark.textColor } : {}),
                       ...(mark.progress == null ? {} : { width: `${Math.max(8, Math.min(100, mark.progress * 100))}%` }),
                     } as CSSProperties}

@@ -43,7 +43,8 @@
 // 44：股票抽籤；標的可不納入一般投資統計，中籤買進記下所屬抽籤（2026-12-29）
 // 45：標的可指定股利入帳帳戶（2026-12-29）
 // 46：共用人物可記認識日期（2026-12-30）
-export const SCHEMA_VERSION = 46;
+// 47：生活隨記可記時間與情緒，新增情緒清單（2026-12-30）
+export const SCHEMA_VERSION = 47;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -191,13 +192,26 @@ export const TABLES = {
     ],
   },
   lifeNotes: {
-    file: 'notes', description: '一筆隨記一列。直接補登可填 date 和 content，回 APP 重新整理。',
+    file: 'notes', description: '一筆隨記一列。直接補登填 date，再填 content 或 moods 其中一項，回 APP 重新整理。',
     columns: [
       { name: 'date', type: 'date', label: '記下或發生的日期（必填）' },
-      { name: 'content', type: 'text', label: '隨記內容（必填）' },
+      { name: 'content', type: 'text', label: '隨記內容（有填情緒時可空白）' },
       { name: 'details', type: 'text', label: '補充（選填）' },
       { name: 'tagIds', type: 'text', label: '共用標籤編號，以逗號分隔（選填）' },
       { name: 'createdVia', type: 'text', label: '輸入來源（notes 或 sheet）' },
+      ...systemCols,
+      { name: 'time', type: 'text', label: '時間（選填，24 小時，如 14:30）' },
+      { name: 'moods', type: 'text', label: '情緒（選填；填情緒清單裡的名稱，多個用頓號或逗號分開，例：開心、滿足）' },
+    ],
+  },
+  lifeNoteMoods: {
+    file: 'notes', description: '情緒清單，一列一種情緒。改名請在 APP 的「更多 → 情緒設定」，舊紀錄才會跟著改。',
+    columns: [
+      { name: 'name', type: 'text', label: '情緒名稱（必填，不可重複）' },
+      { name: 'kind', type: 'text', label: '分類（正向／中性／負向）' },
+      { name: 'sort', type: 'number', label: '同分類內的排序（選填，數字越小越前面）' },
+      { name: 'archived', type: 'bool', label: '停用（TRUE = 新增時不出現，舊紀錄保留）' },
+      { name: 'formerNames', type: 'text', label: '改名前的名稱（APP 維護）' },
       ...systemCols,
     ],
   },

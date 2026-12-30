@@ -143,9 +143,15 @@ export function useHub() {
   }, [hubStore]);
 
   const loadPeople = useCallback(() => directory.load(), [directory]);
+  const notesReady = useRef(false);
   // （2026-12-13 使用者決定：只有人物詳情切到相關隨記，才按需讀取該人的隨記。）
   const loadPersonNotes = useCallback(async (personId: string) => {
-    if (backend instanceof SheetsBackend && !await backend.openExisting('notes')) return [];
+    if (backend instanceof SheetsBackend && !notesReady.current) {
+      if (!await backend.openExisting('notes')) return [];
+      // 改版後先開綜合時，補上隨記還沒建立的工作表與欄位，才能讀取。
+      await backend.init(['notes']);
+      notesReady.current = true;
+    }
     return (await new LifeNoteStore(backend).load({ peopleIds: [personId] })).notes;
   }, [backend]);
   const savePerson = useCallback(async (draft: PersonDirectoryDraft, original: PersonDirectoryDraft | null) => {
