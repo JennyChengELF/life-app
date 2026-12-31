@@ -1,5 +1,5 @@
 import { useEffect, useMemo, type CSSProperties } from 'react';
-import { calendarParentKey, eventExpenses, expenseEventKeys, fmtMoney, todayKey, txnTitle,
+import { calendarParentKey, eventExpenses, expenseEventKeys, expenseEventTagIds, fmtMoney, todayKey, txnTitle,
   type CalendarEvent, type CalendarSnapshot, type CurrencyAmount, type EventExpenseRow } from '@life/db';
 import { Icon } from '@life/ui/icon';
 import type { CalendarApi } from './useCalendar';
@@ -36,7 +36,7 @@ export function EventExpenses({ api, snap, event }: { api: CalendarApi; snap: Ca
 
   return <div className="itinerary event-expenses">
     <div className="section-head"><h3>花費</h3>
-      {event.status !== 'cancelled' && <a className="link" href={moneyUrl('new', { event: key, date: entryDate(event), tags: (event.tagIds ?? []).join(',') })}>
+      {event.status !== 'cancelled' && <a className="link" href={moneyUrl('new', { event: key, date: entryDate(event), tags: expenseEventTagIds(snap, key).join(',') })}>
         <Icon name="plus" size={16} /> 記一筆</a>}
     </div>
     {!result ? expenses.error

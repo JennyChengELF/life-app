@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addTestCategories } from './helpers';
 import {
-  calendarParentKey, CalendarStore, copyTxnForm, emptyForm, eventExpenses, expandCalendarEvents, expenseEventKeys, expenseEventOptions,
+  calendarParentKey, CalendarStore, copyTxnForm, emptyForm, eventExpenses, expandCalendarEvents, expenseEventKeys, expenseEventOptions, expenseEventTagIds, switchEventTags,
   feeTxnFrom, findExpenseEvent, formToTxn, installmentTxns, LocalBackend, memoryStorage, MoneyStore, parseDateTimeText, shiftExpenseKey, txnToForm,
   type CalendarEventInput, type CalendarRecurrence, type EntryForm,
 } from '../src';
@@ -37,6 +37,23 @@ describe('行程與記帳連結', () => {
     const snap = await calendar.load();
     expect(expenseEventOptions(snap, '2026-12-21').map(({ key, child }) => [key, child])).toEqual([[trip, false], [child, true], [dinner, false]]);
     expect(expenseEventOptions(snap, '2026-12-25')).toEqual([]);
+  });
+
+  it('選細項帶入細項與主行程的標籤；改選時只移除自動帶入的', async () => {
+    const trip = await addEvent(day('東京', '2026-12-20', '2026-12-24', { tagIds: ['tokyo'] }));
+    const child = await addEvent(day('迪士尼', '2026-12-21', undefined, { parentEventId: trip, tagIds: ['fun'] }));
+    const bare = await addEvent(day('午餐', '2026-12-21', undefined, { parentEventId: trip, tagIds: [] }));
+    const snap = await calendar.load();
+    expect(expenseEventTagIds(snap, child)).toEqual(['fun', 'tokyo']);
+    expect(expenseEventTagIds(snap, bare)).toEqual(['tokyo']);
+    expect(expenseEventTagIds(snap, null)).toEqual([]);
+    const first = switchEventTags(['food'], [], ['tokyo']);
+    expect(first).toEqual({ tagIds: ['food', 'tokyo'], auto: ['tokyo'] });
+    expect(switchEventTags(first.tagIds, first.auto, ['mei'])).toEqual({ tagIds: ['food', 'mei'], auto: ['mei'] });
+    expect(switchEventTags(first.tagIds, first.auto, [])).toEqual({ tagIds: ['food'], auto: [] });
+    // 選行程前就自己加的同名標籤，改選後仍保留。
+    const own = switchEventTags(['tokyo'], [], ['tokyo']);
+    expect(switchEventTags(own.tagIds, own.auto, []).tagIds).toEqual(['tokyo']);
   });
 
   it('連結可存檔、修改與取消；複製不帶連結，手續費與分期帶連結', async () => {

@@ -156,7 +156,7 @@ export function App() {
     else setFromHome(!new URLSearchParams(location.search).has('fromInvest'));
     if (!pending.id) {
       const form = emptyForm('支出', startOfDay(requestedDate()));
-      const tagIds = event?.tagIds.filter((id) => api.snap!.sharedTags.some((tag) => tag.id === id)) ?? [];
+      const tagIds = event?.tagIds.filter((id) => api.snap!.sharedTags.some((tag) => tag.id === id && !tag.archived)) ?? [];
       return edit({ form: event ? { ...form, calendarEventId: event.key, tagIds } : form });
     }
     const t = api.snap.txns.find((x) => x.id === pending.id);

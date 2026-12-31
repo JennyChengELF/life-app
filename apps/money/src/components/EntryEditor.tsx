@@ -43,6 +43,8 @@ import {
   isLotteryMoney,
   frequentMoneyPeople,
   findExpenseEvent,
+  expenseEventTagIds,
+  switchEventTags,
 } from '@life/db';
 import type { Editing } from '../App';
 import type { MoneyApi } from '../useMoney';
@@ -243,6 +245,17 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
   // 手續費跟著原消費、投資產生的交易由投資管理，不另選行程。
   const canLinkEvent = (f.mode === '支出' || f.mode === '收入') && !txn?.feeFor && !txn?.investmentGenerated;
   const calendar = useCalendarSnapshot(api, canLinkEvent);
+  /** 行程自動帶入的標籤；null = 還沒改選過，從打開表單時的行程與標籤推算。 */
+  const [autoTags, setAutoTags] = useState<string[] | null>(null);
+  const chooseEvent = (calendarEventId: string | null) => {
+    const tagsOf = (key: string | null | undefined) => calendar.snapshot ? expenseEventTagIds(calendar.snapshot, key) : [];
+    const first = JSON.parse(initialForm) as EntryForm;
+    const auto = autoTags ?? tagsOf(first.calendarEventId).filter((id) => first.tagIds.includes(id));
+    const next = tagsOf(calendarEventId).filter((id) => snap.sharedTags.some((tag) => tag.id === id && !tag.archived));
+    const result = switchEventTags(f.tagIds, auto, next);
+    setAutoTags(result.auto);
+    set({ calendarEventId, tagIds: result.tagIds });
+  };
   // （2026-12-31 使用者決定：行程同行者排在人選最前面，由使用者點選，不自動平分。）
   const frequentPeople = useMemo(() => {
     const event = canLinkEvent && calendar.snapshot ? findExpenseEvent(calendar.snapshot, f.calendarEventId) : undefined;
@@ -1037,8 +1050,8 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
               ))}
             </div>
           )}
-          {canLinkEvent && <EventField calendar={calendar} date={entryDate} value={f.calendarEventId ?? null} onChange={(calendarEventId) => set({ calendarEventId })} />}
-          <TagPicker tags={snap.sharedTags} selected={f.tagIds} busy={api.busy} onChange={(tagIds) => set({ tagIds })} onAdd={(name) => api.run((store) => store.addTag(name))} />
+          {canLinkEvent && <EventField calendar={calendar} date={entryDate} value={f.calendarEventId ?? null} onChange={chooseEvent} />}
+          <TagPicker tags={snap.sharedTags} selected={f.tagIds} busy={api.busy} onChange={(tagIds) => { setAutoTags((old) => old && old.filter((id) => tagIds.includes(id))); set({ tagIds }); }} onAdd={(name) => api.run((store) => store.addTag(name))} />
           {f.rewardFor && <p className="hint">回饋來源 {rewardSource && onEdit ? <button type="button" className="link" onClick={() => switchEntry({ form: txnToForm(rewardSource), txn: rewardSource })}>{rewardSource.date}・{txnTitle(rewardSource)}{rewardSource.store ? `・${rewardSource.store}` : ''}</button> : '原消費已移除'}</p>}
           {txn && onEdit && txn.lines.some((l) => l.kind === '支出' && l.amount > 0) && (
             <div className="subbox">

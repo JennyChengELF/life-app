@@ -38,6 +38,21 @@ export function expenseEventOptions(snapshot: CalendarSnapshot, date: string): {
     .flatMap((event) => [option(event, false), ...under(calendarParentKey(event)).map((child) => option(child, true))]);
 }
 
+/** 選行程時帶入記帳的標籤。（2026-12-31 使用者決定 #94：選細項時，細項自己的標籤加上主行程的標籤。） */
+export function expenseEventTagIds(snapshot: CalendarSnapshot, key: string | null | undefined): string[] {
+  const event = findExpenseEvent(snapshot, key);
+  if (!event) return [];
+  const parent = event.parentEventId ? findCalendarParent(snapshot, event.parentEventId) : undefined;
+  return [...new Set([...(event.tagIds ?? []), ...(parent?.tagIds ?? [])])];
+}
+
+/** 改選行程：移除先前自動帶入的標籤，自己加的保留，再帶入新行程的標籤。（2026-12-31 使用者決定 #94） */
+export function switchEventTags(selected: string[], auto: string[], next: string[]) {
+  const kept = selected.filter((id) => !auto.includes(id));
+  const added = next.filter((id) => !kept.includes(id));
+  return { tagIds: [...kept, ...added], auto: added };
+}
+
 /** 重複行程整批改期或分段後，原連結編號對應的新編號；不受影響時回傳 null。 */
 export function shiftExpenseKey(key: string | null | undefined, { from, to, delta, since, start }: RecurrenceShift): string | null {
   const date = key === from ? start : key?.startsWith(`repeat:${from}:`) ? key.slice(-10) : null;
