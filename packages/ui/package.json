@@ -15,6 +15,7 @@
     "./time-field": "./src/TimeField.tsx",
     "./date-time-field": "./src/DateTimeField.tsx",
     "./calendar-reminder-list": "./src/CalendarReminderList.tsx",
+    "./expense-summary": "./src/ExpenseSummary.tsx",
     "./tag-picker": "./src/TagPicker.tsx",
     "./people-fields": "./src/PeopleFields.tsx",
     "./person-mention": "./src/PersonMention.tsx",

@@ -5,11 +5,12 @@ import { LIFE_APPS, resolveAppOrder, type LifeAppKey } from '@life/ui/app-switch
 import { VersionMenuRow } from '@life/ui/more-menu-row';
 import { PersonDirectory, type PersonRecordHref } from './PersonDirectory';
 import { OrganizationDirectory, type OrganizationRecordHref } from './OrganizationDirectory';
+import { isTagHash, TagDirectory } from './TagDirectory';
 import type { useHub } from './useHub';
 
 type Hub = ReturnType<typeof useHub>;
 export type EditState = 'clean' | 'dirty' | 'saving';
-type Page = 'data' | 'settings' | 'order' | 'people' | 'organizations';
+type Page = 'data' | 'settings' | 'order' | 'people' | 'organizations' | 'tags';
 
 const PAGES: Record<Page, { label: string; icon: IconName }> = {
   settings: { label: '首頁設定', icon: 'settings' },
@@ -17,6 +18,7 @@ const PAGES: Record<Page, { label: string; icon: IconName }> = {
   // （2026-12-14 使用者決定：入口及頁面標題使用「人際關係清單」。）
   people: { label: '人際關係清單', icon: 'user' },
   organizations: { label: '店家／機構清單', icon: 'home' },
+  tags: { label: '標籤清單', icon: 'tag' },
   data: { label: '資料與試算表', icon: 'clipboard' },
 };
 
@@ -28,7 +30,7 @@ export function HubMore({ hub, timelineKinds, appOrder, canLeave, onEditState, r
   onEditState: (state: EditState) => void;
   recordHref: PersonRecordHref & OrganizationRecordHref;
 }) {
-  const [page, setPage] = useState<Page | null>(() => location.hash === '#people' ? 'people' : location.hash === '#organizations' ? 'organizations' : null);
+  const [page, setPage] = useState<Page | null>(() => location.hash === '#people' ? 'people' : location.hash === '#organizations' ? 'organizations' : isTagHash(location.hash) ? 'tags' : null);
   if (!page) return (
     <section className="hub-more-menu">
       <h2>更多</h2>
@@ -58,6 +60,7 @@ export function HubMore({ hub, timelineKinds, appOrder, canLeave, onEditState, r
       {page === 'settings' && <TimelineSettings kinds={timelineKinds} save={hub.saveTimelineKinds} onEditState={onEditState} />}
       {page === 'order' && <AppOrderSettings order={appOrder} save={hub.saveAppOrder} onEditState={onEditState} />}
       {page === 'people' && <PersonDirectory hub={hub} canLeave={canLeave} onEditState={onEditState} recordHref={recordHref} />}
+      {page === 'tags' && <TagDirectory hub={hub} recordHref={recordHref} />}
       {page === 'organizations' && <OrganizationDirectory hub={hub} canLeave={canLeave} onEditState={onEditState} recordHref={recordHref} />}
     </section>
   );

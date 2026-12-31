@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addTestCategories } from './helpers';
 import {
-  calendarParentKey, CalendarStore, copyTxnForm, emptyForm, eventExpenses, expandCalendarEvents, expenseEventKeys, expenseEventOptions, expenseEventTagIds, switchEventTags,
+  calendarParentKey, CalendarStore, copyTxnForm, emptyForm, eventExpenses, expandCalendarEvents, expenseEventKeys, expenseEventOptions, expenseEventTagIds, switchEventTags, tagEvents, tagExpenses,
   feeTxnFrom, findExpenseEvent, formToTxn, installmentTxns, LocalBackend, memoryStorage, MoneyStore, parseDateTimeText, shiftExpenseKey, txnToForm,
   type CalendarEventInput, type CalendarRecurrence, type EntryForm,
 } from '../src';
@@ -115,6 +115,36 @@ describe('行程與記帳連結', () => {
     await money.saveTxn({ ...formToTxn(txnToForm(purchase)), calendarEventId: null }, purchase);
     ledger = await money.load();
     expect(eventExpenses(ledger, new Set(['e1'])).rows).toEqual([]);
+  });
+});
+
+describe('標籤彙總', () => {
+  it('花費本身或行程有標籤都計入，只算一次；細項跟主行程；已取消行程不列出但花費計入', async () => {
+    const trip = await addEvent(day('東京', '2026-12-20', '2026-12-24', { tagIds: ['tokyo'] }));
+    const child = await addEvent(day('迪士尼', '2026-12-21', undefined, { parentEventId: trip, tagIds: [] }));
+    const cancelled = await addEvent(day('取消的展覽', '2026-12-22', undefined, { tagIds: ['tokyo'], status: 'cancelled' }));
+    await addEvent(day('別的', '2026-12-22'));
+    await spend({ cats: cat(100), tagIds: ['tokyo'], calendarEventId: trip });
+    await spend({ cats: cat(200), calendarEventId: child });
+    await spend({ cats: cat(400), tagIds: ['tokyo'] }, '2026-11-05');
+    await spend({ cats: cat(800), calendarEventId: cancelled });
+    await spend({ cats: cat(5000), tagIds: ['other'] });
+    const snap = await calendar.load(), ledger = await money.load();
+    expect(tagEvents(snap, 'tokyo').map((event) => event.id)).toEqual([child, trip]);
+    expect(tagExpenses(ledger, snap, 'tokyo')).toMatchObject({ twd: 1500, rows: { length: 4 } });
+    expect(tagExpenses(ledger, null, 'tokyo').twd).toBe(500);
+    expect(tagExpenses(ledger, snap, 'tokyo', { from: '2026-12-01', to: '' }).twd).toBe(1100);
+    expect(tagEvents(snap, 'tokyo', { from: '2026-12-22', to: '' }).map((event) => event.id)).toEqual([trip]);
+  });
+
+  it('重複行程合併成一筆，依日期範圍判斷，各次花費計入', async () => {
+    const id = await addEvent(day('瑜伽', '2026-12-07', undefined, { tagIds: ['gym'], recurrence: { frequency: 'weekly', interval: 1, weekDays: [1], end: 'never' } }));
+    await spend({ cats: cat(300), calendarEventId: `repeat:${id}:2026-12-14` });
+    const snap = await calendar.load();
+    expect(tagEvents(snap, 'gym').map((event) => event.id)).toEqual([id]);
+    expect(tagEvents(snap, 'gym', { from: '2026-12-15', to: '2026-12-20' })).toEqual([]);
+    expect(tagEvents(snap, 'gym', { from: '2027-02-01', to: '' })).toHaveLength(1);
+    expect(tagExpenses(await money.load(), snap, 'gym').twd).toBe(300);
   });
 });
 

@@ -1,5 +1,6 @@
 import { addDateDays, calendarParentKey, dateDiffDays, eventOnDate, expandCalendarEvents, findCalendarParent, sortCalendarEvents,
   type CalendarEvent, type CalendarSnapshot, type RecurrenceShift } from './calendar';
+import { calendarRecurrenceDates } from './calendar-recurrence';
 import { debtAllocatedAmounts } from './debt-repayment';
 import { roundMoney, settlementsByAdvance, topCategory, txnCurrency, txnDebtLines, txnMyNet, txnReportCurrency, txnReportLines, txnToForm,
   type MoneySnapshot, type Txn } from './money';
@@ -87,7 +88,58 @@ const add = (sums: Map<string, number>, key: string, amount: number) => sums.set
  * 行程花費合計。（2026-12-31 使用者決定 #39：加總每筆已有的台幣金額；沒有台幣金額的不計入並另列；
  * 預估計入並標示；回饋不扣除；未結清的外幣欠款維持原幣。）還款、轉帳與繳卡費不計入。
  */
-export function eventExpenses(snap: Pick<MoneySnapshot, 'txns' | 'accounts'>, keys: ReadonlySet<string>) {
+export function eventExpenses(snap: ExpenseLedger, keys: ReadonlySet<string>) {
+  return summarizeExpenses(snap, (txn, byId) => {
+    const key = linkedKey(txn, byId);
+    return !!key && keys.has(key);
+  });
+}
+
+type ExpenseLedger = Pick<MoneySnapshot, 'txns' | 'accounts'>;
+/** 日期範圍，空白 = 不限。 */
+export interface TagRange { from: string; to: string }
+
+/**
+ * 標籤的花費合計（#36）。（2026-12-31 使用者決定：花費本身有標籤，或連到有標籤的行程都計入，同一筆只算一次；
+ * 主行程有標籤時，細項的花費也列入。）已取消行程的花費仍計入；換算規則和行程花費相同。
+ */
+export function tagExpenses(snap: ExpenseLedger, calendar: CalendarSnapshot | null, tagId: string, { from, to }: TagRange = { from: '', to: '' }) {
+  const events = new Map<string, boolean>();
+  const tagged = (txn: Txn) => {
+    if (txn.tagIds.includes(tagId)) return true;
+    const key = txn.calendarEventId;
+    if (!key || !calendar) return false;
+    if (!events.has(key)) events.set(key, expenseEventTagIds(calendar, key).includes(tagId));
+    return events.get(key)!;
+  };
+  return summarizeExpenses(snap, (txn, byId) => {
+    if ((from && txn.date < from) || (to && txn.date > to)) return false;
+    const fee = txn.feeFor ? byId.get(txn.feeFor) : undefined;
+    if (fee) return tagged(fee);
+    const purchase = txn.rewardFor ? byId.get(txn.rewardFor) : undefined;
+    return tagged(txn) || (!!purchase && tagged(purchase));
+  });
+}
+
+/** 有這個標籤的行程（含主行程有標籤的細項），新的在前；重複行程合併成一筆，不列已取消與系統行程。 */
+export function tagEvents(calendar: CalendarSnapshot, tagId: string, { from, to }: TagRange = { from: '', to: '' }): CalendarEvent[] {
+  const has = (event: CalendarEvent) => event.status === 'scheduled' && !event.systemSource && (event.tagIds?.includes(tagId)
+    || (!!event.parentEventId && !!findCalendarParent(calendar, event.parentEventId)?.tagIds?.includes(tagId)));
+  const masters = calendar.recurrenceMasters.filter(has);
+  const series = new Set(masters.map((master) => master.id));
+  const events = calendar.events.filter((event) => has(event) && !(event.recurrenceParentId && series.has(event.recurrenceParentId))
+    && (!from || event.endDate >= from) && (!to || event.startDate <= to));
+  const recurring = masters.filter((master) => {
+    if (!from && !to) return true;
+    const start = from ? addDateDays(from, -dateDiffDays(master.startDate, master.endDate)) : master.startDate;
+    const first = start > master.startDate ? start : master.startDate;
+    // 只選開始日時，往後看 10 年內還有沒有下一次。
+    return calendarRecurrenceDates(master.recurrence!, master.startDate, first, to || addDateDays(first, 3660)).length > 0;
+  });
+  return [...events, ...recurring].sort((a, b) => b.startDate.localeCompare(a.startDate) || (a.startTime ?? '').localeCompare(b.startTime ?? ''));
+}
+
+function summarizeExpenses(snap: ExpenseLedger, include: (txn: Txn, byId: Map<string, Txn>) => boolean) {
   const byId = new Map(snap.txns.map((txn) => [txn.id, txn]));
   const rows: EventExpenseRow[] = [];
   const own = new Map<string, number>(), paid = new Map<string, number>(), rewards = new Map<string, number>(), income = new Map<string, number>();
@@ -98,8 +150,7 @@ export function eventExpenses(snap: Pick<MoneySnapshot, 'txns' | 'accounts'>, ke
   let twd = 0, paidTwd = 0, estimatedTwd = 0, discountTwd = 0;
 
   for (const txn of snap.txns) {
-    const key = linkedKey(txn, byId);
-    if (!key || !keys.has(key)) continue;
+    if (!include(txn, byId)) continue;
     const { mode } = txnToForm(txn);
     if (mode !== '支出' && mode !== '收入') continue;
     const currency = txnCurrency(txn, snap.accounts);
@@ -157,4 +208,4 @@ export function eventExpenses(snap: Pick<MoneySnapshot, 'txns' | 'accounts'>, ke
   };
 }
 
-export type EventExpenses = ReturnType<typeof eventExpenses>;
+export type EventExpenses = ReturnType<typeof summarizeExpenses>;

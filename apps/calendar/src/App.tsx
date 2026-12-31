@@ -22,6 +22,7 @@ import {
   calendarParentKey,
   canParentCalendarEvent,
   findCalendarParent,
+  findExpenseEvent,
   calendarRecurrenceEndText,
   calendarRecurrenceText,
   calendarReminderLabel,
@@ -202,7 +203,8 @@ export function App() {
   const openedId = open?.kind === 'detail' ? open.id : open?.kind === 'form' ? open.eventId : open?.kind === 'move-child' ? open.eventId : open?.kind === 'join-trip' ? open.parentId : null;
   const anniversaryDate = openedId?.startsWith('anniversary:') ? openedId.slice(-10) : null;
   const openedEvent = openedId ? expandedEvents.find((e) => e.id === openedId)
-    ?? findCalendarParent(snap, openedId)
+    // 其他 APP 連來的整組重複行程，打開第一次。
+    ?? findExpenseEvent(snap, openedId)
     ?? (anniversaryDate ? expandPersonAnniversaries(snap, anniversaryDate, anniversaryDate).find((e) => e.id === openedId) : undefined)
     ?? null : null;
 
@@ -885,11 +887,14 @@ function EventPeople({ event, snap }: { event: CalendarEvent; snap: CalendarSnap
   </div>;
 }
 
+/** 綜合的標籤彙總頁。（2026-12-31 使用者決定 #36：行程詳細頁的標籤可點過去。） */
+const tagUrl = (id: string) => `${HOME_URL}${new URLSearchParams(location.search).has('local') ? '?local' : ''}#tag/${encodeURIComponent(id)}`;
+
 function EventTags({ event, snap }: { event: CalendarEvent; snap: CalendarSnapshot }) {
   if (!event.tagIds?.length) return null;
   return <div className="note-block">
     <b>共用標籤</b>
-    <ul className="shared-tag-chips">{event.tagIds.map((id) => <li key={id}>{tagLabel(snap.sharedTags, id)}</li>)}</ul>
+    <ul className="shared-tag-chips">{event.tagIds.map((id) => <li key={id}><a href={tagUrl(id)}>{tagLabel(snap.sharedTags, id)}</a></li>)}</ul>
   </div>;
 }
 

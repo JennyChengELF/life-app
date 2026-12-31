@@ -7,6 +7,7 @@ import { AppSwitcher } from '@life/ui/app-switcher';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
 import { CalendarReminderList } from '@life/ui/calendar-reminder-list';
 import { useHub } from './useHub';
+import { isTagHash } from './TagDirectory';
 import { HubMore, type EditState } from './HubMore';
 import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
 
@@ -44,7 +45,7 @@ function requestedDate() {
 export function App() {
   const hub = useHub();
   const [date, setDate] = useState(requestedDate);
-  const [tab, setTab] = useState<Tab>(() => ['#people', '#organizations'].includes(location.hash) ? 'more' : 'home');
+  const [tab, setTab] = useState<Tab>(() => ['#people', '#organizations'].includes(location.hash) || isTagHash(location.hash) ? 'more' : 'home');
   const [editState, setEditState] = useState<EditState>('clean');
   const canLeave = () => editState !== 'saving' &&
     (editState === 'clean' || confirm('有尚未儲存的設定，確定要離開？'));
