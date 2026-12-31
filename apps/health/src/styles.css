@@ -152,6 +152,10 @@ button.full { width: 100%; margin-bottom: 12px; }
 .lab-comparison-result { display: flex; flex-direction: column; align-items: flex-start; white-space: normal; padding: 3px; }
 .lab-stat-tabs { margin-block: 12px; }
 .lab-stat-tabs button { flex: 1; min-height: 44px; }
+.lab-trend-picker .field { margin-bottom: 8px; }
+.lab-trend-picker .people-choices button { min-height: 44px; }
+.lab-trend-picker .selected-people li > button { flex: none; }
+.lab-item-trend .chart-head { margin-top: 12px; }
 .chart .pt.chart-lab-point { fill: var(--card); stroke: var(--accent); stroke-width: 1.5; }
 .chart .chart-qualifier { fill: var(--muted); font-size: 10px; }
 .row > select { flex: 1; }

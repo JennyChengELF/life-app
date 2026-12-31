@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { HealthSnapshot, LabItem, LabItemInput, LabKind, LabReport, LabResult, LabResultInput, LabInterpretation, LabPasteEntry } from '@life/db';
 import { healthForPerson, judgeLab, LAB_KINDS, LAB_INTERPRETATIONS, LAB_UNCATEGORIZED, labOrganizationOptions, labItemMatches, formatLabValue, parseLabNumber, parseLabRange, parseLabPaste, resolveLabItem, defaultLabCategory, rangeOf, rangeText, startOfDay, todayKey } from '@life/db';
 import type { HealthApi } from '../useHealth';
@@ -499,7 +499,7 @@ function LabStatistics({ snap, nav }: { snap: HealthSnapshot; nav: Nav }) {
   const names = new Set(snap.labResults.map((row) => row.item));
   const items = snap.labItems.filter((item) => names.has(item.name) && (showAll || item.important) && (!category || item.category === category) && labItemMatches(item, query));
   return <>
-    <div className="seg lab-stat-tabs"><button type="button" className={trend == null ? 'active' : ''} onClick={() => setTrend(null)}>歷年對照表</button><button type="button" className={trend != null ? 'active' : ''} onClick={() => setTrend('')}>各項趨勢</button></div>
+    <div className="seg lab-stat-tabs"><button type="button" className={trend == null ? 'active' : ''} onClick={() => setTrend(null)}>歷年對照表</button><button type="button" className={trend != null ? 'active' : ''} onClick={() => { if (trend == null) setTrend(''); }}>各項趨勢</button></div>
     {trend != null ? <ItemTrend key={trend} snap={snap} nav={nav} initialName={trend} /> : <section className="card">
       <h2>歷年對照表</h2>
       <div className="card-actions"><button type="button" className={!showAll ? 'primary' : ''} onClick={() => setShowAll(false)}>重點項目</button><button type="button" className={showAll ? 'primary' : ''} onClick={() => setShowAll(true)}>全部項目</button></div>
@@ -512,51 +512,77 @@ function LabStatistics({ snap, nav }: { snap: HealthSnapshot; nav: Nav }) {
 }
 
 function ItemTrend({ snap, nav, initialName }: { snap: HealthSnapshot; nav: Nav; initialName?: string }) {
-  const reportOf = (id: string) => snap.labReports.find((r) => r.id === id);
-  const dateOf = (r: LabResult) => r.date ?? reportOf(r.reportId)?.date ?? '';
-  const withData = snap.labItems.filter((i) => snap.labResults.some((r) => r.item === i.name));
-  const count = (name: string) => snap.labResults.filter((r) => r.item === name).length;
-  const [name, setName] = useState(() => initialName || [...withData].sort((a, b) => count(b.name) - count(a.name))[0]?.name || '');
+  const counts = new Map<string, number>();
+  for (const result of snap.labResults) counts.set(result.item, (counts.get(result.item) ?? 0) + 1);
+  const withData = snap.labItems.filter((item) => counts.has(item.name));
+  const [selected, setSelected] = useState<string[]>(() => {
+    const initial = withData.find((item) => item.name === initialName)
+      ?? [...withData].sort((a, b) => (counts.get(b.name) ?? 0) - (counts.get(a.name) ?? 0))[0];
+    return initial ? [initial.id] : [];
+  });
   const [query, setQuery] = useState('');
-  const [attentionOnly, setAttentionOnly] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
   const period = useStatsPeriod(0);
   if (!withData.length) return <p className="muted center-text">還沒有檢驗結果</p>;
-  const choices = withData.filter((entry) => labItemMatches(entry, query));
-  const selectedName = withData.some((entry) => entry.name === name) ? name : choices[0]?.name ?? withData[0].name;
-  const item = itemOf(snap, selectedName);
-  const list = snap.labResults.filter((r) => r.item === selectedName).sort((a, b) => dateOf(a).localeCompare(dateOf(b)));
+  const selectedItems = selected.flatMap((id) => withData.filter((item) => item.id === id));
+  const choices = query.trim() ? withData.filter((item) => !selected.includes(item.id) && labItemMatches(item, query)) : [];
+  const pick = (id: string) => {
+    setSelected((current) => current.includes(id) ? current : [...current, id]);
+    setQuery('');
+    input.current?.focus();
+  };
+  // （2026-12-30 使用者決定：搜尋多選檢驗項目，每項各自顯示趨勢與歷次結果。）
+  return <>
+    <section className="card people-picker lab-trend-picker">
+      <label className="field">搜尋檢驗項目<input ref={input} type="search" placeholder="輸入名稱或英文縮寫" value={query}
+        onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing && choices.length) {
+            event.preventDefault();
+            pick(choices[0].id);
+          }
+        }} /></label>
+      {query.trim() && (choices.length ? <div className="people-choices" aria-label="符合的檢驗項目">
+        {choices.map((item) => <button type="button" key={item.id} onClick={() => pick(item.id)}>{item.name}<span aria-hidden="true">＋</span></button>)}
+      </div> : <p className="muted small" role="status">沒有符合的未選項目</p>)}
+      {selectedItems.length > 0 && <ul className="selected-people" aria-label="已選檢驗項目">
+        {selectedItems.map((item) => <li key={item.id}>{item.name}
+          <button type="button" className="link" aria-label={`移除${item.name}`} onClick={() => setSelected((current) => current.filter((id) => id !== item.id))}>×</button>
+        </li>)}
+      </ul>}
+    </section>
+    {selectedItems.length ? <>
+      <section className="card"><StatsPeriodHeading period={period} title="統計期間" /></section>
+      {selectedItems.map((item) => <LabItemTrend key={item.id} snap={snap} nav={nav} item={item} period={period} />)}
+    </> : <p className="muted">請搜尋並選取檢驗項目</p>}
+  </>;
+}
+
+function LabItemTrend({ snap, nav, item, period }: { snap: HealthSnapshot; nav: Nav; item: LabItem; period: ReturnType<typeof useStatsPeriod> }) {
+  const [attentionOnly, setAttentionOnly] = useState(false);
+  const reportOf = (id: string) => snap.labReports.find((r) => r.id === id);
+  const dateOf = (r: LabResult) => r.date ?? reportOf(r.reportId)?.date ?? '';
+  const list = snap.labResults.filter((r) => r.item === item.name).sort((a, b) => dateOf(a).localeCompare(dateOf(b)));
   const records = list.filter((result) => period.contains(startOfDay(dateOf(result))));
   const shown = attentionOnly ? records.filter((result) => {
     const level = judgeLab(result, item)?.level;
     return level === 'warn' || level === 'bad';
   }) : records;
   const latest = list[list.length - 1];
-  const numericTrend = item?.type === '數字' && item.category !== '影像／其他檢查';
+  const numericTrend = item.type === '數字' && item.category !== '影像／其他檢查';
   const pts = records.filter((r) => r.value != null && dateOf(r)).map((r) => ({ time: startOfDay(dateOf(r)) + 12 * 3600e3, value: r.value!, qualifier: r.qualifier, label: showDate(dateOf(r)) }));
   const refs = [
-    ...(item?.refLow != null ? [{ value: item.refLow, label: `下限 ${item.refLow}` }] : []),
-    ...(item?.refHigh != null ? [{ value: item.refHigh, label: `上限 ${item.refHigh}` }] : []),
+    ...(item.refLow != null ? [{ value: item.refLow, label: `下限 ${item.refLow}` }] : []),
+    ...(item.refHigh != null ? [{ value: item.refHigh, label: `上限 ${item.refHigh}` }] : []),
   ];
   return (
-    <>
-      <input className="note-input" type="search" placeholder="搜尋檢驗項目" value={query} onChange={(event) => setQuery(event.target.value)} />
-      <div className="chips">
-        {choices.map((i) => (
-          <button key={i.id} className={i.name === selectedName ? 'active' : ''} onClick={() => setName(i.name)}>
-            {i.name}
-          </button>
-        ))}
-      </div>
-      {latest && <section className="card"><h2>{selectedName}最近結果</h2><div className="big-num">{showResult(latest, item)} <Badge judge={judgeLab(latest, item)} /></div><p className="muted small">{showDate(dateOf(latest))}・參考範圍 {item?.type === '文字' ? '依文字判斷' : rangeText(rangeOf(latest, item).low, rangeOf(latest, item).high) || '未設定'}</p></section>}
-      <section className="card">
-        <StatsPeriodHeading period={period} title={numericTrend ? selectedName : '統計期間'} />
-        {numericTrend && item && <>
+      <section className="card lab-item-trend">
+        <h2>{item.name}</h2>
+        {latest && <><h3>最近結果</h3><div className="big-num">{showResult(latest, item)} <Badge judge={judgeLab(latest, item)} /></div><p className="muted small">{showDate(dateOf(latest))}・參考範圍 {item.type === '文字' ? '依文字判斷' : rangeText(rangeOf(latest, item).low, rangeOf(latest, item).high) || '未設定'}</p></>}
+        {numericTrend && <>
           <TrendChart points={pts} unit={item.unit} format={(v) => String(Number(v.toFixed(2)))} refs={refs} dateRange={period.range} />
           <p className="muted small">虛線是項目清單的預設範圍；每次報告印的範圍可能不同，以下表為準。</p>
         </>}
-      </section>
-      <section className="card">
-        <div className="chart-head"><h2>歷次結果</h2><div className="seg"><button className={!attentionOnly ? 'active' : ''} onClick={() => setAttentionOnly(false)}>全部</button><button className={attentionOnly ? 'active' : ''} onClick={() => setAttentionOnly(true)}>只看需注意</button></div></div>
+        <div className="chart-head"><h3>歷次結果</h3><div className="seg"><button type="button" className={!attentionOnly ? 'active' : ''} onClick={() => setAttentionOnly(false)}>全部</button><button type="button" className={attentionOnly ? 'active' : ''} onClick={() => setAttentionOnly(true)}>只看需注意</button></div></div>
         {!shown.length && <p className="muted small">這段期間沒有符合的結果</p>}
         <div className="table-wrap">
           <table className="data-table">
@@ -575,7 +601,7 @@ function ItemTrend({ snap, nav, initialName }: { snap: HealthSnapshot; nav: Nav;
                   <tr key={r.id} onClick={() => nav.lab({ mode: 'detail', id: r.reportId })} title="看這份報告">
                     <td className="nowrap">{showDate(dateOf(r))}</td>
                     <td className="num">{showResult(r, item)}</td>
-                    <td className="num muted small">{item?.type === '文字' ? '' : rangeText(range.low, range.high)}</td>
+                    <td className="num muted small">{item.type === '文字' ? '' : rangeText(range.low, range.high)}</td>
                     <td className="num">
                       <Badge judge={judgeLab(r, item)} />
                     </td>
@@ -586,7 +612,6 @@ function ItemTrend({ snap, nav, initialName }: { snap: HealthSnapshot; nav: Nav;
           </table>
         </div>
       </section>
-    </>
   );
 }
 
