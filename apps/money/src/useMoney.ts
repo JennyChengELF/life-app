@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Backend, MoneySnapshot, TxnInput } from '@life/db';
-import { AuthError, GoogleAuth, InvestMoney, InvestStore, investmentsForMoney, isLotteryMoney, LotteryMoney, LotteryStore, lotteriesForMoney, lotteryMoneySide, LocalBackend, SheetsBackend, MoneyStore, ExpiryStore, type ExpirySnapshot, type Txn } from '@life/db';
+import type { Backend, CalendarSnapshot, MoneySnapshot, TxnInput } from '@life/db';
+import { AuthError, CalendarStore, GoogleAuth, InvestMoney, InvestStore, investmentsForMoney, isLotteryMoney, LotteryMoney, LotteryStore, lotteriesForMoney, lotteryMoneySide, LocalBackend, SheetsBackend, MoneyStore, ExpiryStore, type ExpirySnapshot, type Txn } from '@life/db';
 
 const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? '';
 /** 網址加 ?local 可強制用本機測試模式 */
@@ -38,6 +38,16 @@ export function useMoney() {
       return new ExpiryStore(backend).load();
     })().catch((cause) => { expirySnapshot.current = null; throw cause; });
     return (await expirySnapshot.current).batches.filter((item) => item.expiryGroupId === groupId);
+  }, [backend]);
+
+  const calendarSnapshot = useRef<Promise<CalendarSnapshot> | null>(null);
+  /** 選行程用；第一次打開記帳表單時讀一次，重新整理後再讀。 */
+  const loadCalendar = useCallback(async () => {
+    calendarSnapshot.current ??= (async () => {
+      await (backend instanceof SheetsBackend ? backend.init(['calendar', 'hub']) : backend.init());
+      return new CalendarStore(backend).load(Date.now(), { includeTags: false });
+    })().catch((cause) => { calendarSnapshot.current = null; throw cause; });
+    return calendarSnapshot.current;
   }, [backend]);
 
   const connectInvest = useCallback(async () => {
@@ -152,6 +162,7 @@ export function useMoney() {
 
   const refresh = useCallback(async () => {
     setBusy(true);
+    calendarSnapshot.current = null;
     try {
       await load();
     } catch (e) {
@@ -189,6 +200,7 @@ export function useMoney() {
     auth?.signOut();
     initPromise.current = null;
     investInit.current = null;
+    calendarSnapshot.current = null;
     setSnap(null);
     setStatus('need-connect');
   }, [auth]);
@@ -208,6 +220,7 @@ export function useMoney() {
     investmentDetail,
     lotteryDetail,
     expiryGroup,
+    loadCalendar,
     saveInvestmentCash,
     deleteLinkedTxn,
     signOut,

@@ -22,7 +22,7 @@ const PEOPLE_LIMIT = 10;
  */
 export function listPeople<T extends PersonChoice>(people: T[], query: string, frequent: string[] = []): { shown: T[]; more: number } {
   if (query.trim()) return { shown: people.filter((person) => matchesPerson(person, query)), more: 0 };
-  const rank = new Map(frequent.map((id, index) => [id, index]));
+  const rank = new Map([...new Set(frequent)].map((id, index) => [id, index]));
   const order = (person: T) => rank.get(person.id) ?? Infinity;
   const sorted = [...people].sort((a, b) => {
     const [first, second] = [order(a), order(b)];

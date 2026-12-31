@@ -5,6 +5,8 @@
  * - 金額一律正數，出 / 入另一欄；參照其他表存名稱（改名時一起改）
  * - 選項直接存中文（和排便 APP 一樣，試算表上看得懂）
  */
+import type { RecurrenceShift } from './calendar';
+import { shiftExpenseKey } from './event-expenses';
 import { DEFAULT_LOTTERY_SETTINGS, type LotteryDefaults } from './invest-lottery';
 import type { Backend, RowUpdate, RowValues, TableRow, TableWrite } from './backend';
 import { newId } from './ids';
@@ -208,6 +210,8 @@ export interface TxnInput {
   investmentDeferred?: boolean;
   /** 固定收支的原訂期別；編輯一般交易時未提供表示保留。 */
   recurringPeriodId?: string | null;
+  /** 關聯的行程（重複行程為那一次的編號）；undefined = 不更動。 */
+  calendarEventId?: string | null;
   /** 約定 1 單位原幣值多少台幣，只用於朋友先付。 */
   agreedRate?: number | null;
   settles?: AdvanceSettlement[];
@@ -874,6 +878,7 @@ function toTxn(r: TableRow, date: string, lines: Line[], cardPayments: CardPayme
     investmentGenerated: v.investmentGenerated === true,
     investmentDeferred: v.investmentDeferred === true,
     recurringPeriodId: str(v.recurringPeriodId),
+    calendarEventId: str(v.calendarEventId),
     agreedRate: num(v.agreedRate),
     settles: parseAdvanceSettlements(v.settles) ?? [],
     debtRepayment: parseDebtDetails(v.settles)?.repayment,
@@ -1424,6 +1429,8 @@ export interface EntryForm {
   tagIds: string[];
   /** 轉帳到信用卡：繳哪一期（帳單 id） */
   statement?: string | null;
+  /** 關聯的行程，只用於支出與收入。 */
+  calendarEventId?: string | null;
 }
 
 export const emptyForm = (mode: EntryForm['mode'] = '支出', time = Date.now()): EntryForm => ({
@@ -1477,12 +1484,14 @@ export function formToTxn(f: EntryForm): TxnInput {
   const shareLines = (kind: '他欠我' | '我欠他'): LineInput[] =>
     f.shares.filter((s) => s.person || s.amount).map((s) => ({ ...(s.id ? { id: s.id } : {}), kind, amount: s.amount ?? 0, person: s.person, note: s.note?.trim() || null }));
   const personLine = f.personLineId ? { id: f.personLineId } : {};
+  const event = f.calendarEventId !== undefined ? { calendarEventId: f.calendarEventId } : {};
   switch (f.mode) {
     case '支出': {
       if (f.paidBy) {
         const mine = cats(f.cats, '支出');
         return {
           ...base,
+          ...event,
           direction: null,
           account: null,
           amount: null,
@@ -1498,6 +1507,7 @@ export function formToTxn(f: EntryForm): TxnInput {
       return {
         ...base,
         ...funding,
+        ...event,
         direction: total < 0 ? '入' : '出',
         amount: Math.abs(total),
         lines: [...cats(f.cats, '支出'), ...cats(f.counterCats, '收入'), ...shareLines('他欠我')],
@@ -1508,6 +1518,7 @@ export function formToTxn(f: EntryForm): TxnInput {
       return {
         ...base,
         ...funding,
+        ...event,
         direction: total < 0 ? '出' : '入',
         rewardFor: f.rewardFor,
         amount: Math.abs(total),
@@ -1659,6 +1670,7 @@ export function txnToForm(t: Txn): EntryForm {
   f.twdStatus = t.twdStatus;
   f.manualFxRate = t.manualFxRate;
   f.rewardFor = t.rewardFor;
+  if (t.calendarEventId) f.calendarEventId = t.calendarEventId;
   f.payments = t.payments?.map(({ account, amount }) => ({ account, amount }));
   if (t.debtRepayment) return { ...f, mode: '還款', sub: t.debtRepayment.side,
     person: t.lines.find((line) => line.person)?.person ?? null, amount: t.amount ?? 0,
@@ -1764,7 +1776,7 @@ export function copyTxnForm(t: Txn, time: number): EntryForm {
   const f = txnToForm(t);
   // 多筆外幣付款金額取自原入帳，複製時回到單一帳戶、等待新的台幣金額。
   // （2026-11-26 使用者決定：複製交易仍帶入現在時間。）
-  return { ...f, time, dateOnly: false, settles: [], debtDraft: undefined, statement: null, statementText: null, tagIds: [], rewardFor: null,
+  return { ...f, time, dateOnly: false, settles: [], debtDraft: undefined, statement: null, statementText: null, tagIds: [], calendarEventId: undefined, rewardFor: null,
     cats: f.cats.map(({ id, expiry, usageItemId, ...line }) => line), counterCats: f.counterCats.map(({ id, expiry, usageItemId, ...line }) => line),
     shares: f.shares.map(({ id, ...line }) => line), personLineId: undefined,
     ...(f.origCurrency ? { twdAmount: null, twdStatus: 'pending' as const, manualFxRate: null, payments: [] } : {}) };
@@ -1860,6 +1872,7 @@ function transactionRowValues(input: TxnInput, snap: MoneySnapshot, now: number,
     rewardFor: input.rewardFor ?? null,
     ...(input.feeFor !== undefined ? { feeFor: input.feeFor } : {}),
     ...(input.recurringPeriodId !== undefined ? { recurringPeriodId: input.recurringPeriodId } : {}),
+    ...(input.calendarEventId !== undefined ? { calendarEventId: input.calendarEventId } : {}),
     ...(input.investmentId !== undefined ? {
       investmentId: input.investmentId,
       investmentGenerated: input.investmentGenerated === true,
@@ -2788,6 +2801,18 @@ export class MoneyStore {
     }
     await this.finishExpiry(expiry, existing.id, existing.rowNumber);
     return existing.id;
+  }
+
+  /** 重複行程整批改期或分段後，連到各次的花費改用新編號（合併成一次寫入）。 */
+  async moveCalendarLinks(shift: RecurrenceShift) {
+    const updates: RowUpdate[] = [];
+    for (const row of await this.b.read('moneyTransactions')) {
+      const id = str(row.values.id);
+      const next = id && row.values.deletedAt == null ? shiftExpenseKey(str(row.values.calendarEventId), shift) : null;
+      if (next) updates.push({ rowNumber: row.rowNumber, expectId: id!, values: { calendarEventId: next, updatedAt: Date.now() } });
+    }
+    if (updates.length) await this.b.update('moneyTransactions', updates);
+    return updates.length;
   }
 
   async setInvestmentLink(txnId: string, investmentId: string | null, expectedId?: string | null) {

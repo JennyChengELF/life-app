@@ -45,7 +45,7 @@
 // 46：共用人物可記認識日期（2026-12-30）
 // 47：生活隨記可記時間與情緒，新增情緒清單（2026-12-30）
 // 48：生活隨記可記地點、自訂快捷符號；店家／機構新增「地點」類別（2026-12-30）
-export const SCHEMA_VERSION = 48;
+export const SCHEMA_VERSION = 49;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -1072,6 +1072,7 @@ export const TABLES = {
       { name: 'manualFxRate', type: 'number', label: '外幣收支手動輸入的匯率（選填；不影響實際台幣金額）' },
       { name: 'expiryPending', type: 'text', label: '效期追蹤待同步命令（APP 維護，勿手動修改）' },
       { name: 'recurringPeriodId', type: 'text', label: '固定收支期別編號（APP 維護）' },
+      { name: 'calendarEventId', type: 'text', label: '關聯的行事曆行程編號（APP 維護）' },
     ],
   },
   moneyRecurring: {

@@ -214,6 +214,9 @@ function parseOccurrenceParentKey(parentKey: string | null) {
   return match ? { masterId: match[1], date: match[2] } : null;
 }
 
+/** 重複行程的發生日整批移動時，連到各次的資料要跟著換編號。since 之前的各次不變。 */
+export interface RecurrenceShift { from: string; to: string; delta: number; since?: string; start: string }
+
 export function findCalendarParent(snapshot: CalendarSnapshot, parentKey: string | null): CalendarEvent | undefined {
   if (!parentKey) return undefined;
   const saved = snapshot.events.find((event) => event.id === parentKey || calendarParentKey(event) === parentKey);
@@ -961,7 +964,7 @@ export class CalendarStore {
     });
   }
 
-  private async updateAllRecurring(event: CalendarEvent, input: CalendarEventInput) {
+  private async updateAllRecurring(event: CalendarEvent, input: CalendarEventInput): Promise<RecurrenceShift | undefined> {
     const { snap, master, overrides } = await this.recurrenceContext(event);
     const now = Date.now();
     const delta = dateDiffDays(event.startDate, input.startDate);
@@ -1004,9 +1007,10 @@ export class CalendarStore {
     if (delta) updates.push(...this.shiftOccurrenceChildren(snap, master.id, master.id, delta));
     await this.b.update('calendarEvents', updates);
     await this.rememberTimeZones(prepared);
+    return delta ? { from: master.id, to: master.id, delta, start: master.startDate } : undefined;
   }
 
-  private async splitRecurringSeries(event: CalendarEvent, input: CalendarEventInput, statusOnly = false) {
+  private async splitRecurringSeries(event: CalendarEvent, input: CalendarEventInput, statusOnly = false): Promise<RecurrenceShift> {
     const { snap, master, overrides, key } = await this.recurrenceContext(event);
     const now = Date.now();
     const beforeDates = calendarRecurrenceDates(master.recurrence!, master.startDate, master.startDate, addDateDays(key, -1));
@@ -1077,16 +1081,17 @@ export class CalendarStore {
       await this.b.update('calendarEvents', updates);
     }
     await this.rememberTimeZones(prepared);
+    return { from: master.id, to: newSeriesId, delta, since: key, start: master.startDate };
   }
 
-  async updateRecurringEvent(event: CalendarEvent, input: CalendarEventInput, scope: CalendarRecurrenceScope) {
-    if (scope === 'single') return this.saveSingleRecurrenceOverride(event, { ...input, recurrence: null });
+  async updateRecurringEvent(event: CalendarEvent, input: CalendarEventInput, scope: CalendarRecurrenceScope): Promise<RecurrenceShift | undefined> {
+    if (scope === 'single') { await this.saveSingleRecurrenceOverride(event, { ...input, recurrence: null }); return undefined; }
     if (scope === 'future') return this.splitRecurringSeries(event, input);
     return this.updateAllRecurring(event, input);
   }
 
-  async setRecurringEventStatus(event: CalendarEvent, status: CalendarEventStatus, scope: CalendarRecurrenceScope) {
-    if (scope === 'single') return this.saveSingleRecurrenceOverride(event, { ...event, status, recurrence: null });
+  async setRecurringEventStatus(event: CalendarEvent, status: CalendarEventStatus, scope: CalendarRecurrenceScope): Promise<RecurrenceShift | undefined> {
+    if (scope === 'single') { await this.saveSingleRecurrenceOverride(event, { ...event, status, recurrence: null }); return undefined; }
     if (scope === 'future') return this.splitRecurringSeries(event, { ...event, status }, true);
     const { master, overrides } = await this.recurrenceContext(event);
     const now = Date.now();
@@ -1094,6 +1099,7 @@ export class CalendarStore {
       { rowNumber: master.rowNumber, values: { status, updatedAt: now }, expectId: master.id },
       ...overrides.map((override) => ({ rowNumber: override.rowNumber, values: { status, updatedAt: now }, expectId: override.id })),
     ]);
+    return undefined;
   }
 
   async deleteRecurringEvent(event: CalendarEvent, scope: CalendarRecurrenceScope) {

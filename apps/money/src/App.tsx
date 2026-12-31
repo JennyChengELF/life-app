@@ -46,6 +46,21 @@ function requestedDate() {
   return value && /^\d{4}-\d{2}-\d{2}$/.test(value) && value <= todayKey() ? value : todayKey();
 }
 
+/** 從行事曆的行程過來：記住行程，存好或取消後回到那個行程。 */
+function requestedEvent() {
+  const params = new URLSearchParams(location.search);
+  const key = params.get('event');
+  return key ? { key, tagIds: (params.get('tags') ?? '').split(',').filter(Boolean) } : null;
+}
+
+function calendarEventUrl(key: string, date: string) {
+  const url = new URL(import.meta.env.DEV ? `${location.protocol}//${location.hostname}:5177/` : '../calendar/', location.href);
+  if (new URLSearchParams(location.search).has('local')) url.searchParams.set('local', '');
+  url.searchParams.set('date', date);
+  url.hash = `event/${encodeURIComponent(key)}`;
+  return url.href;
+}
+
 function timeForDate(date: string) {
   const now = new Date();
   const selected = new Date(startOfDay(date));
@@ -96,9 +111,11 @@ export function App() {
   const [pendingDone, setPendingDone] = useState(false);
   /** 從綜合首頁來的：存好或取消後回首頁 */
   const [fromHome, setFromHome] = useState(false);
+  const [fromEvent, setFromEvent] = useState<string | null>(null);
 
   const setTab = (t: Tab) => {
     setFromHome(false);
+    setFromEvent(null);
     setTabState(t);
     if (t === 'accounts') setAccPageState(null);
     window.scrollTo(0, 0);
@@ -118,7 +135,11 @@ export function App() {
   useEffect(() => {
     if (!pending || pendingDone || !api.snap) return;
     setPendingDone(true);
-    history.replaceState(null, '', location.pathname + location.search);
+    const event = requestedEvent();
+    const rest = new URLSearchParams(location.search);
+    rest.delete('event');
+    rest.delete('tags');
+    history.replaceState(null, '', location.pathname + (event ? `?${rest}` : location.search));
     if ('recurring' in pending) { setTabState('recurring'); return; }
     // 首頁的「月底盤點」提醒 → 直接打開盤點頁
     if ('stocktake' in pending) {
@@ -131,8 +152,13 @@ export function App() {
       if (!account) return api.showToast({ kind: 'error', text: '找不到這個帳戶' });
       return setAccPage({ view: 'detail', account: account.name });
     }
-    setFromHome(!new URLSearchParams(location.search).has('fromInvest'));
-    if (!pending.id) return edit({ form: emptyForm('支出', startOfDay(requestedDate())) });
+    if (event) setFromEvent(event.key);
+    else setFromHome(!new URLSearchParams(location.search).has('fromInvest'));
+    if (!pending.id) {
+      const form = emptyForm('支出', startOfDay(requestedDate()));
+      const tagIds = event?.tagIds.filter((id) => api.snap!.sharedTags.some((tag) => tag.id === id)) ?? [];
+      return edit({ form: event ? { ...form, calendarEventId: event.key, tagIds } : form });
+    }
     const t = api.snap.txns.find((x) => x.id === pending.id);
     if (!t) return api.showToast({ kind: 'error', text: '找不到這一筆（可能已經刪除）' });
     setDate(t.date);
@@ -145,7 +171,8 @@ export function App() {
     if (back) {
       setTabState(back.tab);
       window.scrollTo(0, 0);
-    } else if (fromHome) location.href = HOME_URL + location.search;
+    } else if (fromEvent) location.href = calendarEventUrl(fromEvent, date);
+    else if (fromHome) location.href = HOME_URL + location.search;
     else setTabState('calendar');
   };
 
