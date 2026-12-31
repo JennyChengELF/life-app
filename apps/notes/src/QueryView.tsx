@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react';
-import { blankNoteQuery, hasNoteQuery, moodKindLabel, noteQueryRange, searchNotes, todayKey,
+import { useMemo, useState, type ReactNode } from 'react';
+import { blankNoteQuery, frequentNotePeople, hasNoteQuery, moodKindLabel, noteQueryRange, searchNotes, todayKey,
   type LifeNote, type NoteDatePreset, type NoteMood, type NoteQuery } from '@life/db';
-import { personLabel } from '@life/ui/people-fields';
+import { listPeople, MorePeople, personLabel } from '@life/ui/people-fields';
 import { tagLabel } from '@life/ui/tag-picker';
 import { placeLabel, type NotesApi } from './useNotes';
 
@@ -9,6 +9,8 @@ const PRESETS: [NoteDatePreset, string][] = [
   ['all', '不限日期'], ['today', '今天'], ['week', '本週'], ['month', '本月'], ['year', '本年'], ['custom', '自訂'],
 ];
 type Row = 'date' | 'people' | 'places' | 'tags' | 'moods';
+/** 自訂選項的搜尋與排序；有提供時固定顯示搜尋欄位。 */
+type FindOptions = (search: string) => { ids: string[]; more: number };
 type Option = { id: string; label: string; group?: string };
 
 /** （2026-12-30 使用者決定：取代人物分頁，可依日期、人物、地點、標籤、情緒、文字組合查詢。） */
@@ -22,6 +24,7 @@ export function QueryView({ api, moods, notes, query, onChange, results }: {
 }) {
   const [open, setOpen] = useState<Row | null>(null);
   const today = todayKey();
+  const frequent = useMemo(() => frequentNotePeople(notes), [notes]);
   const set = (values: Partial<NoteQuery>) => onChange({ ...query, ...values });
   const range = noteQueryRange(query, today);
   const invalid = query.preset === 'custom' && !!range.start && !!range.end && range.end < range.start;
@@ -31,8 +34,8 @@ export function QueryView({ api, moods, notes, query, onChange, results }: {
   // 地點只列隨記提過的，不列出整份店家清單。
   const usedPlaces = [...new Set([...notes.flatMap((note) => note.placeIds), ...query.placeIds])]
     .map((id) => ({ id, label: placeLabel(api.places, id) })).sort((a, b) => a.label.localeCompare(b.label, 'zh-Hant'));
-  const row = (key: Exclude<Row, 'date'>, label: string, field: 'peopleIds' | 'placeIds' | 'tagIds' | 'moodIds', options: Option[], empty: string) =>
-    <FilterRow label={label} options={options} empty={empty} selected={query[field]} open={open === key} toggle={() => toggleRow(key)}
+  const row = (key: Exclude<Row, 'date'>, label: string, field: 'peopleIds' | 'placeIds' | 'tagIds' | 'moodIds', options: Option[], empty: string, find?: FindOptions) =>
+    <FilterRow label={label} options={options} empty={empty} find={find} selected={query[field]} open={open === key} toggle={() => toggleRow(key)}
       onChange={(ids) => set({ [field]: ids })} />;
 
   return <>
@@ -56,7 +59,12 @@ export function QueryView({ api, moods, notes, query, onChange, results }: {
         </div>}
         {invalid && <p className="field-help warn" role="alert">結束日不能早於開始日。</p>}
       </div>
-      {row('people', '人物', 'peopleIds', api.people.map((person) => ({ id: person.id, label: personLabel(person) })), '目前沒有共用人物。')}
+      {row('people', '人物', 'peopleIds', api.people.map((person) => ({ id: person.id, label: personLabel(person) })), '目前沒有共用人物。',
+        (search) => {
+          // 已選的人物顯示在上方；停用的人物仍可查詢過去的隨記。
+          const { shown, more } = listPeople(api.people.filter((person) => !query.peopleIds.includes(person.id)), search, frequent);
+          return { ids: shown.map((person) => person.id), more };
+        })}
       {row('places', '地點', 'placeIds', usedPlaces, '還沒有隨記提過地點。')}
       {row('tags', '標籤', 'tagIds', api.tags.map((tag) => ({ id: tag.id, label: tagLabel(api.tags, tag.id) })), '目前沒有共用標籤。')}
       {row('moods', '情緒', 'moodIds', moods.map((mood) => ({
@@ -67,12 +75,14 @@ export function QueryView({ api, moods, notes, query, onChange, results }: {
   </>;
 }
 
-function FilterRow({ label, options, selected, open, empty, toggle, onChange }: {
-  label: string; options: Option[]; selected: string[]; open: boolean; empty: string; toggle: () => void; onChange: (ids: string[]) => void;
+function FilterRow({ label, options, selected, open, empty, find, toggle, onChange }: {
+  label: string; options: Option[]; selected: string[]; open: boolean; empty: string; find?: FindOptions; toggle: () => void; onChange: (ids: string[]) => void;
 }) {
   const [search, setSearch] = useState('');
   const needle = search.trim().toLocaleLowerCase();
-  const shown = options.filter((option) => option.label.toLocaleLowerCase().includes(needle));
+  const found = find?.(search);
+  const shown = found ? found.ids.flatMap((id) => options.find((option) => option.id === id) ?? [])
+    : options.filter((option) => option.label.toLocaleLowerCase().includes(needle));
   const groups = [...new Set(shown.map((option) => option.group ?? ''))];
   return <div className="query-row">
     <div className="query-head">
@@ -83,7 +93,7 @@ function FilterRow({ label, options, selected, open, empty, toggle, onChange }: 
       })}
     </div>
     {open && <div className="query-options">
-      {options.length > 8 && !options[0].group && <input type="search" value={search} aria-label={`搜尋${label}`} placeholder={`搜尋${label}`}
+      {(find || (options.length > 8 && !options[0].group)) && <input type="search" value={search} aria-label={`搜尋${label}`} placeholder={find ? '搜尋暱稱或姓名' : `搜尋${label}`}
         onChange={(event) => setSearch(event.target.value)} />}
       {!shown.length && <p className="muted small">{options.length ? '沒有符合的選項。' : empty}</p>}
       {groups.map((group) => <div key={group}>
@@ -94,6 +104,7 @@ function FilterRow({ label, options, selected, open, empty, toggle, onChange }: 
             onClick={() => onChange(active ? selected.filter((id) => id !== option.id) : [...selected, option.id])}>{option.label}</button>;
         })}</div>
       </div>)}
+      {found && <MorePeople count={found.more} />}
     </div>}
   </div>;
 }

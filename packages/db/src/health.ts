@@ -221,7 +221,7 @@ export function labOrganizationOptions(organizations: HealthOrganization[]): Hea
 
 export interface HealthSnapshot {
   people: HealthPerson[];
-  availablePeople: { id: string; name: string }[];
+  availablePeople: { id: string; name: string; fullName: string | null }[];
   loadedAt: number;
   /** 依時間排序（舊 → 新） */
   body: BodyMeasurement[];
@@ -938,7 +938,7 @@ export class HealthStore {
     records: { personId?: string | null }[],
     now: number,
   ) {
-    const shared = new Map<string, { name: string; active: boolean }>();
+    const shared = new Map<string, { name: string; fullName: string | null; active: boolean }>();
     const fixes: RowUpdate[] = [];
     const names = new Set<string>();
     for (const row of rows.filter(isLive)) {
@@ -948,7 +948,7 @@ export class HealthStore {
       const currentId = healthPersonId(row.values.id);
       const id = currentId ?? newId(now);
       if (!currentId) fixes.push({ rowNumber: row.rowNumber, expectId: '', values: { id, createdAt: now, updatedAt: now } });
-      shared.set(id, { name, active: row.values.archived !== true });
+      shared.set(id, { name, fullName: str(row.values.fullName)?.trim() || null, active: row.values.archived !== true });
     }
     if (fixes.length) await this.b.update('hubPeople', fixes);
 
@@ -984,7 +984,7 @@ export class HealthStore {
       configured.add(personId);
       people.push({ id: personId, name: shared.get(personId)?.name ?? '未找到人物', color: HEALTH_FAMILY_COLOR, enabled: false });
     }
-    const availablePeople = [...shared].filter(([, person]) => person.active).map(([id, { name }]) => ({ id, name }));
+    const availablePeople = [...shared].filter(([, person]) => person.active).map(([id, { name, fullName }]) => ({ id, name, fullName }));
     return { people, availablePeople };
   }
 

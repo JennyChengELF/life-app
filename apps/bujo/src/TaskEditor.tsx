@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { parseDateText, type BujoSchedule, type BujoTask } from '@life/db';
+import { useMemo, useState } from 'react';
+import { frequentBujoPeople, parseDateText, type BujoSchedule, type BujoTask } from '@life/db';
 import { TagPicker } from '@life/ui/tag-picker';
 import { TimeField } from '@life/ui/time-field';
 import { PeopleFields } from '@life/ui/people-fields';
@@ -39,6 +39,7 @@ export function TaskEditor({ api, date, task, schedule, onDirty, onClose, onSave
     if (saved) onSaved(weekly ? undefined : parseDateText(startDate) ?? undefined);
   };
 
+  const frequent = useMemo(() => api.snap ? frequentBujoPeople(api.snap) : [], [api.snap]);
   const organizations = api.snap?.organizations ?? [];
   const current = organizations.find(({ id }) => id === organizationId);
   const pickOrganization = (id: string) => { setOrganizationId(id); onDirty(); };
@@ -79,7 +80,7 @@ export function TaskEditor({ api, date, task, schedule, onDirty, onClose, onSave
           {!organizationId && <label className="field">自訂地點<input value={place} onChange={(e) => setPlace(e.target.value)} /></label>}
         </div>
         <label className="field">備註<textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></label>
-        <PeopleFields people={api.snap?.calendar.people ?? []} selected={peopleIds}
+        <PeopleFields people={api.snap?.calendar.people ?? []} frequent={frequent} selected={peopleIds}
           onChange={(ids) => { setPeopleIds(ids); onDirty(); }} onAdd={api.addPerson} busy={api.busy} />
         <TagPicker tags={api.snap?.tags ?? []} selected={tags} busy={api.busy}
           onChange={(ids) => { setTags(ids); onDirty(); }} onAdd={api.addTag} />

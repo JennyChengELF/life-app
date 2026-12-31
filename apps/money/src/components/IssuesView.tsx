@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { MoneyIssue, MoneySnapshot, OrphanHead } from '@life/db';
-import { fmtMoney, orphanTxn, serialToMs, startOfDay, toDateKey, toHHmm, toSheetDateTime } from '@life/db';
+import { fmtMoney, frequentMoneyPeople, orphanTxn, serialToMs, startOfDay, toDateKey, toHHmm, toSheetDateTime } from '@life/db';
 import { TimeField } from '@life/ui/time-field';
 import { OrganizationPicker } from '@life/ui/organization-picker';
 import type { MoneyApi } from '../useMoney';
@@ -95,6 +95,7 @@ function OrphanBatch({ api, snap, list }: { api: MoneyApi; snap: MoneySnapshot; 
   const { sel, toggle, picked } = useSelection(list);
   const [head, setHead] = useState<OrphanHead>({ time: Date.now(), dateOnly: true, account: null, paidBy: null, store: null, note: null });
   const [friend, setFriend] = useState(false);
+  const frequentPeople = useMemo(() => frequentMoneyPeople(snap.txns), [snap.txns]);
   const set = (p: Partial<OrphanHead>) => setHead((h) => ({ ...h, ...p }));
 
   // 同一個交易代號的排在一起；沒填的放最後
@@ -166,7 +167,7 @@ function OrphanBatch({ api, snap, list }: { api: MoneyApi; snap: MoneySnapshot; 
             </button>
           </div>
           {friend ? (
-            <PersonSelect label="誰幫我付" people={snap.people} value={head.paidBy} onChange={(v) => set({ paidBy: v })}
+            <PersonSelect label="誰幫我付" people={snap.people} frequent={frequentPeople} value={head.paidBy} onChange={(v) => set({ paidBy: v })}
               onAdd={(nickname, fullName) => api.run((s) => s.addPerson(nickname, fullName))} busy={api.busy} />
           ) : (
             <AccountSelect label="帳戶" snap={snap} value={head.account} onChange={(v) => set({ account: v })} />

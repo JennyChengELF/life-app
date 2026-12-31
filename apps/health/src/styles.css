@@ -166,7 +166,7 @@ button.full { width: 100%; margin-bottom: 12px; }
 .health-person-row strong { flex: 1; min-width: 5rem; overflow-wrap: anywhere; }
 .health-person-add { margin-top: .75rem; align-items: end; }
 .health-person-add .field { margin-bottom: 0; }
-.health-person-add .field:first-child { flex: 1; min-width: 10rem; }
+.health-person-add .people-fields { flex: 1 0 100%; min-width: 0; border-top: 0; }
 .health-person-row input[type=color], .health-person-add input[type=color] { width: 3rem; }
 .health-person-dot { display: inline-block; width: .75rem; height: .75rem; border-radius: 50%; flex: none; }
 .health-person-legend > span { display: inline-flex; align-items: center; gap: .3rem; overflow-wrap: anywhere; }

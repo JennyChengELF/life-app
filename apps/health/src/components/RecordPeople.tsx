@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PeopleFields } from '@life/ui/people-fields';
 import { HEALTH_FAMILY_COLOR, type HealthPerson, type HealthSnapshot } from '@life/db';
 import type { HealthApi } from '../useHealth';
 
@@ -48,12 +49,9 @@ export function RecordPeopleSettings({ api, snap }: { api: HealthApi; snap: Heal
       ))}
     </div>
     {available.length > 0 && <div className="health-person-add">
-      <label className="field">從綜合人物加入
-        <select value={selected} onChange={(event) => setSelected(event.target.value)}>
-          <option value="">請選擇人物</option>
-          {available.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-        </select>
-      </label>
+      <PeopleFields label="從綜合人物加入" single busy={api.busy} selected={selected ? [selected] : []}
+        people={available.map(({ id, name, fullName }) => ({ id, nickname: name, fullName, archived: false }))}
+        onChange={([id]) => setSelected(id ?? '')} />
       <label className="field">日曆顏色
         <input type="color" value={color} onChange={(event) => setColor(event.target.value)} />
       </label>

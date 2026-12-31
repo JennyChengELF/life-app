@@ -1,15 +1,16 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { findMentionTrigger, shiftNoteMentions, type MentionTrigger, type NoteMention, type NotePlaceMention, type NoteSymbols, type SharedOrganization } from '@life/db';
-import { matchesPerson, personLabel, type PersonChoice } from './PeopleFields';
+import { listPeople, MorePeople, personLabel, type PersonChoice } from './PeopleFields';
 
 const PLACE_LIMIT = 30;
 
 /** 句內用快捷符號選人物或地點。（2026-12-30 使用者決定：地點用店家／機構，找不到可直接新增。） */
-export function PersonMention({ content, mentions, placeMentions, people, places, symbols, disabled, directoryHref, onChange, onAddPlace }: {
+export function PersonMention({ content, mentions, placeMentions, people, frequent, places, symbols, disabled, directoryHref, onChange, onAddPlace }: {
   content: string;
   mentions: NoteMention[];
   placeMentions: NotePlaceMention[];
   people: PersonChoice[];
+  frequent?: string[];
   places: SharedOrganization[];
   symbols: NoteSymbols;
   disabled: boolean;
@@ -29,10 +30,10 @@ export function PersonMention({ content, mentions, placeMentions, people, places
   // 名稱完全相同的排最前面。
   const foundPlaces = isPlace ? places.filter((place) => !place.archived && place.name.toLocaleLowerCase().includes(search))
     .sort((a, b) => Number(b.name === query) - Number(a.name === query)) : [];
+  const foundPeople = listPeople(active?.kind === 'person' ? people.filter((person) => !person.archived) : [], query, frequent);
   const choices: { id: string; name: string; label: string }[] = !active ? [] : isPlace
     ? foundPlaces.slice(0, PLACE_LIMIT).map(({ id, name, kind }) => ({ id, name, label: kind ? `${name}（${kind}）` : name }))
-    : people.filter((person) => !person.archived && matchesPerson(person, active.query))
-      .map((person) => ({ id: person.id, name: person.nickname, label: personLabel(person) }));
+    : foundPeople.shown.map((person) => ({ id: person.id, name: person.nickname, label: personLabel(person) }));
   const sameName = isPlace ? places.find((place) => place.name === query) : undefined;
   const canCreate = isPlace && !!query && query.length <= 30 && !sameName;
   const open = !!active && !composing && !disabled;
@@ -123,6 +124,7 @@ export function PersonMention({ content, mentions, placeMentions, people, places
           aria-selected={item === index} tabIndex={-1} onMouseDown={(event) => event.preventDefault()}
           onClick={() => pick(choice)}>{choice.label}</button>)}
       </div> : <p className="muted small" role="status">{isPlace ? sameName ? `「${sameName.name}」已停用，請到綜合的店家／機構清單啟用` : '沒有符合的地點' : '沒有符合的人物'}</p>}
+      <MorePeople count={foundPeople.more} />
       {foundPlaces.length > PLACE_LIMIT && <p className="muted small">還有 {foundPlaces.length - PLACE_LIMIT} 個，請多打幾個字</p>}
       {canCreate && <button type="button" className="link" onMouseDown={(event) => event.preventDefault()}
         onClick={() => void create()}>＋ 新增地點「{query}」</button>}

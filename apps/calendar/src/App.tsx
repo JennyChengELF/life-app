@@ -13,6 +13,7 @@ import { PeopleFields, personLabel } from '@life/ui/people-fields';
 import { OrganizationPicker } from '@life/ui/organization-picker';
 import { TagPicker, tagLabel } from '@life/ui/tag-picker';
 import {
+  frequentCalendarPeople,
   addDateDays,
   agendaContentOptions,
   agendaResults,
@@ -730,6 +731,7 @@ function EventForm({ snap, event, initialDate, parentId, busy, hideStartDate = f
   onAddOrganization: (name: string) => Promise<string | undefined>;
 }) {
   const initialParent = findCalendarParent(snap, parentId);
+  const frequent = useMemo(() => frequentCalendarPeople(snap), [snap]);
   const master = snap.recurrenceMasters.find((item) => item.id === event?.recurrenceParentId);
   const [form, setForm] = useState<CalendarEventInput>(() => event ? { ...eventInput(event), ...statsOptions(master ?? event) } : {
     title: '', groupId: initialParent?.groupId ?? snap.defaultGroupId, parentEventId: parentId, timeType: 'point', startDate: initialDate, startTime: '09:00', startTimeZone: snap.currentTimeZone, startUtcOffset: null, startDisambiguation: 'earlier', endDate: initialDate, endTime: null, endTimeZone: snap.currentTimeZone, endUtcOffset: null, endDisambiguation: 'earlier', timeMode: 'fixedZone', timeZoneInferred: false, locationType: null, startPlace: null, endPlace: null, url: null, note: null, status: 'scheduled', recurrence: null, recurrenceParentId: null, recurrenceInstanceKey: null, recurrenceExceptions: [],
@@ -822,6 +824,7 @@ function EventForm({ snap, event, initialDate, parentId, busy, hideStartDate = f
     </div>}
     <PeopleFields
       people={snap.people}
+      frequent={frequent}
       selected={form.peopleIds ?? selectedParent?.peopleIds ?? []}
       onChange={(ids) => set('peopleIds', ids)}
       onAdd={onAddPerson}

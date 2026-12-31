@@ -39,6 +39,7 @@ export * from './broker-settings';
 export * from './life-notes';
 export * from './note-moods';
 export * from './note-query';
+export * from './frequent-people';
 export * from './expiry';
 export * from './expiry-link';
 export * from './expiry-money';

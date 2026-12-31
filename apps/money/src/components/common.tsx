@@ -55,6 +55,7 @@ export function moneyPersonChoice(person: Person): PersonChoice {
 
 export function PersonSelect({
   people,
+  frequent,
   value,
   onChange,
   onAdd,
@@ -62,6 +63,7 @@ export function PersonSelect({
   busy,
 }: {
   people: Person[];
+  frequent: string[];
   value: string | null;
   onChange: (v: string | null) => void;
   onAdd: (nickname: string, fullName: string) => Promise<string | undefined>;
@@ -69,6 +71,6 @@ export function PersonSelect({
   busy: boolean;
 }) {
   return <PeopleFields people={people.filter((person) => !person.isSelf).map(moneyPersonChoice)}
-    selected={value ? [value] : []} onChange={([person]) => onChange(person ?? null)}
+    frequent={frequent} selected={value ? [value] : []} onChange={([person]) => onChange(person ?? null)}
     onAdd={onAdd} busy={busy} label={label} single missingLabel={(name) => name} />;
 }

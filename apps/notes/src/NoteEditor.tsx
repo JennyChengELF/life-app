@@ -1,5 +1,5 @@
-import { useId, useState, type FormEvent } from 'react';
-import { DEFAULT_NOTE_SYMBOLS, newId, noteDateSuggestions, type LifeNoteDraft, type NoteFocus } from '@life/db';
+import { useId, useMemo, useState, type FormEvent } from 'react';
+import { DEFAULT_NOTE_SYMBOLS, frequentNotePeople, newId, noteDateSuggestions, type LifeNoteDraft, type NoteFocus } from '@life/db';
 import { Icon } from '@life/ui/icon';
 import { TimeField } from '@life/ui/time-field';
 import { PersonMention } from '@life/ui/person-mention';
@@ -22,6 +22,7 @@ export function NoteEditor({ draft, api, editing, directoryHref, onChange, onSav
   const [empty, setEmpty] = useState(false);
   const extraId = useId();
   const hasContent = !!draft.content.trim() || draft.moodIds.length > 0;
+  const frequent = useMemo(() => frequentNotePeople(api.snapshot?.notes ?? []), [api.snapshot]);
   const peopleIds = [...new Set([...draft.mentions.map((mention) => mention.personId), ...draft.linkedPeopleIds])];
   const placeIds = [...new Set([...draft.placeMentions.map((mention) => mention.placeId), ...draft.linkedPlaceIds])];
   const suggestions = noteDateSuggestions(draft.content, draft.date).filter(({ originalDateText }) =>
@@ -42,7 +43,7 @@ export function NoteEditor({ draft, api, editing, directoryHref, onChange, onSav
   return <form className="card notes-editor" onSubmit={submit}>
     <h2>{editing ? '編輯隨記' : '新增隨記'}</h2>
     <fieldset disabled={api.busy}>
-      <PersonMention content={draft.content} mentions={draft.mentions} placeMentions={draft.placeMentions} people={api.people} places={api.places}
+      <PersonMention content={draft.content} mentions={draft.mentions} placeMentions={draft.placeMentions} people={api.people} frequent={frequent} places={api.places}
         symbols={api.snapshot?.symbols ?? DEFAULT_NOTE_SYMBOLS} onAddPlace={api.addPlace} disabled={api.busy} directoryHref={directoryHref}
         onChange={(content, mentions, placeMentions) => onChange({ ...draft, content, mentions, placeMentions })} />
       {api.snapshot ? <MoodPicker moods={api.snapshot.moods} selected={draft.moodIds} unknown={draft.unknownMoods} busy={api.busy}

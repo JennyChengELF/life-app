@@ -14,8 +14,30 @@ export function matchesPerson(person: PersonChoice, query: string) {
   return !search || person.nickname.toLocaleLowerCase().includes(search) || !!person.fullName?.toLocaleLowerCase().includes(search);
 }
 
+const PEOPLE_LIMIT = 10;
+
+/**
+ * 沒輸入文字時只列常用 10 位，不足以名稱補滿；輸入後搜尋完整名單。
+ * （2026-12-31 使用者決定 #93；已選取的人物由呼叫端先排除，不佔名額。）
+ */
+export function listPeople<T extends PersonChoice>(people: T[], query: string, frequent: string[] = []): { shown: T[]; more: number } {
+  if (query.trim()) return { shown: people.filter((person) => matchesPerson(person, query)), more: 0 };
+  const rank = new Map(frequent.map((id, index) => [id, index]));
+  const order = (person: T) => rank.get(person.id) ?? Infinity;
+  const sorted = [...people].sort((a, b) => {
+    const [first, second] = [order(a), order(b)];
+    if (first !== second) return first < second ? -1 : 1;
+    return Number(a.archived) - Number(b.archived) || a.nickname.localeCompare(b.nickname, 'zh-Hant');
+  });
+  return { shown: sorted.slice(0, PEOPLE_LIMIT), more: Math.max(0, sorted.length - PEOPLE_LIMIT) };
+}
+
+export function MorePeople({ count }: { count: number }) {
+  return count > 0 ? <p className="muted small">還有 {count} 位，請輸入暱稱或姓名搜尋</p> : null;
+}
+
 // （2026-12-03 使用者決定：各 APP 沿用子彈筆記的共用人物搜尋、選取與新增操作。）
-export function PeopleFields({ people, selected, onChange, onAdd, busy, label = '相關人物', single = false, includeArchived = false, missingLabel }: {
+export function PeopleFields({ people, selected, onChange, onAdd, busy, label = '相關人物', single = false, includeArchived = false, missingLabel, frequent }: {
   people: PersonChoice[];
   selected: string[];
   onChange: (ids: string[]) => void;
@@ -25,10 +47,12 @@ export function PeopleFields({ people, selected, onChange, onAdd, busy, label = 
   single?: boolean;
   includeArchived?: boolean;
   missingLabel?: (id: string) => string;
+  /** 最近一年常用人物，多到少；沒有提供時依名稱排序。 */
+  frequent?: string[];
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const choices = people.filter((person) => (includeArchived || !person.archived) && !selected.includes(person.id) && matchesPerson(person, query));
+  const { shown: choices, more } = listPeople(people.filter((person) => (includeArchived || !person.archived) && !selected.includes(person.id)), query, frequent);
   const pick = (id: string) => {
     onChange(single ? [id] : [...selected, id]);
     if (single) {
@@ -57,6 +81,7 @@ export function PeopleFields({ people, selected, onChange, onAdd, busy, label = 
           {personLabel(person)} <span aria-hidden="true">＋</span>
         </button>)}
       </div> : <p className="muted small">沒有符合的可選人物</p>}
+      <MorePeople count={more} />
       {onAdd && <AddPersonFields people={people} initialNickname={query} busy={busy} onAdd={onAdd} onAdded={(id) => {
         setQuery('');
         pick(id);

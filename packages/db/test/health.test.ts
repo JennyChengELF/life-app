@@ -34,9 +34,9 @@ describe('健康家人紀錄', () => {
     await b.appendRaw('hubPeople', { name: '媽媽' });
     await b.appendRaw('hubPeople', { name: '本人', isSelf: true });
     const first = await store.load();
-    expect(first.availablePeople).toEqual([{ id: expect.any(String), name: '媽媽' }]);
+    expect(first.availablePeople).toEqual([{ id: expect.any(String), name: '媽媽', fullName: null }]);
     expect(first.people.map((person) => person.name)).toEqual(['我自己']);
-    const person = { ...first.availablePeople[0], color: '#ff9dbd', enabled: true };
+    const person = { id: first.availablePeople[0].id, name: '媽媽', color: '#ff9dbd', enabled: true };
     await store.saveRecordPerson(person);
     await store.addBody({ kg: 60 }, at('2026-11-17 08:00'), null, '起床後', person.id);
     const active = await store.load();

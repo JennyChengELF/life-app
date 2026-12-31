@@ -41,6 +41,7 @@ import {
   txnToForm,
   backfillBudgetNames,
   isLotteryMoney,
+  frequentMoneyPeople,
 } from '@life/db';
 import type { Editing } from '../App';
 import type { MoneyApi } from '../useMoney';
@@ -237,6 +238,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
     const nextCurrency = snap.accounts.find((a) => a.name === account)?.currency ?? 'TWD';
     set({ settles: next, account, amount: next.length ? repaymentTotal(advances, next, nextCurrency) : null });
   };
+  const frequentPeople = useMemo(() => frequentMoneyPeople(snap.txns), [snap.txns]);
   const addPerson = (nickname: string, fullName: string) => api.run((s) => s.addPerson(nickname, fullName));
   const currencies = useMemo(() => [...new Set(['TWD', ...snap.accounts.map((a) => a.currency)])], [snap.accounts]);
 
@@ -467,6 +469,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
           <div className="cat-line" key={s.id ?? i}>
             <PersonSelect
               people={snap.people}
+              frequent={frequentPeople}
               value={s.person}
               onChange={(v) => set({ shares: f.shares.map((x, j) => (j === i ? { ...x, person: v } : x)) })}
               onAdd={addPerson}
@@ -791,7 +794,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                 />}
               {paidByMode && (
                 <>
-                  <PersonSelect label="誰先付" people={snap.people} value={f.paidBy} onChange={(v) => set({ paidBy: v })} onAdd={addPerson} busy={api.busy} />
+                  <PersonSelect label="誰先付" people={snap.people} frequent={frequentPeople} value={f.paidBy} onChange={(v) => set({ paidBy: v })} onAdd={addPerson} busy={api.busy} />
                   <CurrencySelect value={f.currency ?? 'TWD'} currencies={entryCurrencies}
                     onChange={(code) => set({ currency: code === 'TWD' ? null : code, agreedRate: null })} />
                 </>
@@ -954,7 +957,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                   </button>
                 ))}
               </div>
-              <PersonSelect label="誰" people={snap.people} value={f.person}
+              <PersonSelect label="誰" people={snap.people} frequent={frequentPeople} value={f.person}
                 onChange={(v) => set({ person: v, settles: [], debtDraft: undefined, ...(settlements.length || debtDraft.selected.length ? { amount: null } : {}) })} onAdd={addPerson} busy={api.busy} />
               {!settlements.length && !debtDraft.selected.length && balanceHint()}
               {f.mode !== '不用還了' ? (
