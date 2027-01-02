@@ -182,6 +182,8 @@ export interface AdvanceSettlement {
 }
 
 export interface TxnInput {
+  /** 2027-01-02 使用者決定：分期各期共用群組，進度依各期記帳日期判定。 */
+  installment?: { groupId: string; index: number; count: number; originalAmount?: number; currency?: string };
   time: number;
   /** 只記日期時，time 僅供程式內排序／計算日期，試算表保留空白。 */
   dateOnly?: boolean;
@@ -889,6 +891,9 @@ function toTxn(r: TableRow, date: string, lines: Line[], cardPayments: CardPayme
     calendarEventId: str(v.calendarEventId),
     ...(v.vouchers ? { vouchers: readVoucherDetails(v.vouchers) } : {}),
     ...(v.voucherGenerated ? { voucherGenerated: str(v.voucherGenerated) } : {}),
+    ...(str(v.installmentGroupId) && Number.isInteger(num(v.installmentIndex)) && Number.isInteger(num(v.installmentCount)) &&
+      num(v.installmentIndex)! >= 1 && num(v.installmentCount)! >= 2 && num(v.installmentCount)! <= 60 && num(v.installmentIndex)! <= num(v.installmentCount)!
+      ? { installment: { groupId: str(v.installmentGroupId)!, index: num(v.installmentIndex)!, count: num(v.installmentCount)!, originalAmount: num(v.installmentOriginalAmount) ?? undefined, currency: str(v.installmentCurrency) ?? undefined } } : {}),
     agreedRate: num(v.agreedRate),
     settles: parseAdvanceSettlements(v.settles) ?? [],
     debtRepayment: parseDebtDetails(v.settles)?.repayment,
@@ -1305,10 +1310,12 @@ export function categoryBreakdown(byPath: Map<string, number>, parent: string | 
   const depth = parent ? pathDepth(parent) : 0;
   const m = new Map<string, { amount: number; deeper: boolean }>();
   let own = 0;
+  let hasOwn = false;
   for (const [path, amount] of byPath) {
     if (parent && path !== parent && !path.startsWith(`${parent} / `)) continue;
     if (parent && path === parent) {
       own += amount;
+      hasOwn = true;
       continue;
     }
     const parts = path.split(' / ');
@@ -1320,7 +1327,7 @@ export function categoryBreakdown(byPath: Map<string, number>, parent: string | 
   }
   const total = [...m.values()].reduce((a, x) => a + x.amount, own);
   const items: BreakdownItem[] = [...m].map(([path, x]) => ({ name: lastName(path), path, amount: x.amount, share: total ? x.amount / total : 0, hasChildren: x.deeper }));
-  if (own) items.push({ name: `（${lastName(parent!)} 本身）`, path: parent!, amount: own, share: total ? own / total : 0, hasChildren: false });
+  if (hasOwn) items.push({ name: `（${lastName(parent!)} 本身）`, path: parent!, amount: own, share: total ? own / total : 0, hasChildren: false });
   return items.sort((a, b) => b.amount - a.amount);
 }
 
@@ -1366,13 +1373,13 @@ export function monthlyTotals(txns: Txn[], categories: Pick<Category, 'path' | '
 }
 
 /** 某個月（'YYYY-MM'）或某一年（'YYYY'）、某一天（'YYYY-MM-DD'）的收支，依幣別分開（外幣換算新台幣之後再做） */
-export function monthStats(txns: Txn[], categories: Pick<Category, 'path' | 'isInvest'>[], accounts: Pick<Account, 'name' | 'currency'>[], month: string): MonthStats[] {
+export function monthStats(txns: Txn[], categories: Pick<Category, 'path' | 'isInvest'>[], accounts: Pick<Account, 'name' | 'currency'>[], month: string, currencyMode: 'report' | 'original' = 'report'): MonthStats[] {
   const invest = new Set(categories.filter((c) => c.isInvest).map((c) => c.path));
   const by = new Map<string, MonthStats & { _e: Map<string, number>; _i: Map<string, number> }>();
   for (const t of txns) {
     if (!t.date.startsWith(month) || isRecordOnlyTxn(t)) continue;
-    const cur = txnReportCurrency(t, accounts);
-    for (const l of txnReportLines(t)) {
+    const cur = currencyMode === 'original' ? txnCurrency(t, accounts) : txnReportCurrency(t, accounts);
+    for (const l of currencyMode === 'original' ? t.lines : txnReportLines(t)) {
       if (l.kind !== '支出' && l.kind !== '收入') continue;
       const s = by.get(cur) ?? { currency: cur, income: 0, expense: 0, realIncome: 0, realExpense: 0, expenseByTop: [], incomeByTop: [], expenseByPath: new Map(), incomeByPath: new Map(), _e: new Map(), _i: new Map() };
       const real = t.investmentGenerated ? t.investmentDeferred && l.kind === '收入' : !invest.has(l.category ?? '');
@@ -1381,12 +1388,14 @@ export function monthStats(txns: Txn[], categories: Pick<Category, 'path' | 'isI
         s.expense += l.amount;
         if (real) s.realExpense += l.amount;
         s._e.set(top, (s._e.get(top) ?? 0) + l.amount);
-        if (l.category) s.expenseByPath.set(l.category, (s.expenseByPath.get(l.category) ?? 0) + l.amount);
+        const path = l.category ?? '（沒有分類）';
+        s.expenseByPath.set(path, (s.expenseByPath.get(path) ?? 0) + l.amount);
       } else {
         s.income += l.amount;
         if (real) s.realIncome += l.amount;
         s._i.set(top, (s._i.get(top) ?? 0) + l.amount);
-        if (l.category) s.incomeByPath.set(l.category, (s.incomeByPath.get(l.category) ?? 0) + l.amount);
+        const path = l.category ?? '（沒有分類）';
+        s.incomeByPath.set(path, (s.incomeByPath.get(path) ?? 0) + l.amount);
       }
       by.set(cur, s);
     }
@@ -1663,8 +1672,10 @@ export const estimateFee = (amount: number, ratePct: number | null) => Math.roun
  * 分期（2026-11-18 確認）：一筆拆成 N 筆，每個月同一天（月底對不到就用那個月最後一天），
  * 備註加「1/6 期」；每個明細各自平分，除不盡的零頭放在第 1 期。每一期算在那個月的預算。
  */
-export function installmentTxns(tx: TxnInput, n: number, accounts: Pick<Account, 'name' | 'currency'>[]): TxnInput[] {
+export function installmentTxns(tx: TxnInput, n: number, accounts: Pick<Account, 'name' | 'currency'>[], groupId = newId()): TxnInput[] {
   if (!Number.isInteger(n) || n < 2 || n > 60) throw new Error('分期期數請填 2–60');
+  if (tx.installment) throw new Error('已分期的交易不能再次改為分期');
+  if (tx.vouchers || tx.voucherGenerated) throw new Error('票券交易不能改為分期');
   if (tx.origCurrency || tx.payments?.length) throw new Error('分期請使用單一帳戶幣別與付款帳戶');
   const cur = txnCurrency(tx, accounts);
   const parts = tx.lines.map((l) => splitEven(l.amount, n, 0, cur));
@@ -1682,6 +1693,7 @@ export function installmentTxns(tx: TxnInput, n: number, accounts: Pick<Account,
       direction: total < 0 ? '入' : '出',
       amount: Math.abs(total),
       note: `${k + 1}/${n} 期${tx.note ? `：${tx.note}` : ''}`,
+      installment: { groupId, index: k + 1, count: n, originalAmount: (tx.direction === '入' ? -1 : 1) * (tx.amount ?? Math.abs(lineBalance(tx.lines).out)), currency: cur },
       lines,
     } as TxnInput;
   });
@@ -1772,7 +1784,7 @@ const SYSTEM_TXN_NOTE = /^(?:\d+\/\d+ 期|開定存|定存利息|定存到期解
 
 /** 系統產生或 APP 無法完整重建的交易不提供複製。（2026-11-21 使用者決定） */
 export function canCopyTxn(t: Txn): boolean {
-  if (t.investmentGenerated || t.voucherGenerated) return false;
+  if (t.investmentGenerated || t.voucherGenerated || t.installment) return false;
   const form = txnToForm(t);
   const editable = ENTRY_MODES.includes(form.mode as (typeof ENTRY_MODES)[number]) || form.mode === '不用還了';
   if (!editable || isFeeTxn(t) || t.cardPayments.length) return false;
@@ -1791,7 +1803,7 @@ export function installmentConversionIssue(t: Txn, snap: Pick<MoneySnapshot, 'tx
   if (snap.statementItems.some((item) => item.matched.includes(t.id) && !item.matched.includes(NO_MATCH))) {
     return '這筆已配對帳單，請先到帳單對帳取消這筆配對，再改為分期';
   }
-  if (SYSTEM_TXN_NOTE.test(t.note?.trim() ?? '') || isFeeTxn(t) || t.feeFor) return '已分期或系統產生的交易不能再次改為分期';
+  if (t.installment || SYSTEM_TXN_NOTE.test(t.note?.trim() ?? '') || isFeeTxn(t) || t.feeFor) return '已分期或系統產生的交易不能再次改為分期';
   if (t.direction !== '出' || !t.amount || !t.account || txnToForm(t).mode !== '支出') return '只有已付款的支出可以改為分期';
   if (t.origCurrency || t.payments?.length) return '分期請使用單一帳戶幣別與付款帳戶';
   return null;
@@ -1906,6 +1918,8 @@ function transactionRowValues(input: TxnInput, snap: MoneySnapshot, now: number,
     ...(input.calendarEventId !== undefined ? { calendarEventId: input.calendarEventId } : {}),
     ...(input.vouchers !== undefined ? { vouchers: JSON.stringify(input.vouchers) } : {}),
     ...(input.voucherGenerated !== undefined ? { voucherGenerated: input.voucherGenerated } : {}),
+    ...(input.installment ? { installmentGroupId: input.installment.groupId, installmentIndex: input.installment.index, installmentCount: input.installment.count,
+      installmentOriginalAmount: input.installment.originalAmount ?? null, installmentCurrency: input.installment.currency ?? null } : {}),
     ...(input.investmentId !== undefined ? {
       investmentId: input.investmentId,
       investmentGenerated: input.investmentGenerated === true,
@@ -2667,13 +2681,14 @@ export class MoneyStore {
         input.investmentId || input.investmentGenerated || input.debtRepayment || input.settles?.length ||
         input.lines.some((line) => line.kind !== '支出' && line.kind !== '收入')) throw new Error('分期請使用一般單一帳戶支出');
       if (!this.b.writeBatch) throw new Error('資料來源不支援一次儲存全部分期');
-      const periods = installmentTxns(input, count, snap.accounts);
+      const periods = installmentTxns(input, count, snap.accounts, current.id);
       const first = periods[0];
       const next = periods.slice(1);
       const additional = fee ? [...next, { ...fee, feeFor: current.id }] : next;
       for (const period of [first, ...additional]) {
         const problems = checkTxn(period, { ...snap, statements: snap.statements }, { allowNoCategory: true });
         if (problems.length) throw new Error(`分期明細：${problems.join('；')}`);
+        validateVouchers(period, snap);
       }
       if (input.store && !snap.orgs.some((org) => org.name === input.store)) await this.addOrg(input.store);
       const now = Date.now();
@@ -2701,18 +2716,38 @@ export class MoneyStore {
     return globalThis.navigator?.locks ? globalThis.navigator.locks.request(`life-money-installments-${existing.id}`, convert) : convert();
   }
 
-  /** 含效期追蹤或使用追蹤的新分期一起寫入，各期同一明細歸入同組、同一件物品。 */
-  async saveExpiryInstallments(parts: TxnInput[]): Promise<string> {
+  /** 新分期一起寫入，各期共用群組，效期／使用追蹤明細沿用原連動。 */
+  async saveExpiryInstallments(parts: TxnInput[], fee?: TxnInput): Promise<string> {
+    const group = parts[0]?.installment?.groupId;
+    const save = () => this.saveInstallmentsNow(parts, fee);
+    return group && globalThis.navigator?.locks ? globalThis.navigator.locks.request(`life-money-installments-${group}`, save) : save();
+  }
+
+  private async saveInstallmentsNow(parts: TxnInput[], fee?: TxnInput): Promise<string> {
     if (!this.b.writeBatch || parts.length < 2) throw new Error('資料來源不支援一次儲存分期');
     const snap = await this.fresh(), now = Date.now();
-    for (const input of parts) {
+    const group = parts[0].installment?.groupId;
+    if (group) {
+      if (parts.some((part, index) => part.installment?.groupId !== group || part.installment.index !== index + 1 || part.installment.count !== parts.length)) throw new Error('分期期別資料不完整');
+      const existing = snap.txns.filter((txn) => txn.installment?.groupId === group);
+      if (existing.length) {
+        const lineKey = (line: LineInput) => JSON.stringify([line.kind, line.amount, line.category ?? null, line.budget ?? null, line.person ?? null, line.note ?? null]);
+        const matches = existing.length === parts.length && parts.every((part) => existing.some((txn) => txn.installment?.index === part.installment?.index && txn.date === toDateKey(part.time) && txn.amount === part.amount && txn.account === part.account && txn.note === part.note && txn.store === part.store && txn.branch === part.branch && txn.lines.map(lineKey).join('|') === part.lines.map(lineKey).join('|')));
+        if (!matches) throw new Error('這組分期已儲存，請先到分期查詢確認');
+        return existing.find((txn) => txn.installment?.index === 1)!.id;
+      }
+    }
+    const firstId = newId(now);
+    const inputs = fee ? [...parts, { ...fee, feeFor: firstId }] : parts;
+    for (const input of inputs) {
       const errors = checkTxn(input, snap, { allowNoCategory: true });
       if (errors.length) throw new Error(errors.join('；'));
+      validateVouchers(input, snap);
     }
-    for (const store of new Set(parts.map((part) => part.store).filter((name): name is string => !!name))) {
+    for (const store of new Set(inputs.map((part) => part.store).filter((name): name is string => !!name))) {
       if (!snap.orgs.some((item) => item.name === store)) await this.addOrg(store);
     }
-    const entries = parts.map((input) => ({ id: newId(now), input: { ...input, lines: input.lines.map((line) => ({ ...line })) }, lineIds: input.lines.map(() => newId(now)) }));
+    const entries = inputs.map((input, index) => ({ id: index === 0 ? firstId : newId(now), input: { ...input, lines: input.lines.map((line) => ({ ...line })) }, lineIds: input.lines.map(() => newId(now)) }));
     const expiry = await planMoneyExpiry(this.b, snap, [], entries);
     await this.b.writeBatch([{ table: 'moneyTransactions', append: entries.map(({ id, input }, index) => ({ ...transactionRowValues(input, snap, now),
       id, createdVia: this.via, createdAt: now, ...(index === 0 && expiry ? { expiryPending: expiry.pending } : {}) })) },

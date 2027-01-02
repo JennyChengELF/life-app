@@ -34,6 +34,7 @@ import {
   estimateFee,
   feeTxnFrom,
   installmentTxns,
+  newId,
   installmentConversionIssue,
   findFeeTxn,
   isFeeTxn,
@@ -205,6 +206,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
   /** 分期（新增及可轉換的既有單一帳戶支出） */
   const [installOn, setInstallOn] = useState(false);
   const [installN, setInstallN] = useState(6);
+  const [installmentGroupId] = useState(() => newId());
   /** 修改前的金額：改了金額要提醒手續費那筆也要改 */
   const [initTotal] = useState(() => formTotal(f));
   const set = (patch: Partial<EntryForm>) => setF((x) => ({ ...x, ...patch }));
@@ -321,7 +323,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
     let parts: TxnInput[] | null = null;
     if (installOn && canInstall) {
       try {
-        parts = installmentTxns(tx, installN, snap.accounts);
+        parts = installmentTxns(tx, installN, snap.accounts, installmentGroupId);
       } catch (e) {
         return setProblems([e instanceof Error ? e.message : String(e)]);
       }
@@ -333,11 +335,8 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
         if (feeTx) await s.ensureCategories(feeTx.lines.map((l) => l.category ?? ''), '支出');
         purchaseId = await s.convertToInstallments(tx, installN, txn, feeTx ?? undefined);
       } else if (parts) {
-        if (parts.some((part) => part.lines.some((line) => line.expiry || line.usageItemId))) purchaseId = await s.saveExpiryInstallments(parts);
-        else for (const part of parts) {
-          const id = await s.saveTxn(part);
-          purchaseId ??= id;
-        }
+        if (feeTx) await s.ensureCategories(feeTx.lines.map((l) => l.category ?? ''), '支出');
+        purchaseId = await s.saveExpiryInstallments(parts, feeTx ?? undefined);
       } else if (editing.recurring) {
         purchaseId = await s.saveRecurringTxn(tx, editing.recurring.id, editing.recurring.ruleId);
       } else if (txn?.investmentGenerated) {
@@ -347,7 +346,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
       } else {
         purchaseId = await s.saveTxn(tx, txn ?? (editing.target ? ({ ...editing.target, lines: [] } as unknown as Txn) : undefined));
       }
-      if (feeTx && !(parts && txn) && (!editing.recurring || !snap.txns.some((item) => item.feeFor === purchaseId))) {
+      if (feeTx && !parts && (!editing.recurring || !snap.txns.some((item) => item.feeFor === purchaseId))) {
         await s.ensureCategories(feeTx.lines.map((l) => l.category ?? ''), '支出');
         await s.saveTxn({ ...feeTx, feeFor: purchaseId });
       }

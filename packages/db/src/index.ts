@@ -58,4 +58,6 @@ export * from './statement-fx';
 export * from './money-reminders';
 export * from './money-reminder-settings';
 export * from './money-reminder-overview';
+export * from './money-statistics';
+export * from './money-installments';
 export * from './money-recurring';

@@ -111,10 +111,9 @@ export interface BudgetMonth {
   missing: { txn: Txn; line: Line }[];
 }
 
-export function budgetMonth(snap: MoneySnapshot, month: string): BudgetMonth {
+export function budgetMonth(snap: MoneySnapshot, month: string, lines = twdLines(snap)): BudgetMonth {
   const ms = monthStart(month);
   const me = monthEnd(month);
-  const lines = twdLines(snap);
   const rows: BudgetMonthRow[] = snap.budgets.map((b) => {
     const base = budgetBaseline(snap.allocations, b.name, me);
     const since = base?.date ?? '0000-00-00';
@@ -161,6 +160,19 @@ export function budgetMonth(snap: MoneySnapshot, month: string): BudgetMonth {
     incomeMonth,
     missing: lines.filter((x) => x.line.kind === '支出' && !x.line.budget && x.txn.date.startsWith(month)),
   };
+}
+
+/** 年度各月採用預算原有的期初與累計規則；年底可用取十二月，不能把各月底餘額相加。 */
+export function budgetYear(snap: MoneySnapshot, year: string) {
+  const lines = twdLines(snap);
+  const months = Array.from({ length: 12 }, (_, index) => budgetMonth(snap, `${year}-${String(index + 1).padStart(2, '0')}`, lines));
+  return snap.budgets.map((budget, index) => {
+    const rows = months.map((month) => month.rows[index]);
+    const put = rows.map((row) => row.allocated + row.income);
+    const used = rows.map((row) => row.used);
+    const available = rows.map((row) => row.available);
+    return { budget, put, used, available, totalPut: put.reduce((n, x) => n + x, 0), totalUsed: used.reduce((n, x) => n + x, 0), yearEnd: available[11] };
+  });
 }
 
 /** 每月預算草稿（2026-11-18 確認）：每月預算、沒停用的，先帶基本金額 */

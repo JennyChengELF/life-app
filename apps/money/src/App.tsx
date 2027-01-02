@@ -279,7 +279,7 @@ export function App() {
             /></> : <AddMenu date={date} setDate={setDate} open={(mode) => edit({ form: emptyForm(mode, startOfDay(date)) })}
               openInvestment={() => { location.href = investUrl({ fromMoney: '1', date }); }} />)}
             {tab === 'calendar' && <CalendarView snap={api.snap} date={date} setDate={setDate} onEdit={(value) => edit(value)} />}
-            {tab === 'stats' && <StatsView snap={api.snap} initialMonth={date.slice(0, 7)} />}
+            {(tab === 'stats' || editing?.back?.tab === 'stats') && <div hidden={tab !== 'stats'}><StatsView snap={api.snap} initialMonth={date.slice(0, 7)} onEdit={edit} /></div>}
             {tab === 'reminders' && reminders && <ReminderView api={api} snap={api.snap} overview={reminders} today={today} tab={reminderTab} setTab={setReminderTab}
               onBack={() => { setTabState(reminderBack); window.scrollTo(0, 0); }}
               onSettings={() => { setFromReminder(true); setSettingSection('settings'); setTabState('settings'); window.scrollTo(0, 0); }}

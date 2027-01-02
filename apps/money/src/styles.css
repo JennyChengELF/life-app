@@ -276,6 +276,52 @@ button.bt-row:hover, .bt-row.open { background: var(--bg); }
 .money-reminder-action { display: flex; flex: 0 1 auto; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .money-reminder-action button { min-height: 44px; }
 .money-reminder-extra { flex-basis: 100%; min-width: 0; }
+.money-stats-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 12px 0; }
+.money-stats-tabs button, .stats-choice button, .installment-status button { min-height: 44px; min-width: 0; padding: 8px 6px; font-size: .95rem; white-space: normal; overflow-wrap: anywhere; }
+.stats-choice button, .installment-status button { flex: 1; }
+.stats-controls .stats-choice, .stats-choice, .installment-status { margin-bottom: 12px; }
+.stats-controls .field { margin-bottom: 0; }
+.stats-flow-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .9rem; }
+.stats-flow-table th, .stats-flow-table td { padding: 8px 5px; text-align: right; overflow-wrap: anywhere; border-bottom: 1px solid var(--line); vertical-align: top; }
+.stats-flow-table th:first-child { text-align: left; width: 24%; }
+.stats-flow-table thead th { color: var(--muted); font-size: .82rem; }
+.stats-flow-table tbody th { font-weight: 500; }
+.stats-flow-table .link { padding: 0; min-height: 0; }
+.stats-flow-bar { display: block; height: 4px; margin: 5px 0 0 auto; border-radius: 3px; }
+.stats-flow-bar.out { background: var(--danger, #c84a4a); }
+.stats-flow-bar.in { background: var(--success, #298252); }
+.stats-table-total { font-weight: 700; background: var(--bg); }
+.annual-table-scroll { width: 100%; max-width: 100%; overflow-x: auto; position: relative; border: 1px solid var(--line); border-radius: 8px; }
+.annual-table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; font-size: .88rem; }
+.annual-table th, .annual-table td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: right; min-width: 80px; white-space: nowrap; }
+.annual-table th:first-child { position: sticky; left: 0; z-index: 1; min-width: 112px; max-width: 10rem; text-align: left; white-space: normal; overflow-wrap: anywhere; background: var(--card); box-shadow: 1px 0 0 var(--line); }
+.annual-table thead th, .annual-table .stats-table-total th:first-child { background: var(--bg); }
+.annual-table thead th:first-child { z-index: 2; }
+.annual-table .annual-total { font-weight: 700; }
+.annual-table .annual-category-name { display: inline-block; max-width: 100%; }
+.annual-category-name button { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.installment-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.installment-query { grid-column: 1 / -1; }
+.installment-group { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.installment-group:last-child { border-bottom: 0; }
+.installment-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; width: 100%; text-align: left; background: transparent; border: 0; padding: 8px 0; }
+.installment-name, .installment-numbers { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.installment-name { flex: 1 1 140px; }
+.installment-name small, .installment-period-row small { color: var(--muted); display: block; }
+.installment-numbers { text-align: right; font-size: .86rem; }
+.installment-periods { background: var(--bg); border-radius: 8px; padding: 0 10px; }
+.installment-period-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.installment-period-row:last-child { border-bottom: none; }
+.installment-period-row button { min-height: 44px; padding-inline: 8px; }
+@media (max-width: 520px) {
+  .stats-flow-table { font-size: .8rem; }
+  .stats-flow-table th, .stats-flow-table td { padding-inline: 3px; }
+  .stats-flow-table th:first-child { width: 22%; }
+  .annual-table th:first-child { min-width: 92px; max-width: 8rem; }
+  .installment-numbers { flex: 1 1 auto; text-align: left; }
+  .installment-period-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .installment-period-row button { grid-column: 2; }
+}
 @media (max-width: 520px) {
   .money-reminder-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .money-reminder-action { flex: 1 1 auto; }

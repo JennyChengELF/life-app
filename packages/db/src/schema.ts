@@ -45,7 +45,7 @@
 // 46：共用人物可記認識日期（2026-12-30）
 // 47：生活隨記可記時間與情緒，新增情緒清單（2026-12-30）
 // 48：生活隨記可記地點、自訂快捷符號；店家／機構新增「地點」類別（2026-12-30）
-export const SCHEMA_VERSION = 51;
+export const SCHEMA_VERSION = 52;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -1075,6 +1075,11 @@ export const TABLES = {
       { name: 'calendarEventId', type: 'text', label: '關聯的行事曆行程編號（APP 維護）' },
       { name: 'vouchers', type: 'text', label: '取得票券及使用／退回的分配（APP 維護）' },
       { name: 'voucherGenerated', type: 'text', label: '票券找零或損失的來源編號（APP 維護）' },
+      { name: 'installmentGroupId', type: 'text', label: '分期群組編號（APP 維護）' },
+      { name: 'installmentIndex', type: 'number', label: '分期第幾期（APP 維護）' },
+      { name: 'installmentCount', type: 'number', label: '分期總期數（APP 維護）' },
+      { name: 'installmentOriginalAmount', type: 'number', label: '分期原始總額（APP 維護）' },
+      { name: 'installmentCurrency', type: 'text', label: '分期原始總額幣別（APP 維護）' },
     ],
   },
   moneyRecurring: {
