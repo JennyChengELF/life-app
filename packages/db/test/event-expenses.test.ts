@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addTestCategories } from './helpers';
 import {
-  calendarParentKey, CalendarStore, copyTxnForm, emptyForm, eventExpenses, expandCalendarEvents, expenseEventKeys, expenseEventOptions, expenseEventTagIds, switchEventTags, tagEvents, tagExpenses,
+  calendarParentKey, CalendarStore, copyTxnForm, emptyForm, eventExpenses, expandCalendarEvents, expenseEventKeys, expenseEventOptions, expenseEventOptionGroups, expenseEventTagIds, switchEventTags, tagEvents, tagExpenses,
   feeTxnFrom, findExpenseEvent, formToTxn, installmentTxns, LocalBackend, memoryStorage, MoneyStore, parseDateTimeText, shiftExpenseKey, txnToForm,
   type CalendarEventInput, type CalendarRecurrence, type EntryForm,
 } from '../src';
@@ -28,6 +28,28 @@ beforeEach(async () => {
 });
 
 describe('行程與記帳連結', () => {
+  it('當日優先，其他日期任一標籤符合、繼承主行程標籤、去重並由新到舊', async () => {
+    const current = await addEvent(day('當日', '2027-01-02', undefined, { tagIds: ['a'] }));
+    const parent = await addEvent(day('主行程', '2027-01-04', '2027-01-05', { tagIds: ['b'] }));
+    const child = await addEvent(day('細項', '2027-01-05', undefined, { parentEventId: parent }));
+    const old = await addEvent(day('舊行程', '2026-12-01', undefined, { tagIds: ['a', 'b'] }));
+    await addEvent(day('取消', '2027-01-06', undefined, { tagIds: ['a'], status: 'cancelled' }));
+    await addEvent(day('無關', '2027-01-07'));
+    const result = expenseEventOptionGroups(await calendar.load(), '2027-01-02', ['a', 'b']);
+    expect(result.day.map((item) => item.key)).toEqual([current]);
+    expect(result.related.map((item) => item.key)).toEqual([child, parent, old]);
+  });
+
+  it('主行程及細項的票券資訊獨立保存，取消勾選清除欄位', async () => {
+    const parent = await addEvent(day('演出', '2027-01-02', undefined, { ticketEnabled: true, ticketPrice: 1200, ticketCurrency: 'TWD', ticketSeat: 'A 區 11 排 84 號' }));
+    const child = await addEvent(day('細項', '2027-01-02', undefined, { parentEventId: parent, ticketEnabled: true, ticketPrice: 0, ticketCurrency: 'JPY' }));
+    const snap = await calendar.load();
+    const first = snap.events.find((event) => event.id === parent)!;
+    expect(first).toMatchObject({ ticketEnabled: true, ticketPrice: 1200, ticketCurrency: 'TWD', ticketSeat: 'A 區 11 排 84 號' });
+    expect(snap.events.find((event) => event.id === child)).toMatchObject({ ticketEnabled: true, ticketPrice: 0, ticketCurrency: 'JPY' });
+    await calendar.updateEvent(first, { ...first, ticketEnabled: false });
+    expect((await calendar.load()).events.find((event) => event.id === parent)).toMatchObject({ ticketEnabled: false, ticketPrice: null, ticketCurrency: null, ticketSeat: null });
+  });
   it('下拉列出當天行程：含跨日與細項，不含已取消與其他日', async () => {
     const trip = await addEvent(day('東京', '2026-12-20', '2026-12-24'));
     const child = await addEvent(day('迪士尼', '2026-12-21', undefined, { parentEventId: trip }));

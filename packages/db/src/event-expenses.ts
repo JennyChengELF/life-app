@@ -39,6 +39,34 @@ export function expenseEventOptions(snapshot: CalendarSnapshot, date: string): {
     .flatMap((event) => [option(event, false), ...under(calendarParentKey(event)).map((child) => option(child, true))]);
 }
 
+/** 2027-01-02 使用者決定：當日優先，其他日期符合任一已選標籤即可。 */
+export function expenseEventOptionGroups(snapshot: CalendarSnapshot, date: string, tagIds: readonly string[], today = date) {
+  const newest = (a: { event: CalendarEvent }, b: { event: CalendarEvent }) => b.event.startDate.localeCompare(a.event.startDate);
+  const day = expenseEventOptions(snapshot, date).sort(newest);
+  const selected = new Set(tagIds);
+  if (!selected.size) return { day, related: [] as typeof day };
+  const keys = new Set(day.map((item) => item.key));
+  const matches = (ids: readonly string[] | undefined) => ids?.some((id) => selected.has(id));
+  const masters = snapshot.recurrenceMasters.filter((master) => matches(master.tagIds));
+  const events = [...snapshot.events];
+  for (const master of masters) {
+    const rule = master.recurrence!;
+    // 無截止的規則展開至行程起日、記帳日及今天最晚者之後一年；有截止的規則列出全部期別。
+    const latestDate = [master.startDate, date, today].sort().at(-1)!;
+    const end = rule.end === 'date' ? rule.until! : rule.end === 'count' ? '9999-12-31' : addDateDays(latestDate, 365);
+    events.push(...expandCalendarEvents({ ...snapshot, recurrenceMasters: [master] }, master.startDate, end).filter((event) => event.isRecurrenceInstance && !event.recurrenceOverride && event.recurrenceParentId === master.id));
+  }
+  const related = events.flatMap((event) => {
+    const key = calendarParentKey(event);
+    if (keys.has(key) || event.systemSource || event.status !== 'scheduled') return [];
+    const parent = event.parentEventId ? findCalendarParent(snapshot, event.parentEventId) : undefined;
+    if (!matches(event.tagIds) && !matches(parent?.tagIds)) return [];
+    keys.add(key);
+    return [{ key, event, child: !!event.parentEventId }];
+  }).sort(newest);
+  return { day, related };
+}
+
 /** 選行程時帶入記帳的標籤。（2026-12-31 使用者決定 #94：選細項時，細項自己的標籤加上主行程的標籤。） */
 export function expenseEventTagIds(snapshot: CalendarSnapshot, key: string | null | undefined): string[] {
   const event = findExpenseEvent(snapshot, key);

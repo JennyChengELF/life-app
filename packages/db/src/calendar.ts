@@ -88,6 +88,10 @@ export interface CalendarEventInput {
   elapsedEnabled?: boolean;
   elapsedStopDate?: string | null;
   countdownEnabled?: boolean;
+  ticketEnabled?: boolean;
+  ticketPrice?: number | null;
+  ticketCurrency?: string | null;
+  ticketSeat?: string | null;
   bujoEnabled?: boolean;
   bujoSeriesId?: string | null;
   bujoDateShift?: number;
@@ -358,6 +362,10 @@ function eventValues(input: CalendarEventInput): RowValues {
     ...(input.elapsedEnabled === undefined ? {} : { elapsedEnabled: input.elapsedEnabled }),
     ...(input.elapsedStopDate === undefined ? {} : { elapsedStopDate: input.elapsedStopDate }),
     ...(input.countdownEnabled === undefined ? {} : { countdownEnabled: input.countdownEnabled }),
+    ...(input.ticketEnabled === undefined ? {} : { ticketEnabled: input.ticketEnabled,
+      ticketPrice: input.ticketEnabled ? input.ticketPrice ?? null : null,
+      ticketCurrency: input.ticketEnabled ? input.ticketCurrency?.trim().toUpperCase() || null : null,
+      ticketSeat: input.ticketEnabled ? input.ticketSeat?.trim() || null : null }),
     ...(input.bujoEnabled === undefined ? {} : { bujoEnabled: input.bujoEnabled }),
     ...(input.bujoSeriesId === undefined ? {} : { bujoSeriesId: input.bujoSeriesId }),
     ...(input.bujoDateShift === undefined ? {} : { bujoDateShift: input.bujoDateShift || null }),
@@ -397,6 +405,7 @@ function prepareEventInput(input: CalendarEventInput, previous?: CalendarEvent):
 }
 
 function validateEvent(input: CalendarEventInput) {
+  if (input.ticketEnabled && input.ticketPrice != null && (!Number.isFinite(input.ticketPrice) || input.ticketPrice < 0 || !/^[A-Z]{3}$/.test(input.ticketCurrency ?? ''))) throw new Error('票價請填非負金額與有效幣別');
   const endDate = input.timeType === 'point' ? input.startDate : input.endDate;
   if (!DATE_RE.test(input.startDate) || !DATE_RE.test(endDate)) throw new Error('請填正確的日期');
   if (endDate < input.startDate) throw new Error('結束日期不能早於開始日期');
@@ -684,6 +693,8 @@ export class CalendarStore {
         ['elapsedEnabled', '經過時間'],
         ['elapsedStopDate', '停止累積日期'],
         ['countdownEnabled', '倒數日'],
+        ['ticketEnabled', '票券資訊'],
+        ['ticketPrice', '票價'],
       ] as const) {
         if (r.errors.includes(field)) issues.push({ table: 'calendarEvents', rowNumber: r.rowNumber, text: `${label}格式不正確` });
       }
@@ -718,6 +729,10 @@ export class CalendarStore {
         elapsedEnabled: bool(r.values.elapsedEnabled),
         elapsedStopDate: str(r.values.elapsedStopDate),
         countdownEnabled: bool(r.values.countdownEnabled),
+        ticketEnabled: bool(r.values.ticketEnabled),
+        ticketPrice: typeof r.values.ticketPrice === 'number' ? r.values.ticketPrice : null,
+        ticketCurrency: str(r.values.ticketCurrency),
+        ticketSeat: str(r.values.ticketSeat),
         bujoEnabled: bool(r.values.bujoEnabled),
         bujoSeriesId: str(r.values.bujoSeriesId),
         bujoDateShift: Math.trunc(num(r.values.bujoDateShift)),

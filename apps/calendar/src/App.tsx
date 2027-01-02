@@ -8,6 +8,8 @@ import { WeekDateStrip } from '@life/ui/week-date-strip';
 import { TimeField } from '@life/ui/time-field';
 import { CalendarReminderList } from '@life/ui/calendar-reminder-list';
 import { ReminderFields } from './ReminderFields';
+import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
+import { fmtMoney } from '@life/db';
 import { EventExpenses } from './EventExpenses';
 import { CalendarStatsView } from './CalendarStatsView';
 import { PeopleFields, personLabel } from '@life/ui/people-fields';
@@ -141,6 +143,10 @@ const eventInput = (e: CalendarEvent): CalendarEventInput => ({
   tagIds: e.tagIds ?? [],
   ...statsOptions(e),
   bujoEnabled: e.bujoEnabled ?? false,
+  ticketEnabled: e.ticketEnabled ?? false,
+  ticketPrice: e.ticketPrice ?? null,
+  ticketCurrency: e.ticketCurrency ?? 'TWD',
+  ticketSeat: e.ticketSeat ?? null,
 });
 
 function requestedDate() {
@@ -847,7 +853,7 @@ function EventExtraOptions({ form, set }: {
   form: CalendarEventInput;
   set: <K extends keyof CalendarEventInput>(key: K, value: CalendarEventInput[K]) => void;
 }) {
-  const [expanded, setExpanded] = useState(() => !!(form.elapsedEnabled || form.countdownEnabled || form.bujoEnabled));
+  const [expanded, setExpanded] = useState(() => !!(form.elapsedEnabled || form.countdownEnabled || form.bujoEnabled || form.ticketEnabled));
   return <details className="event-extra-options" open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
     <summary>額外選項</summary>
     <div className="event-extra-fields">
@@ -865,16 +871,26 @@ function EventExtraOptions({ form, set }: {
         onChange={(event) => set('countdownEnabled', event.target.checked)} />倒數日</label>
       <label><input type="checkbox" checked={form.bujoEnabled ?? false}
         onChange={(event) => set('bujoEnabled', event.target.checked)} />同時加入子彈筆記待辦</label>
+      <label><input type="checkbox" checked={form.ticketEnabled ?? false} onChange={(event) => { set('ticketEnabled', event.target.checked); if (event.target.checked && !form.ticketCurrency) set('ticketCurrency', 'TWD'); }} />票券資訊</label>
+      {form.ticketEnabled && <div className="ticket-fields">
+        <label className="field">票價（選填）<input type="number" inputMode="decimal" min="0" step="any" value={form.ticketPrice ?? ''} onChange={(event) => set('ticketPrice', event.target.value === '' ? null : Number(event.target.value))} /></label>
+        <CurrencySelect label="票價幣別" value={form.ticketCurrency ?? 'TWD'} currencies={COMMON_CURRENCIES} allowCustom onChange={(currency) => set('ticketCurrency', currency)} />
+        <label className="field">自己的座位（選填）<input value={form.ticketSeat ?? ''} onChange={(event) => set('ticketSeat', event.target.value || null)} /></label>
+      </div>}
     </div>
   </details>;
 }
 
 function EventReminderDetails({ event }: { event: CalendarEvent }) {
-  if (!event.reminders?.length) return null;
-  return <div className="timezone-detail">
+  return <>{event.reminders?.length ? <div className="timezone-detail">
     <b>提醒</b>
     {event.reminders.map((rule, index) => <p key={index}>{calendarReminderLabel(rule, event.startDate)}</p>)}
-  </div>;
+  </div> : null}{event.ticketEnabled && <div className="note-block">
+    <b>票券資訊</b>
+    {event.ticketPrice != null && <p>票價 {fmtMoney(event.ticketPrice, event.ticketCurrency ?? 'TWD')}</p>}
+    {event.ticketSeat && <p>自己的座位 {event.ticketSeat}</p>}
+    {event.ticketPrice == null && !event.ticketSeat && <p className="muted small">尚未填寫</p>}
+  </div>}</>;
 }
 
 function EventPeople({ event, snap }: { event: CalendarEvent; snap: CalendarSnapshot }) {

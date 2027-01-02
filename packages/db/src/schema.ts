@@ -45,7 +45,7 @@
 // 46：共用人物可記認識日期（2026-12-30）
 // 47：生活隨記可記時間與情緒，新增情緒清單（2026-12-30）
 // 48：生活隨記可記地點、自訂快捷符號；店家／機構新增「地點」類別（2026-12-30）
-export const SCHEMA_VERSION = 52;
+export const SCHEMA_VERSION = 53;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -985,6 +985,10 @@ export const TABLES = {
       { name: 'elapsedEnabled', type: 'bool', label: '顯示經過時間（TRUE）' },
       { name: 'elapsedStopDate', type: 'date', label: '停止累積日期（選填）' },
       { name: 'countdownEnabled', type: 'bool', label: '顯示倒數日（TRUE）' },
+      { name: 'ticketEnabled', type: 'bool', label: '顯示票券資訊（TRUE）' },
+      { name: 'ticketPrice', type: 'number', label: '自己的票價（選填）' },
+      { name: 'ticketCurrency', type: 'text', label: '票價幣別（選填）' },
+      { name: 'ticketSeat', type: 'text', label: '自己的座位（選填）' },
     ],
   },
   calendarSettings: {

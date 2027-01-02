@@ -1060,7 +1060,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
               ))}
             </div>
           )}
-          {canLinkEvent && <EventField calendar={calendar} date={entryDate} value={f.calendarEventId ?? null} onChange={chooseEvent} />}
+          {canLinkEvent && <EventField calendar={calendar} date={entryDate} value={f.calendarEventId ?? null} tagIds={f.tagIds} onChange={chooseEvent} />}
           <TagPicker tags={snap.sharedTags} selected={f.tagIds} busy={api.busy} onChange={(tagIds) => { setAutoTags((old) => old && old.filter((id) => tagIds.includes(id))); set({ tagIds }); }} onAdd={(name) => api.run((store) => store.addTag(name))} />
           {f.rewardFor && <p className="hint">回饋來源 {rewardSource && onEdit ? <button type="button" className="link" onClick={() => switchEntry({ form: txnToForm(rewardSource), txn: rewardSource })}>{rewardSource.date}・{txnTitle(rewardSource)}{rewardSource.store ? `・${rewardSource.store}` : ''}</button> : '原消費已移除'}</p>}
           {txn && onEdit && txn.lines.some((l) => l.kind === '支出' && l.amount > 0) && (
