@@ -45,6 +45,10 @@ import {
   findExpenseEvent,
   expenseEventTagIds,
   switchEventTags,
+  isVoucherAccount,
+  voucherRequirements,
+  validateVouchers,
+  relevantVoucherDetails,
 } from '@life/db';
 import type { Editing } from '../App';
 import type { MoneyApi } from '../useMoney';
@@ -61,6 +65,7 @@ import { TagPicker } from '@life/ui/tag-picker';
 import { COMMON_CURRENCIES, CurrencySelect } from '@life/ui/currency-select';
 import { AdvanceRepayment, RateInput, repaymentTotal } from './AdvanceRepayment';
 import { DebtRepayment } from './DebtRepayment';
+import { VoucherFields } from './VoucherFields';
 
 /** 金額輸入：自己記住打到一半的文字（例：「12.」） */
 export function AmountInput({
@@ -115,7 +120,7 @@ const MODE_TITLE: Record<string, string> = { 不用還了: '不用還了', 調�
 export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, onEdit, hideModeSwitch = false }: { api: MoneyApi; snap: MoneySnapshot; editing: Editing; onClose: () => void; onSavedDate?: (date: string) => void; onCopy?: () => void; onEdit?: (entry: Editing) => void; hideModeSwitch?: boolean }) {
   const txn = editing.txn;
   const [draft, setF] = useState<EntryForm>(() => {
-    const form = txn ? txnToForm(txn) : editing.form;
+    const form = txn ? txnToForm(txn) : { ...editing.form, vouchers: undefined };
     const first = form.cardPayments[0]?.account;
     return first ? { ...form, cardPaymentOrg: snap.accounts.find((a) => a.name === first)?.org ?? null } : form;
   });
@@ -222,7 +227,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
     set({ time: next.getTime() });
   };
 
-  const editable = ENTRY_MODES.includes(f.mode as (typeof ENTRY_MODES)[number]) || f.mode === '不用還了';
+  const editable = !txn?.voucherGenerated && (ENTRY_MODES.includes(f.mode as (typeof ENTRY_MODES)[number]) || f.mode === '不用還了');
   const currency = txnCurrency({ account: firstAccount, currency: f.currency, origCurrency: paidByMode ? null : f.origCurrency }, snap.accounts);
   const repaymentCurrency = snap.accounts.find((a) => a.name === f.account)?.currency ?? f.debtDraft?.currency ?? 'TWD';
   const legacyRepayment = !!txn?.settles?.length;
@@ -270,7 +275,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
     setAutoStoreCategory(null);
     setSplitPayment(false);
     if (mode !== '支出') setInstallOn(false);
-    set({ mode, sub: mode === '還款' ? '他還我' : null, cats: [{ category: null, amount: null }], counterCats: [], shares: [], personLineId: undefined, paidBy: null, agreedRate: null, settles: [], debtDraft: undefined, origCurrency: null, twdAmount: null, twdStatus: null, manualFxRate: null, payments: [] });
+    set({ mode, sub: mode === '還款' ? '他還我' : null, cats: [{ category: null, amount: null }], counterCats: [], shares: [], personLineId: undefined, paidBy: null, agreedRate: null, settles: [], debtDraft: undefined, origCurrency: null, twdAmount: null, twdStatus: null, manualFxRate: null, payments: [], vouchers: undefined });
   };
 
   const save = async () => {
@@ -281,6 +286,11 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
         throw new Error('請勾選要結清的欠款');
       }
       tx = repaymentInput(f, snap, txn?.id) ?? formToTxn(paidByMode ? f : { ...f, paidBy: null });
+      if (tx.direction === '轉帳' && from && to && from.currency === to.currency && !isVoucherAccount(from) && !isVoucherAccount(to)) tx.toAmount = null;
+      if (voucherRequirements(tx, snap.accounts).size || txn?.vouchers) {
+        tx.vouchers = relevantVoucherDetails(tx, f.vouchers, snap, txn);
+        validateVouchers(tx, snap, txn);
+      }
     } catch (e) {
       return setProblems([e instanceof Error ? e.message : String(e)]);
     }
@@ -595,7 +605,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
   const originalInstallmentIssue = useMemo(() => txn ? installmentConversionIssue(txn, snap) : null, [txn, snap]);
   const installmentIssue = originalInstallmentIssue ??
     (txn && f.shares.some((share) => share.person || share.amount) ? '含借貸明細的交易暫時不能改為分期' : null);
-  const canInstall = !editing.target && !editing.recurring && !installmentIssue && f.mode === '支出' && !paidByMode && !f.origCurrency && !splitPayment && !!from;
+  const canInstall = !editing.target && !editing.recurring && !installmentIssue && f.mode === '支出' && !paidByMode && !f.origCurrency && !splitPayment && !!from && !isVoucherAccount(from);
   const feeCard = f.mode === '支出' && !paidByMode && !splitPayment && from?.type === '信用卡' && !(txn && isFeeTxn(txn)) ? from : null;
   // 修改舊資料：已經記過手續費的不再重複記（2026-11-18 確認）
   const existingFee = txn ? findFeeTxn(snap.txns, txn) : null;
@@ -682,7 +692,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
 
       {!editable ? (
         <div className="subbox">
-          <p>這筆的明細比較特別，APP 還不能直接修改，請到試算表修改；也可以刪除。</p>
+          {txn?.voucherGenerated ? <p>{txn.note}・{fmtMoney(txn.amount, currency)}。這筆記帳依票券紀錄自動計算，請從票券管理修改原交易。</p> : <p>這筆的明細比較特別，APP 還不能直接修改，請到試算表修改；也可以刪除。</p>}
           <ul className="small">
             {txn?.lines.map((l) => (
               <li key={l.id}>
@@ -950,11 +960,11 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
                     金額{from ? `（${from.currency}）` : ''}
                     <AmountInput value={f.amount} onChange={(n) => set({ amount: n })} />
                   </label>
-                  {from && to && from.currency !== to.currency && (
+                  {from && to && (from.currency !== to.currency || isVoucherAccount(from) || isVoucherAccount(to)) && (
                     <label className="field">
                       轉入帳戶收到多少（{to.currency}）
-                      <AmountInput value={f.toAmount} onChange={(n) => set({ toAmount: n })} />
-                      {f.amount && f.toAmount ? (
+                      <AmountInput value={f.toAmount ?? (from.currency === to.currency ? f.amount : null)} onChange={(n) => set({ toAmount: n })} />
+                      {from.currency !== to.currency && f.amount && f.toAmount ? (
                         <span className="field-help">
                           匯率：1 {to.currency === 'TWD' ? from.currency : to.currency} ≈{' '}
                           {to.currency === 'TWD' ? (f.toAmount / f.amount).toFixed(4) : (f.amount / f.toAmount).toFixed(5)}{' '}
@@ -1036,6 +1046,7 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
               <input value={f.statementText ?? ''} onChange={(e) => set({ statementText: e.target.value })} />
             </label>
           )}
+          <VoucherFields snap={snap} form={f} txn={txn ?? undefined} onChange={(vouchers) => set({ vouchers })} />
           <label className="field">
             備註
             <input value={f.note ?? ''} onChange={(e) => set({ note: e.target.value })} />
@@ -1086,12 +1097,12 @@ export function EntryEditor({ api, snap, editing, onClose, onSavedDate, onCopy, 
         )}
         <button onClick={onClose}>取消</button>
         <span className="spacer" />
-        {txn && onCopy && (
+        {txn && !txn.voucherGenerated && onCopy && (
           <button onClick={onCopy} disabled={api.busy}>
             複製一筆
           </button>
         )}
-        {txn && (
+        {txn && !txn.voucherGenerated && (
           <button className="danger" onClick={remove} disabled={api.busy}>
             刪除
           </button>

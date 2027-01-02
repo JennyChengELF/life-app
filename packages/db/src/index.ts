@@ -48,6 +48,7 @@ export * from './usage';
 export { loadSharedPeople } from './shared-people';
 export * from './conditions';
 export * from './money';
+export * from './money-vouchers';
 export * from './debt-repayment';
 export * from './exchange-rates';
 export * from './budget';

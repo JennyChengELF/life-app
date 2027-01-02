@@ -18,6 +18,7 @@ import {
   todayKey,
   toHHmm,
   txnTitle,
+  vouchersOf,
 } from '@life/db';
 import type { MoneyApi } from '../useMoney';
 import type { Editing } from '../App';
@@ -130,6 +131,24 @@ export function AccountDetail({
           </div>
         )}
         {acc.type === '定存' && <DepositList api={api} snap={snap} acc={acc} />}
+        {acc.type === '禮券' && <div className="subbox">
+          <h3>票券管理</h3>
+          {acc.openingBalance != null && <p className="hint">帳戶舊餘額與既有未分配票券的交易仍保留，新取得票券可在下方管理。</p>}
+          <div className="add-bar">
+            <button onClick={() => onEdit({ form: { ...emptyForm('轉帳'), toAccount: acc.name }, back })}>購買／兌換</button>
+            <button onClick={() => onEdit({ form: { ...emptyForm('收入'), account: acc.name }, back })}>免費取得</button>
+            <button onClick={() => onEdit({ form: { ...emptyForm('支出'), account: acc.name }, back })}>使用票券</button>
+          </div>
+          {vouchersOf(snap.txns, snap.accounts, todayKey()).filter((v) => v.accountId === acc.id).map((v) => {
+            const expired = !!v.expiryDate && v.expiryDate < todayKey();
+            const source = snap.txns.find((t) => t.id === v.transactionId);
+            return <div key={v.id} className="list-row">
+              <div className="grow"><b>{v.label || '票券'}</b><div className="muted small">{v.expiryDate ?? '無期限'}{expired ? '（已過期）' : v.balance <= 0 ? '（已用完）' : ''}</div></div>
+              <span className="num">{fmtMoney(expired ? 0 : v.balance, acc.currency)} / {fmtMoney(v.amount, acc.currency)}</span>
+              {source && <button className="link" onClick={() => onEdit({ form: emptyForm(), txn: source, back })}>明細</button>}
+            </div>;
+          })}
+        </div>}
       </section>
 
       <AutoPayCard snap={snap} acc={acc} onOpenAccount={onOpenAccount} />

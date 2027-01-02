@@ -174,9 +174,9 @@ function Day({ hub, date, setDate }: { hub: ReturnType<typeof useHub>; date: str
       {vouchers.length > 0 && (
         <div className="messages">
           {vouchers.map((v) => (
-            <a key={v.account.id} className="msg warn with-icon" href={appUrl('money', `#account/${encodeURIComponent(v.account.id)}`)}>
+            <a key={v.voucherId ?? v.account.id} className="msg warn with-icon" href={appUrl('money', `#account/${encodeURIComponent(v.account.id)}`)}>
               <Icon name="gift" size={18} className="inline-icon" />
-              <span>{v.account.name} {shortDate(v.expiryDate)} {v.expired ? '已過期' : '到期'}{v.balance != null && `，還有 ${fmtMoney(v.balance, v.account.currency)}`}</span>
+              <span>{v.account.name}{v.label ? `・${v.label}` : ''} {shortDate(v.expiryDate)} {v.expired ? '已過期' : '到期'}{v.balance != null && `，還有 ${fmtMoney(v.balance, v.account.currency)}`}</span>
             </a>
           ))}
         </div>

@@ -6,6 +6,7 @@ import type { Account, MoneySnapshot, Statement, Txn } from './money';
 import { accountBalance, dueDateFor, roundMoney } from './money';
 import { isStatementPaid, monthlyCloseDate, periodStart, statementPaid, stmtAmount } from './statement';
 import { addDays } from './time';
+import { vouchersOf } from './money-vouchers';
 
 export const CARD_DUE_LEAD_DAYS = 3;
 export const VOUCHER_EXPIRY_LEAD_DAYS = 30;
@@ -24,6 +25,8 @@ export interface CardDueReminder {
 }
 
 export interface VoucherExpiryReminder {
+  voucherId?: string;
+  label?: string;
   account: Account;
   expiryDate: string;
   /** 沒填期初餘額 → null（仍然提醒） */
@@ -194,10 +197,18 @@ export function autoPayShortages(snap: CardSnapshot, today: string): AutoPayChec
 
 /** 快到期（或剛過期）還有餘額的禮券、儲值卡，到期早的在前 */
 export function voucherExpiryReminders({ accounts, txns }: Pick<MoneySnapshot, 'accounts' | 'txns'>, today: string): VoucherExpiryReminder[] {
-  return accounts.flatMap((account) => {
+  const vouchers = vouchersOf(txns, accounts, today);
+  const tracked = new Set(vouchers.map((v) => v.accountId));
+  const individual: VoucherExpiryReminder[] = vouchers.flatMap((v) => {
+    const account = accounts.find((a) => a.id === v.accountId);
+    if (!account || account.archived || !v.expiryDate || v.expiryDate < today || v.balance <= 0 || !inWindow(v.expiryDate, today, VOUCHER_EXPIRY_LEAD_DAYS)) return [];
+    return [{ account, voucherId: v.id, label: v.label, expiryDate: v.expiryDate, balance: v.balance, expired: false }];
+  });
+  return [...individual, ...accounts.flatMap((account) => {
+    if (tracked.has(account.id)) return [];
     const expiryDate = account.expiryDate;
     if (account.archived || (account.type !== '禮券' && account.type !== '儲值卡') || !expiryDate || !inWindow(expiryDate, today, VOUCHER_EXPIRY_LEAD_DAYS)) return [];
     const balance = accountBalance(account, txns);
     return balance != null && balance <= 0 ? [] : [{ account, expiryDate, balance, expired: expiryDate < today }];
-  }).sort((a, b) => a.expiryDate.localeCompare(b.expiryDate));
+  })].sort((a, b) => a.expiryDate.localeCompare(b.expiryDate));
 }

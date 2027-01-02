@@ -45,9 +45,10 @@ export function AccountForm({
   const [bal, setBal] = useState(amountText(acc?.openingBalance));
   const set = (p: Partial<AccountDraft>) => setD((x) => ({ ...x, ...p }));
   const save = async () => {
-    const openingBalance = parseAmount(bal);
+    const managedVoucher = d.type === '禮券' && !acc?.openingDate;
+    const openingBalance = managedVoucher ? null : parseAmount(bal);
     if (Number.isNaN(openingBalance)) return api.showToast({ kind: 'error', text: '期初餘額請填數字' });
-    const ok = await api.run((s) => s.saveAccount({ ...d, openingBalance }, acc).then(() => true));
+    const ok = await api.run((s) => s.saveAccount({ ...d, openingDate: managedVoucher ? null : d.openingDate, openingBalance }, acc).then(() => true));
     if (ok) {
       api.showToast({ kind: 'info', text: '已儲存' });
       onDone();
@@ -78,7 +79,7 @@ export function AccountForm({
         卡號 / 帳號後幾碼（選填）
         <input inputMode="numeric" maxLength={8} value={d.last4 ?? ''} onChange={(e) => set({ last4: e.target.value.replace(/\D/g, '') || null })} placeholder="例：5009" />
       </label>
-      <div className="row">
+      {(d.type !== '禮券' || !!acc?.openingDate) && <><div className="row">
         <label className="field" style={{ flex: 1 }}>
           期初餘額的日期
           <input type="date" value={d.openingDate ?? ''} onChange={(e) => set({ openingDate: e.target.value || null })} />
@@ -88,7 +89,8 @@ export function AccountForm({
           <input inputMode="decimal" value={bal} onChange={(e) => setBal(e.target.value)} />
         </label>
       </div>
-      <p className="field-help">期初餘額是計算的起點，那天之後的紀錄才算進去；沒填就不顯示餘額。</p>
+      <p className="field-help">期初餘額是計算的起點，那天之後的紀錄才算進去；沒填就不顯示餘額。</p></>}
+      {d.type === '禮券' && <p className="field-help">餘額由帳戶內各張票券的剩餘金額加總，儲存帳戶後可在票券管理新增。</p>}
       {d.type === '信用卡' && (
         <div className="row">
           <label className="field" style={{ flex: 1 }}>
@@ -113,7 +115,7 @@ export function AccountForm({
           extraChoices={d.autoPayAccount ? [{ value: '', label: '不設定' }] : []} />
         <p className="field-help">設定後會檢查餘額夠不夠繳已出帳的卡費，不夠時在首頁提醒；不會自動記帳。只列出相同幣別的銀行帳戶。</p>
       </>}
-      {(d.type === '禮券' || d.type === '儲值卡') && (
+      {d.type === '儲值卡' && (
         <label className="field">
           到期日（選填）
           <input type="date" value={d.expiryDate ?? ''} onChange={(e) => set({ expiryDate: e.target.value || null })} />
@@ -181,6 +183,18 @@ function MoneySettingsCard({ api, snap }: { api: MoneyApi; snap: MoneySnapshot }
   );
 }
 
+function VoucherLossSettings({ api, snap }: { api: MoneyApi; snap: MoneySnapshot }) {
+  const [category, setCategory] = useState(snap.settings.voucherLossCategoryId ?? '');
+  return <section className="card">
+    <h2>票券損失分類</h2>
+    <label className="field">預設支出分類<select value={category} onChange={(e) => setCategory(e.target.value)}>
+      <option value="">尚未設定</option>
+      {snap.categories.filter((c) => c.kind === '支出' && !c.archived).map((c) => <option key={c.id} value={c.id}>{c.path}</option>)}
+    </select></label>
+    <button className="primary" disabled={api.busy || category === (snap.settings.voucherLossCategoryId ?? '')} onClick={() => api.run((s) => s.saveVoucherLossCategory(category))}>儲存</button>
+  </section>;
+}
+
 function GiftCategorySettings({ api, snap }: { api: MoneyApi; snap: MoneySnapshot }) {
   const [income, setIncome] = useState(snap.settings.giftIncomeCategoryId ?? '');
   const [expense, setExpense] = useState(snap.settings.giftExpenseCategoryId ?? '');
@@ -217,6 +231,7 @@ export function SettingsView({ api, snap, section, onBack }: { api: MoneyApi; sn
       {section === 'settings' && <>
         <MoneySettingsCard api={api} snap={snap} />
         <GiftCategorySettings api={api} snap={snap} />
+        <VoucherLossSettings api={api} snap={snap} />
       </>}
 
       {section === 'people' && <section className="card">

@@ -24,6 +24,7 @@ import { latestRecurringRules, readRecurringPeriod, readRecurringRule, recurring
 import { canRestoreStatementFx, cardOriginal, readStatementFxHistory, readStatementFxKept, statementFxPlan, type StatementFxChoice, type StatementFxHistory } from './statement-fx';
 import { MAX_WRITE_ITEMS, MAX_WRITE_BODY_CHARS, WRITE_BATCH_DELAY_MS } from './sheets-backend';
 import { statementPaymentRemaining } from './statement';
+import { checkVoucherHistory, isVoucherAccount, readVoucherDetails, validateVouchers, voucherGeneratedEntries, vouchersOf, type VoucherDetails } from './money-vouchers';
 
 // ───────────── 選項 ─────────────
 
@@ -212,6 +213,8 @@ export interface TxnInput {
   recurringPeriodId?: string | null;
   /** 關聯的行程（重複行程為那一次的編號）；undefined = 不更動。 */
   calendarEventId?: string | null;
+  vouchers?: VoucherDetails;
+  voucherGenerated?: string | null;
   /** 約定 1 單位原幣值多少台幣，只用於朋友先付。 */
   agreedRate?: number | null;
   settles?: AdvanceSettlement[];
@@ -399,6 +402,7 @@ export type InvestmentCategoryKey = (typeof INVESTMENT_CATEGORY_FIELDS)[number][
 export type InvestmentCategoryDefaults = Record<InvestmentCategoryKey, string>;
 
 export interface MoneySettings extends Partial<InvestmentCategoryDefaults> {
+  voucherLossCategoryId?: string;
   giftIncomeCategoryId?: string;
   giftExpenseCategoryId?: string;
   /** 「超過收入」和哪個月的收入比（2026-11-18 確認是設定值） */
@@ -792,6 +796,7 @@ function parseMoneySettings(rows: TableRow[]): MoneySettings {
     ...Object.fromEntries(INVESTMENT_CATEGORY_FIELDS.map(({ key }) => [key, str(kv.get(`invest.${key}`)) ?? ''])),
     giftIncomeCategoryId: str(kv.get('money.giftIncomeCategoryId')) ?? '',
     giftExpenseCategoryId: str(kv.get('money.giftExpenseCategoryId')) ?? '',
+    voucherLossCategoryId: str(kv.get('money.voucherLossCategoryId')) ?? '',
     lottery: {
       shares: setting('invest.lotteryShares', DEFAULT_LOTTERY_SETTINGS.shares), applyFee: setting('invest.lotteryApplyFee', DEFAULT_LOTTERY_SETTINGS.applyFee),
       noticeFee: setting('invest.lotteryNoticeFee', DEFAULT_LOTTERY_SETTINGS.noticeFee), broker: str(kv.get('invest.lotteryBroker')) ?? '',
@@ -879,6 +884,8 @@ function toTxn(r: TableRow, date: string, lines: Line[], cardPayments: CardPayme
     investmentDeferred: v.investmentDeferred === true,
     recurringPeriodId: str(v.recurringPeriodId),
     calendarEventId: str(v.calendarEventId),
+    ...(v.vouchers ? { vouchers: readVoucherDetails(v.vouchers) } : {}),
+    ...(v.voucherGenerated ? { voucherGenerated: str(v.voucherGenerated) } : {}),
     agreedRate: num(v.agreedRate),
     settles: parseAdvanceSettlements(v.settles) ?? [],
     debtRepayment: parseDebtDetails(v.settles)?.repayment,
@@ -1145,6 +1152,14 @@ export function accountDelta(t: Pick<Txn, 'account' | 'amount' | 'direction' | '
  * 回傳帳戶的錢（信用卡是負數 = 欠款）；期初餘額是那天結束時的餘額，之後的交易才算進去。
  */
 export function accountBalance(acc: Account, txns: Txn[], upTo?: string): number | null {
+  if (isVoucherAccount(acc)) {
+    const vouchers = vouchersOf(txns, [acc], upTo ?? todayKey()).filter((v) => v.accountId === acc.id);
+    if (vouchers.length) {
+      const legacy = acc.openingDate && acc.openingBalance != null ? acc.openingBalance + txns.filter((t) => !t.vouchers && !t.voucherGenerated && t.date > acc.openingDate! && (!upTo || t.date <= upTo)).reduce((n, t) => n + accountDelta(t, acc.name, acc.currency), 0) : 0;
+      return roundMoney(legacy + vouchers.reduce((n, v) => n + (v.expiryDate && v.expiryDate < (upTo ?? todayKey()) ? 0 : v.balance), 0), acc.currency);
+    }
+    if (!acc.openingDate && !acc.expiryDate && !txns.some((t) => !t.voucherGenerated && accountDelta(t, acc.name, acc.currency) !== 0)) return 0;
+  }
   if (!acc.openingDate || acc.openingBalance == null) return null;
   let bal = acc.type === '信用卡' ? -acc.openingBalance : acc.openingBalance;
   for (const t of txns) {
@@ -1378,6 +1393,7 @@ export const ENTRY_MODES = ['支出', '收入', '轉帳', '還款'] as const;
 export type EntryMode = (typeof ENTRY_MODES)[number] | '不用還了' | '調整' | '其他';
 
 export interface EntryForm {
+  vouchers?: VoucherDetails;
   mode: EntryMode;
   time: number;
   dateOnly?: boolean;
@@ -1670,6 +1686,7 @@ export function txnToForm(t: Txn): EntryForm {
   f.twdStatus = t.twdStatus;
   f.manualFxRate = t.manualFxRate;
   f.rewardFor = t.rewardFor;
+  f.vouchers = t.vouchers;
   if (t.calendarEventId) f.calendarEventId = t.calendarEventId;
   f.payments = t.payments?.map(({ account, amount }) => ({ account, amount }));
   if (t.debtRepayment) return { ...f, mode: '還款', sub: t.debtRepayment.side,
@@ -1743,7 +1760,7 @@ const SYSTEM_TXN_NOTE = /^(?:\d+\/\d+ 期|開定存|定存利息|定存到期解
 
 /** 系統產生或 APP 無法完整重建的交易不提供複製。（2026-11-21 使用者決定） */
 export function canCopyTxn(t: Txn): boolean {
-  if (t.investmentGenerated) return false;
+  if (t.investmentGenerated || t.voucherGenerated) return false;
   const form = txnToForm(t);
   const editable = ENTRY_MODES.includes(form.mode as (typeof ENTRY_MODES)[number]) || form.mode === '不用還了';
   if (!editable || isFeeTxn(t) || t.cardPayments.length) return false;
@@ -1753,6 +1770,7 @@ export function canCopyTxn(t: Txn): boolean {
 
 /** （2026-12-18 使用者決定：既有一般支出可改成分期，原帳成為第一期。） */
 export function installmentConversionIssue(t: Txn, snap: Pick<MoneySnapshot, 'txns' | 'statementItems'>): string | null {
+  if (t.vouchers || t.voucherGenerated) return '票券交易不能改為分期';
   if (t.recurringPeriodId) return '這筆已連結固定收支，不能改成分期';
   if (t.investmentId || t.investmentGenerated) return '已連結投資的交易暫時不能改為分期';
   if (txnDebtLines(t).length || txnRepaymentLines(t).length || t.debtRepayment || t.settles?.length || t.paidBy ||
@@ -1776,7 +1794,7 @@ export function copyTxnForm(t: Txn, time: number): EntryForm {
   const f = txnToForm(t);
   // 多筆外幣付款金額取自原入帳，複製時回到單一帳戶、等待新的台幣金額。
   // （2026-11-26 使用者決定：複製交易仍帶入現在時間。）
-  return { ...f, time, dateOnly: false, settles: [], debtDraft: undefined, statement: null, statementText: null, tagIds: [], calendarEventId: undefined, rewardFor: null,
+  return { ...f, time, dateOnly: false, settles: [], debtDraft: undefined, statement: null, statementText: null, tagIds: [], calendarEventId: undefined, rewardFor: null, vouchers: undefined,
     cats: f.cats.map(({ id, expiry, usageItemId, ...line }) => line), counterCats: f.counterCats.map(({ id, expiry, usageItemId, ...line }) => line),
     shares: f.shares.map(({ id, ...line }) => line), personLineId: undefined,
     ...(f.origCurrency ? { twdAmount: null, twdStatus: 'pending' as const, manualFxRate: null, payments: [] } : {}) };
@@ -1787,6 +1805,7 @@ export function copyTxnForm(t: Txn, time: number): EntryForm {
 export const txnMissingCategory = (t: Pick<TxnInput, 'lines'>) => t.lines.some((l) => (l.kind === '支出' || l.kind === '收入') && !l.category);
 
 export function txnTitle(t: Txn): string {
+  if (t.voucherGenerated) return t.voucherGenerated.startsWith('expiry:') ? '票券到期損失' : t.direction === '轉帳' ? '票券找零' : '票券使用損失';
   const f = txnToForm(t);
   switch (f.mode) {
     case '支出':
@@ -1873,6 +1892,8 @@ function transactionRowValues(input: TxnInput, snap: MoneySnapshot, now: number,
     ...(input.feeFor !== undefined ? { feeFor: input.feeFor } : {}),
     ...(input.recurringPeriodId !== undefined ? { recurringPeriodId: input.recurringPeriodId } : {}),
     ...(input.calendarEventId !== undefined ? { calendarEventId: input.calendarEventId } : {}),
+    ...(input.vouchers !== undefined ? { vouchers: JSON.stringify(input.vouchers) } : {}),
+    ...(input.voucherGenerated !== undefined ? { voucherGenerated: input.voucherGenerated } : {}),
     ...(input.investmentId !== undefined ? {
       investmentId: input.investmentId,
       investmentGenerated: input.investmentGenerated === true,
@@ -1946,7 +1967,10 @@ export class MoneyStore {
   ) {}
 
   load(now = Date.now()): Promise<MoneySnapshot> {
-    const p = this.loadQueue.then(() => this.loadNow(now));
+    const p = this.loadQueue.then(() => {
+      const locks = globalThis.navigator?.locks;
+      return locks ? locks.request('life-money-load', () => this.loadNow(now)) : this.loadNow(now);
+    });
     this.loadQueue = p.catch(() => undefined);
     return p;
   }
@@ -2154,6 +2178,7 @@ export class MoneyStore {
         }
       }
       const p = dir && !has(DIRECTIONS, dir) ? [`direction「${dir}」看不懂（請填：出、入、轉帳）`] : checkTxn(t, refs, { allowNoCategory: true });
+      if (r.values.vouchers && !t.vouchers) p.push('票券明細格式看不懂');
       const paymentCount = num(r.values.paymentCount);
       if (paymentCount != null && paymentCount !== payments.length) p.unshift(`付款明細應有 ${paymentCount} 筆，目前有 ${payments.length} 筆`);
       if (quickCat && !categories.some((x) => x.path === quickCat)) p.unshift(`分類「${quickCat}」不在分類清單裡（請在「🏷️ 分類」新增，或改成清單裡的名稱）`);
@@ -2422,6 +2447,15 @@ export class MoneyStore {
     });
     const snap: MoneySnapshot = { loadedAt: now, accounts, categories, people, orgs, sharedTags, txns, budgets, allocations, deposits, statements, statementItems, balanceChecks, settings: parseMoneySettings(setRows), issues, recurringRules, recurringPeriods,
       ...(expirySyncIssues.length ? { expirySyncIssues } : {}) };
+    let voucherDataValid = !txRows.some((row) => isLive(row) && (row.values.vouchers || row.values.voucherGenerated) && issues.some((problem) => problem.table === 'moneyTransactions' && problem.rowNumber === row.rowNumber));
+    if (voucherDataValid) {
+      try { checkVoucherHistory(snap.txns, snap.accounts); } catch (error) {
+        voucherDataValid = false;
+        const row = txRows.find((r) => isLive(r) && r.values.vouchers);
+        if (row) issue('moneyTransactions', row, [error instanceof Error ? error.message : String(error)]);
+      }
+    }
+    if (voucherDataValid && await this.syncVoucherEntries(snap, now)) return this.loadNow(now);
     if (this.last && !pending.length && !expirySyncIssues.length) {
       const changedIssues = await syncChangedExpirySources(this.b, this.last, snap);
       if (changedIssues.length) snap.expirySyncIssues = changedIssues;
@@ -2432,6 +2466,63 @@ export class MoneyStore {
 
   private async fresh(): Promise<MoneySnapshot> {
     return this.load();
+  }
+
+  private async syncVoucherEntries(snap: MoneySnapshot, now: number): Promise<boolean> {
+    const desired = voucherGeneratedEntries(snap, toDateKey(now));
+    const existing = new Map<string, Txn>();
+    const duplicates: Txn[] = [];
+    for (const txn of snap.txns) {
+      if (!txn.voucherGenerated) continue;
+      if (existing.has(txn.voucherGenerated)) duplicates.push(txn);
+      else existing.set(txn.voucherGenerated, txn);
+    }
+    const txUpdates: RowUpdate[] = [];
+    const lineUpdates: RowUpdate[] = [];
+    const txAppends: RowValues[] = [];
+    const lineAppends: RowValues[] = [];
+    let changed = false;
+    const flush = async (more = false) => {
+      if (!txUpdates.length && !lineUpdates.length && !txAppends.length && !lineAppends.length) return;
+      if (!this.b.writeBatch) throw new Error('資料來源不支援票券連動儲存');
+      await this.b.writeBatch([{ table: 'moneyTransactions', update: txUpdates, append: txAppends }, { table: 'moneyLines', update: lineUpdates, append: lineAppends }], { atomic: true });
+      txUpdates.length = lineUpdates.length = txAppends.length = lineAppends.length = 0;
+      changed = true;
+      if (more) await new Promise((resolve) => setTimeout(resolve, WRITE_BATCH_DELAY_MS));
+    };
+    const flushIfLarge = async () => {
+      const rows = [...txUpdates.map((u) => u.values), ...lineUpdates.map((u) => u.values), ...txAppends, ...lineAppends];
+      const cells = rows.reduce((n, row) => n + Object.keys(row).length, 0);
+      if (cells >= MAX_WRITE_ITEMS / 2 || JSON.stringify(rows).length + cells * 200 >= MAX_WRITE_BODY_CHARS / 2) await flush(true);
+    };
+    for (const entry of desired) {
+      const old = existing.get(entry.key);
+      existing.delete(entry.key);
+      const category = snap.categories.find((c) => c.id === entry.categoryId && c.kind === '支出')?.path ?? null;
+      const input: TxnInput = { ...formToTxn({ ...emptyForm(entry.destination ? '轉帳' : '支出', startOfDay(entry.date)),
+        account: entry.account.name, toAccount: entry.destination?.name ?? null, amount: entry.amount, toAmount: entry.destinationAmount ?? null,
+        cats: [{ category, amount: entry.amount }], note: entry.note }), voucherGenerated: entry.key };
+      const id = old?.id ?? newId(now);
+      if (!old) txAppends.push({ ...transactionRowValues(input, snap, now), id, createdAt: now, createdVia: 'money' });
+      else if (old.date !== entry.date || old.direction !== input.direction || old.amount !== entry.amount || old.account !== entry.account.name || old.toAccount !== (entry.destination?.name ?? null) || (old.toAmount ?? old.amount) !== (entry.destinationAmount ?? entry.amount) || old.note !== entry.note) {
+        txUpdates.push({ rowNumber: old.rowNumber, expectId: old.id, values: transactionRowValues(input, snap, now, old) });
+      }
+      if (!entry.destination) {
+        const line = old?.lines[0];
+        if (!line) lineAppends.push({ ...transactionLineValues(input.lines[0], 0, entry.account.currency, now), transaction: id, id: newId(now), createdAt: now });
+        else if (line.amount !== entry.amount) lineUpdates.push({ rowNumber: line.rowNumber, expectId: line.id, values: { amount: entry.amount, updatedAt: now } });
+      } else if (old?.lines.length) {
+        for (const line of old.lines) lineUpdates.push({ rowNumber: line.rowNumber, expectId: line.id, values: { deletedAt: now, updatedAt: now } });
+      }
+      await flushIfLarge();
+    }
+    for (const old of [...existing.values(), ...duplicates]) {
+      txUpdates.push({ rowNumber: old.rowNumber, expectId: old.id, values: { deletedAt: now, updatedAt: now } });
+      for (const line of old.lines) lineUpdates.push({ rowNumber: line.rowNumber, expectId: line.id, values: { deletedAt: now, updatedAt: now } });
+      await flushIfLarge();
+    }
+    await flush();
+    return changed;
   }
 
   private async recurringLock<T>(action: () => Promise<T>): Promise<T> {
@@ -2546,6 +2637,7 @@ export class MoneyStore {
   async saveTxn(input: TxnInput, existing?: Txn, investmentTransactionId?: string): Promise<string> {
     const save = async () => this.saveTxnWithSnapshot(input, await this.fresh(), existing, investmentTransactionId);
     const locks = globalThis.navigator?.locks;
+    if (locks && (input.vouchers || existing?.vouchers)) return locks.request('life-money-voucher-mutation', save);
     return locks && (input.cardPayments?.length || existing?.cardPayments.length) ? locks.request('life-money-card-payment', save) : save();
   }
 
@@ -2625,6 +2717,10 @@ export class MoneyStore {
     }
     const p = checkTxn(input, { ...snap, statements: snap.statements }, { allowNoCategory: true });
     if (p.length) throw new Error(p.join('；'));
+    if (existing?.voucherGenerated) throw new Error('請修改原票券交易，系統會重新計算這筆紀錄');
+    if (!input.vouchers && existing?.vouchers) input = { ...input, vouchers: existing.vouchers };
+    if (input.vouchers) input = { ...input, vouchers: { ...input.vouchers, allocations: input.vouchers.allocations.map((a) => a.remainder === '作廢' && a.categoryId === undefined ? { ...a, categoryId: snap.settings.voucherLossCategoryId } : a) } };
+    validateVouchers(input, snap, existing);
     const credits = (input.cardPayments ?? []).filter((payment) => (payment.amount ?? 0) < 0);
     if (credits.length) {
       const otherTxns = snap.txns.filter((t) => t.id !== existing?.id);
@@ -2643,6 +2739,8 @@ export class MoneyStore {
     if (current && existing && current.lines.some((line) => JSON.stringify(line.expiry) !== JSON.stringify(existing?.lines.find((prior) => prior.id === line.id)?.expiry))) {
       throw new Error('效期追蹤設定已變更，請重新整理後再試');
     }
+    if (existing?.vouchers && !current) throw new Error('原票券交易已變更，請重新整理');
+    if (current && existing && JSON.stringify(current.vouchers) !== JSON.stringify(existing.vouchers)) throw new Error('票券明細已變更，請重新整理後再試');
     if (current && existing && current.lines.some((line) => (line.usageItemId ?? null) !== (existing?.lines.find((prior) => prior.id === line.id)?.usageItemId ?? null))) {
       throw new Error('使用追蹤設定已變更，請重新整理後再試');
     }
@@ -2725,7 +2823,7 @@ export class MoneyStore {
     const fundingValues = (x: PaymentInput, i: number): RowValues => ({ account: x.account, amount: x.amount, sort: i + 1, updatedAt: now });
     const appendFunding = (id: string, start: number) => funding.slice(start).map((x, i) => ({ ...fundingValues(x, start + i), transaction: id, id: newId(now), createdAt: now }));
 
-    if ((investmentTransactionId || input.debtRepayment || (expiry && !existing) || (input.recurringPeriodId && !existing)) && this.b.writeBatch) {
+    if ((investmentTransactionId || input.debtRepayment || (expiry && !existing) || (input.recurringPeriodId && !existing) || (input.vouchers && !payments.length)) && this.b.writeBatch) {
       // （2026-11-27 使用者決定：同步重試使用同一個記帳編號，不重複入帳。）
       const id = saveId;
       const oldFunding = existing?.payments ?? [];
@@ -2847,6 +2945,17 @@ export class MoneyStore {
 
   /** 刪除只做標記（交易和明細一起） */
   async deleteTxn(t: Txn) {
+    const locks = globalThis.navigator?.locks;
+    const remove = () => this.deleteTxnNow(t);
+    return locks && t.vouchers ? locks.request('life-money-voucher-mutation', remove) : remove();
+  }
+
+  private async deleteTxnNow(t: Txn) {
+    if (t.voucherGenerated) throw new Error('請修改原票券交易，系統會重新計算這筆紀錄');
+    if (t.vouchers) {
+      const snap = await this.fresh();
+      checkVoucherHistory(snap.txns.filter((txn) => txn.id !== t.id), snap.accounts);
+    }
     if (txnDebtLines(t).length) {
       const { txns } = await this.fresh();
       const allocated = debtAllocatedAmounts(txns);
@@ -2902,6 +3011,7 @@ export class MoneyStore {
     if (!name) throw new Error('請填帳戶名稱');
     if (snap.accounts.some((a) => a.name === name && a.id !== existing?.id)) throw new Error(`已經有「${name}」這個帳戶`);
     if (!has(ACCOUNT_TYPES, input.type)) throw new Error('請選帳戶類型');
+    if (existing && existing.type !== input.type && snap.txns.some((t) => t.vouchers?.receipts.some((v) => v.accountId === existing.id) || t.vouchers?.allocations.some((a) => a.destinationId === existing.id))) throw new Error('這個帳戶已有票券紀錄，請先處理相關記帳');
     const currency = (input.currency.trim() || 'TWD').toUpperCase();
     if (!/^[A-Z]{3}$/.test(currency)) throw new Error('幣別請填 3 個英文字母（例：TWD、USD、JPY）');
     if (existing && existing.currency !== currency && snap.txns.some((t) => t.account === existing.name || t.toAccount === existing.name || t.cardPayments.some((x) => x.account === existing.name) || t.payments?.some((x) => x.account === existing.name))) {
@@ -3374,6 +3484,12 @@ export class MoneyStore {
     if ((income && !categories.some((c) => c.id === income && c.kind === '收入' && !c.archived)) ||
       (expense && !categories.some((c) => c.id === expense && c.kind === '支出' && !c.archived))) throw new Error('選取的分類已變更');
     await this.saveSettingsValues({ 'money.giftIncomeCategoryId': income, 'money.giftExpenseCategoryId': expense });
+  }
+
+  async saveVoucherLossCategory(id: string) {
+    const { categories } = await this.fresh();
+    if (id && !categories.some((c) => c.id === id && c.kind === '支出' && !c.archived)) throw new Error('選取的分類已變更');
+    await this.saveSettingsValues({ 'money.voucherLossCategoryId': id });
   }
 
   async saveLotterySettings(s: LotteryDefaults) {
