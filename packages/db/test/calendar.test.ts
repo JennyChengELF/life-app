@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BujoStore, LifeNoteStore, loadSharedTags, renameSharedTag } from '../src';
 import { agendaContentOptions, agendaResults, calendarParentKey, CalendarStore, defaultAgendaRange, dueCalendarReminders, emptyAgendaFilters, emptyForm, expandCalendarEvents, findCalendarParent, formToTxn, HubStore, LocalBackend, memoryStorage, MoneyStore, readPersonAnniversaries, taiwanDayInfo } from '../src';
 
 const base = (groupId: string) => ({
@@ -136,14 +137,28 @@ describe('行事曆資料', () => {
     await money.saveTxn(formToTxn({
       ...emptyForm('支出'), account: '測試現金', cats: [{ category: '食 / 三餐', amount: 50 }], tagIds: [travel, food],
     }));
+    const bujo = new BujoStore(backend);
+    await bujo.saveTask({ title: '旅遊待辦', note: '', startDate: '2026-11-21', dueDate: '2026-11-23', tagIds: [travel] });
+    const notes = new LifeNoteStore(backend);
+    await notes.save({ id: 'test-note', date: '2026-11-21', time: '', content: '旅遊隨記', details: '', tagIds: [travel], moodIds: [], unknownMoods: [], linkedPeopleIds: [], placeMentions: [], linkedPlaceIds: [], mentions: [], dates: [] }, null);
     const tag = (await backend.read('hubTags')).find((row) => row.values.id === travel)!;
-    await backend.update('hubTags', [{ rowNumber: tag.rowNumber, expectId: travel, values: { name: '旅行', archived: true } }]);
+    await backend.update('hubTags', [{ rowNumber: tag.rowNumber, expectId: travel, values: { archived: true, color: '#123456' } }]);
+    await expect(renameSharedTag(backend, travel, ' ＃ ')).rejects.toThrow('請填標籤名稱');
+    await expect(renameSharedTag(backend, travel, '餐費')).rejects.toThrow('請重新輸入名稱');
+    const english = await money.addTag('Travel');
+    await expect(renameSharedTag(backend, travel, 'travel')).rejects.toThrow('已經有標籤');
+    await expect(renameSharedTag(backend, english, 'TRAVEL')).resolves.toBe('TRAVEL');
+    await expect(renameSharedTag(backend, travel, ' ＃旅行 ')).resolves.toBe('旅行');
     const [c, m] = await Promise.all([calendar.load(), money.load()]);
     expect(c.sharedTags).toEqual(m.sharedTags);
-    expect(c.sharedTags.find((item) => item.id === travel)).toMatchObject({ name: '旅行', archived: true });
+    expect(c.sharedTags.find((item) => item.id === travel)).toMatchObject({ name: '旅行', archived: true, color: '#123456', order: tag.values.order });
     expect(c.events.find((event) => event.id === 'TRIP')?.tagIds).toEqual([travel, food]);
     expect(c.events.find((event) => event.id === 'CHILD')?.tagIds).toEqual([travel, food]);
     expect(m.txns[0].tagIds).toEqual([travel, food]);
+    expect((await bujo.load()).tasks[0].tagIds).toEqual([travel]);
+    expect((await bujo.load()).tags.find((item) => item.id === travel)?.name).toBe('旅行');
+    expect((await notes.load()).notes[0].tagIds).toEqual([travel]);
+    expect((await loadSharedTags(backend)).find((item) => item.id === travel)?.name).toBe('旅行');
   });
 
   it('行事曆沿用共用人物的暱稱和 id，新增的人物也可供其他 APP 取得', async () => {

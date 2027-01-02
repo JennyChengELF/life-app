@@ -15,7 +15,7 @@ export const isTagHash = (hash: string) => hash === '#tags' || hash.startsWith('
 const hashTag = () => location.hash.startsWith('#tag/') ? decodeURIComponent(location.hash.slice(5)) : '';
 const setHash = (hash: string) => history.replaceState(null, '', location.pathname + location.search + hash);
 
-/** 標籤清單與彙總頁，只供查看。（2026-12-31 使用者決定 #36） */
+/** 標籤清單與彙總頁（#36），並可修改名稱（2027-01-02 使用者決定 #100）。 */
 export function TagDirectory({ hub, recordHref }: { hub: Hub; recordHref: OrganizationRecordHref }) {
   const [id, setId] = useState(hashTag);
   const [query, setQuery] = useState('');
@@ -28,7 +28,7 @@ export function TagDirectory({ hub, recordHref }: { hub: Hub; recordHref: Organi
   const back = <button type="button" className="link" onClick={() => setId('')}>‹ 返回標籤清單</button>;
   if (selected) return <section className="person-detail">
     <div className="person-head">{back}</div>
-    <h3>#{selected.name}{selected.archived && '（已停用）'}</h3>
+    <TagName key={selected.id} tag={selected} rename={hub.renameTag} />
     <TagSummary key={selected.id} tag={selected} hub={hub} recordHref={recordHref} />
   </section>;
   if (id) return <>{back}<p className="muted">找不到這個標籤，可能已刪除。</p></>;
@@ -41,6 +41,32 @@ export function TagDirectory({ hub, recordHref }: { hub: Hub; recordHref: Organi
       <button type="button" className="app-row" onClick={() => setId(tag.id)}><span className="app-row-main">#{tag.name}</span>{tag.archived && <span className="muted">停用</span>}</button>
     </li>)}</ul> : <p className="muted">{tags.length ? '沒有符合的標籤。' : '還沒有標籤，可以在記帳或行事曆新增。'}</p>}
   </>;
+}
+
+function TagName({ tag, rename }: { tag: SharedTag; rename: Hub['renameTag'] }) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(tag.name);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      await rename(tag.id, name);
+      setEditing(false);
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return editing ? <form className="card" onSubmit={save}>
+    <label className="field">標籤名稱<input autoFocus value={name} disabled={saving} onChange={(event) => { setName(event.target.value); setError(''); }} /></label>
+    {error && <p className="msg warn" role="alert">{error}</p>}
+    <div className="sticky-form-actions"><button type="submit" className="primary" disabled={saving}>{saving ? '儲存中⋯' : '儲存'}</button><button type="button" disabled={saving} onClick={() => setEditing(false)}>取消</button></div>
+  </form> : <div className="person-head"><h3>#{tag.name}{tag.archived && '（已停用）'}</h3><button type="button" onClick={() => { setName(tag.name); setError(''); setEditing(true); }}>編輯名稱</button></div>;
 }
 
 function TagSummary({ tag, hub, recordHref }: { tag: SharedTag; hub: Hub; recordHref: OrganizationRecordHref }) {

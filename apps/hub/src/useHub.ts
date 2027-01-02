@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Backend, BowelSnapshot, CalendarSnapshot, HealthSnapshot, HubSnapshot, HubTimelineKind, MoneySnapshot, OrganizationDetails, PersonDirectoryChoice, PersonDirectoryChoiceKind, PersonDirectoryDraft, TaiwanCalendarResource, WaterSnapshot } from '@life/db';
-import { AuthError, BowelStore, BujoStore, CalendarStore, GoogleAuth, HealthStore, HubStore, installTaiwanCalendarResource, InvestStore, LifeNoteStore, LocalBackend, MoneyStore, openOrganizationFile, OrganizationDirectoryStore, PersonDirectoryStore, SheetsBackend, WaterStore, type LifeNote } from '@life/db';
+import { AuthError, BowelStore, BujoStore, CalendarStore, GoogleAuth, HealthStore, HubStore, installTaiwanCalendarResource, InvestStore, LifeNoteStore, LocalBackend, MoneyStore, openOrganizationFile, OrganizationDirectoryStore, PersonDirectoryStore, renameSharedTag, SheetsBackend, WaterStore, type LifeNote } from '@life/db';
 
 const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? '';
 /** 網址加 ?local 可強制用本機測試模式 */
@@ -203,5 +203,12 @@ export function useHub() {
     }
     return id;
   }, [organizations]);
-  return { mode: backend.kind, status, waterSnap, healthSnap, bowelSnap, moneySnap, hubSnap, calendarSnap, calendarError, error, busy, connect, refresh, saveTimelineKinds, saveAppOrder, loadPeople, loadPersonNotes, savePerson, updatePersonChoice, loadOrganizations, loadOrganizationTasks, loadOrganizationNotes, loadOrganizationAssets, saveOrganization, fileUrl: () => backend.fileUrl('hub') };
+  const renameTag = useCallback(async (id: string, input: string) => {
+    const name = await renameSharedTag(backend, id, input);
+    const rename = (tags: MoneySnapshot['sharedTags']) => tags.map((tag) => tag.id === id ? { ...tag, name } : tag)
+      .sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name, 'zh-Hant'));
+    setMoneySnap((snap) => snap && { ...snap, sharedTags: rename(snap.sharedTags) });
+    setCalendarSnap((snap) => snap && { ...snap, sharedTags: rename(snap.sharedTags) });
+  }, [backend]);
+  return { mode: backend.kind, status, waterSnap, healthSnap, bowelSnap, moneySnap, hubSnap, calendarSnap, calendarError, error, busy, connect, refresh, saveTimelineKinds, saveAppOrder, loadPeople, loadPersonNotes, savePerson, updatePersonChoice, loadOrganizations, loadOrganizationTasks, loadOrganizationNotes, loadOrganizationAssets, saveOrganization, renameTag, fileUrl: () => backend.fileUrl('hub') };
 }
