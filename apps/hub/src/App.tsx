@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Icon } from '@life/ui/icon';
 import type { TimelineEntry } from '@life/db';
-import { autoPayShortages, bowelEntries, bowelHomeMessage, cardDueReminders, editHash, fmtMoney, depositsDue, healthEntries, loanReminders, moneyDayTotals, moneyEntries, recurringReminders, stocktakeStatus, sortEntries, todayKey, voucherExpiryReminders, waterEntries, waterSummary } from '@life/db';
+import { autoPayShortages, bowelEntries, bowelHomeMessage, cardDueReminders, editHash, fmtMoney, depositReminders, healthEntries, loanReminders, moneyDayTotals, moneyEntries, recurringReminders, stocktakeTracking, sortEntries, todayKey, voucherExpiryReminders, waterEntries, waterSummary } from '@life/db';
 import { DateNav, Timeline } from '@life/ui/timeline';
 import { AppSwitcher } from '@life/ui/app-switcher';
 import { AppTabs, type AppTabItem } from '@life/ui/app-tabs';
@@ -106,7 +106,7 @@ function Day({ hub, date, setDate }: { hub: ReturnType<typeof useHub>; date: str
   // 借出太久沒還（天數在記帳 APP 設定，2026-11-18）
   const loans = loanReminders(hub.moneySnap);
   // 定存 7 天內到期、或已到期還沒處理（2026-11-18）
-  const deps = depositsDue(hub.moneySnap.deposits, todayKey());
+  const deps = depositReminders(hub.moneySnap, todayKey());
   // 信用卡 3 天內要繳、禮券／儲值卡 30 天內到期，過期後保留 30 天（2026-12-23 使用者決定）
   const cardsDue = cardDueReminders(hub.moneySnap, todayKey());
   // 餘額不夠扣已出帳的信用卡費（2026-12-24 使用者決定）
@@ -114,7 +114,7 @@ function Day({ hub, date, setDate }: { hub: ReturnType<typeof useHub>; date: str
   const vouchers = voucherExpiryReminders(hub.moneySnap, todayKey());
   const recurring = recurringReminders(hub.moneySnap, todayKey());
   // 月底盤點：每月最後一天起，到盤點完或下個月 10 號（2026-11-18 確認）
-  const stocktake = stocktakeStatus(hub.moneySnap, todayKey());
+  const stocktakes = stocktakeTracking(hub.moneySnap, todayKey()).filter((period) => period.active && period.pending.length > 0);
   const depCur = (name: string) => hub.moneySnap!.accounts.find((a) => a.name === name)?.currency ?? 'TWD';
   // 昨天排便較少（「喝水 +500ml」按鈕等喝水的加量功能做好再加）
   const bowelMsg = bowelHomeMessage(hub.bowelSnap, hub.healthSnap.body);
@@ -130,12 +130,12 @@ function Day({ hub, date, setDate }: { hub: ReturnType<typeof useHub>; date: str
     <>
       {date === todayKey() && hub.calendarError && <div className="msg warn">暫時無法讀取行程提醒</div>}
       {date === todayKey() && hub.calendarSnap && <CalendarReminderList snapshot={hub.calendarSnap} eventHref={(event) => appUrl('calendar', `#event/${encodeURIComponent(event.id)}`, event.startDate)} />}
-      {stocktake && stocktake.pending.length > 0 && (
+      {stocktakes.length > 0 && (
         <div className="messages">
-          <a className="msg warn with-icon" href={appUrl('money', '#stocktake')}>
+          {stocktakes.map((stocktake) => <a key={stocktake.month} className="msg warn with-icon" href={appUrl('money', '#reminders/stocktake')}>
             <Icon name="calculator" size={18} className="inline-icon" />
             <span>{Number(stocktake.month.slice(5))} 月底盤點：還有 {stocktake.pending.length} 個帳戶沒盤點（{stocktake.to.slice(5).replace('-', '/')} 前）</span>
-          </a>
+          </a>)}
         </div>
       )}
       {cardsDue.length > 0 && (

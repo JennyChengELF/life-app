@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { blankRecurring, emptyForm, fmtMoney, latestRecurringRules, RECURRING_CYCLES, recurringItems, recurringLinkCandidates, recurringList, startOfDay, todayKey, txnCurrency, txnTitle, type MoneySnapshot, type RecurringInput, type RecurringItem, type RecurringRule, type Txn } from '@life/db';
+import { blankRecurring, emptyForm, fmtMoney, latestRecurringRules, moneyReminderSettings, RECURRING_CYCLES, recurringItems, recurringLinkCandidates, recurringList, startOfDay, todayKey, txnCurrency, txnTitle, type MoneySnapshot, type RecurringInput, type RecurringItem, type RecurringRule, type Txn } from '@life/db';
 import { BudgetSelect } from '@life/ui/budget-select';
 import { OrganizationPicker } from '@life/ui/organization-picker';
 import { CategoryPicker } from './CategoryPicker';
@@ -15,7 +15,7 @@ function ruleAmount(rule: RecurringRule, snap: MoneySnapshot) {
   return `${rule.estimated ? '約 ' : ''}${account ? fmtMoney(rule.amount, account.currency) : rule.amount.toLocaleString('zh-TW')}`;
 }
 
-function recurringEntry(item: RecurringItem, snap: MoneySnapshot): Editing {
+export function recurringEntry(item: RecurringItem, snap: MoneySnapshot): Editing {
   const rule = item.rule;
   const account = snap.accounts.find((a) => a.id === rule.accountId && !a.archived);
   const category = snap.categories.find((c) => c.id === rule.categoryId && c.kind === rule.kind && !c.archived);
@@ -67,6 +67,10 @@ function RuleEditor({ api, snap, rule, close }: { api: MoneyApi; snap: MoneySnap
     <label className="field">首次／調整後下次到期日<input required type="date" value={draft.startDate} onChange={(e) => set({ startDate: e.target.value })} /></label>
     {rule && <p className="hint field-help">保留原訂日期可沿用原週期，修改日期或其他設定影響今天起的期數；已處理或過去的期別保留。</p>}
     <label className="field">結束日期（選填）<input type="date" min={draft.startDate} value={draft.endDate} onChange={(e) => set({ endDate: e.target.value })} /></label>
+    {draft.kind === '支出' && <>
+      <label className="check"><input type="checkbox" checked={draft.reminderEnabled !== false} onChange={(e) => set({ reminderEnabled: e.target.checked })} /> 提醒這筆固定支出</label>
+      <label className="field">提前提醒天數（選填）<input type="number" min="0" max="365" step="1" disabled={draft.reminderEnabled === false} placeholder={`沿用設定 ${moneyReminderSettings(snap.settings).recurringDays} 天`} value={draft.reminderDays ?? ''} onChange={(e) => set({ reminderDays: e.target.value === '' ? null : Number(e.target.value) })} /></label>
+    </>}
     <label className="field">備註（選填）<textarea value={draft.note} onChange={(e) => set({ note: e.target.value })} /></label>
     <label className="field">狀態<select value={draft.archived ? 'archived' : 'active'} onChange={(e) => set({ archived: e.target.value === 'archived' })}>
       <option value="active">啟用</option><option value="archived">停用</option>

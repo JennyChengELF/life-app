@@ -7,8 +7,9 @@
  * - 哪些交易已經對過帳，看帳單明細的 matched（不另外存在交易上）
  */
 import type { Account, BalanceCheck, EntryForm, MoneySnapshot, Statement, StatementItem, Txn } from './money';
-import { accountBalance, accountDelta, addMonthsToDate, dayOfMonth, emptyForm, isMonthlyReconcileAccount, lastCategoryOfStore, monthEnd, NO_MATCH, roundMoney } from './money';
+import { accountBalance, accountDelta, addMonthsToDate, dayOfMonth, emptyForm, isMonthlyReconcileAccount, lastCategoryOfStore, NO_MATCH, roundMoney } from './money';
 import { addDays, startOfDay } from './time';
+import { moneyReminderSettings, type MoneyReminderSettings } from './money-reminder-settings';
 import { cardOriginal, sameOriginal, statementOriginal } from './statement-fx';
 
 const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
@@ -563,26 +564,42 @@ function byTokens(tokens: string[], closeDate: string): ParsedItem | null {
  * 盤點提醒的期間（2026-11-18 確認）：每月最後一天開始，到盤點完或下個月 10 號。
  * 回傳那個月、期間（from = 月底，to = 下個月 10 號）；不在期間 → null
  */
-export function stocktakeWindow(today: string): { month: string; from: string; to: string } | null {
-  const end = monthEnd(today);
-  if (today === end) return { month: today.slice(0, 7), from: end, to: `${addDays(end, 1).slice(0, 7)}-10` };
-  if (Number(today.slice(8)) <= 10) {
-    const prevEnd = addDays(`${today.slice(0, 7)}-01`, -1);
-    return { month: prevEnd.slice(0, 7), from: prevEnd, to: `${today.slice(0, 7)}-10` };
-  }
-  return null;
+export function stocktakeWindow(today: string, settings = moneyReminderSettings()): { month: string; from: string; to: string } | null {
+  const window = stocktakePeriods(today, settings).find((period) => today <= period.to);
+  return window ?? null;
+}
+
+function stocktakePeriods(today: string, settings: MoneyReminderSettings) {
+  const period = (date: string) => {
+    const [y, m] = date.split('-').map(Number);
+    return { month: date.slice(0, 7), from: dayOfMonth(y, m, settings.stocktakeStartDay), to: dayOfMonth(y, m + 1, settings.stocktakeEndDay) };
+  };
+  const previous = period(addDays(`${today.slice(0, 7)}-01`, -1));
+  const current = period(today);
+  const active = [previous, current].filter((p) => p.from <= today && today <= p.to);
+  return active.length ? active : [today < current.from ? previous : current];
 }
 
 /** 每月要盤點的帳戶（沒停用、設定要盤點） */
 export const stocktakeAccounts = (accounts: Account[]) => accounts.filter((a) => !a.archived && a.monthlyCheck);
 
 /** 這個月的盤點狀態；不在提醒期間 → null */
-export function stocktakeStatus(snap: Pick<MoneySnapshot, 'accounts' | 'balanceChecks'>, today: string) {
-  const w = stocktakeWindow(today);
-  if (!w) return null;
+export function stocktakeTracking(snap: Pick<MoneySnapshot, 'accounts' | 'balanceChecks'> & Partial<Pick<MoneySnapshot, 'settings'>>, today: string) {
+  const settings = moneyReminderSettings(snap.settings);
   const list = stocktakeAccounts(snap.accounts);
-  const done = (a: Account) => snap.balanceChecks.some((c) => c.account === a.name && c.date >= w.from && c.date <= w.to);
-  return { ...w, pending: list.filter((a) => !done(a)), done: list.filter(done) };
+  return stocktakePeriods(today, settings).map((w) => {
+    const [y, m] = w.month.split('-').map(Number);
+    const nextStart = dayOfMonth(y, m + 1, settings.stocktakeStartDay);
+    const done = (a: Account) => snap.balanceChecks.some((c) => c.account === a.name && c.date >= w.from && c.date <= w.to && c.date < nextStart);
+    return { ...w, active: today <= w.to, pending: list.filter((a) => !done(a)), done: list.filter(done) };
+  });
+}
+
+export function stocktakeStatus(snap: Pick<MoneySnapshot, 'accounts' | 'balanceChecks'> & Partial<Pick<MoneySnapshot, 'settings'>>, today: string) {
+  const item = stocktakeTracking(snap, today).find((period) => period.active);
+  if (!item) return null;
+  const { active, ...status } = item;
+  return status;
 }
 
 /** 顯示用的帳上餘額：信用卡是未繳金額（正數 = 欠款） */

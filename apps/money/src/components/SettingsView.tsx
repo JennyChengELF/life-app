@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Account, AccountType, MoneySnapshot } from '@life/db';
-import { ACCOUNT_TYPES, isMonthlyReconcileAccount } from '@life/db';
+import { ACCOUNT_TYPES, isMonthlyReconcileAccount, moneyReminderSettings, type MoneyReminderSettings } from '@life/db';
 import type { MoneyApi } from '../useMoney';
 import { AccountSelect, amountText, moneyPersonChoice, parseAmount } from './common';
 import { Icon } from '@life/ui/icon';
@@ -151,11 +151,10 @@ export function AccountForm({
 
 function MoneySettingsCard({ api, snap }: { api: MoneyApi; snap: MoneySnapshot }) {
   const [cmp, setCmp] = useState(snap.settings.incomeCompare);
-  const [days, setDays] = useState(String(snap.settings.loanRemindDays));
-  const changed = cmp !== snap.settings.incomeCompare || days !== String(snap.settings.loanRemindDays);
+  const changed = cmp !== snap.settings.incomeCompare;
   return (
     <section className="card">
-      <h2>預算與提醒</h2>
+      <h2>預算</h2>
       <label className="field">
         「待分配」和哪個月的收入比
         <select value={cmp} onChange={(e) => setCmp(e.target.value as typeof cmp)}>
@@ -163,16 +162,12 @@ function MoneySettingsCard({ api, snap }: { api: MoneyApi; snap: MoneySnapshot }
           <option value="本月">本月的收入（月中、月底領薪水；還沒領時會是負的）</option>
         </select>
       </label>
-      <label className="field">
-        借出超過幾天沒還，首頁提醒
-        <input type="number" min={1} max={365} value={days} onChange={(e) => setDays(e.target.value)} />
-      </label>
       <div className="editor-actions">
         <button
           className="primary"
           disabled={!changed || api.busy}
           onClick={async () => {
-            const ok = await api.run((s) => s.saveMoneySettings({ incomeCompare: cmp, loanRemindDays: Number(days) }).then(() => true));
+            const ok = await api.run((s) => s.saveMoneySettings({ incomeCompare: cmp, loanRemindDays: snap.settings.loanRemindDays }).then(() => true));
             if (ok) api.showToast({ kind: 'info', text: '已儲存' });
           }}
         >
@@ -181,6 +176,35 @@ function MoneySettingsCard({ api, snap }: { api: MoneyApi; snap: MoneySnapshot }
       </div>
     </section>
   );
+}
+
+function ReminderSettingsCard({ api, snap }: { api: MoneyApi; snap: MoneySnapshot }) {
+  const original = moneyReminderSettings(snap.settings);
+  const [draft, setDraft] = useState(original);
+  const [loanDays, setLoanDays] = useState(String(snap.settings.loanRemindDays));
+  const changed = JSON.stringify(original) !== JSON.stringify(draft) || loanDays !== String(snap.settings.loanRemindDays);
+  const set = (patch: Partial<MoneyReminderSettings>) => setDraft((previous) => ({ ...previous, ...patch }));
+  const days = (key: 'depositDays' | 'voucherDays' | 'cardDays' | 'cardOverdueDays' | 'recurringDays', label: string) => <label className="field">{label}<input type="number" min={0} max={365} step={1} value={Number.isNaN(draft[key]) ? '' : draft[key]} onChange={(e) => set({ [key]: e.target.value === '' ? NaN : Number(e.target.value) })} /></label>;
+  const toggle = (key: 'loanEnabled' | 'depositEnabled' | 'voucherEnabled' | 'cardEnabled', label: string) => <label className="check"><input type="checkbox" checked={draft[key]} onChange={(e) => set({ [key]: e.target.checked })} />{label}</label>;
+  return <section className="card">
+    <h2>提醒設定</h2>
+    <p className="hint">記帳與綜合首頁共用這些設定。</p>
+    {toggle('loanEnabled', '欠款追蹤')}
+    <label className="field">欠款未還天數<input type="number" min={1} max={365} step={1} value={loanDays} onChange={(e) => setLoanDays(e.target.value)} /></label>
+    {toggle('depositEnabled', '定存追蹤')}{days('depositDays', '定存到期前幾天')}
+    {toggle('voucherEnabled', '票券追蹤')}{days('voucherDays', '票券到期前幾天')}
+    {toggle('cardEnabled', '信用卡繳款（含自動扣款餘額不足）')}{days('cardDays', '信用卡繳款前幾天')}{days('cardOverdueDays', '信用卡逾期提醒保留天數')}
+    {days('recurringDays', '固定支出預設提前幾天')}
+    <p className="hint">每筆固定支出可在各自的設定修改或停用提醒。</p>
+    <div className="row wrap">
+      <label className="field">月底盤點提醒起始日<input type="number" min={1} max={31} step={1} value={Number.isNaN(draft.stocktakeStartDay) ? '' : draft.stocktakeStartDay} onChange={(e) => set({ stocktakeStartDay: e.target.value === '' ? NaN : Number(e.target.value) })} /></label>
+      <label className="field">次月提醒截止日<input type="number" min={1} max={31} step={1} value={Number.isNaN(draft.stocktakeEndDay) ? '' : draft.stocktakeEndDay} onChange={(e) => set({ stocktakeEndDay: e.target.value === '' ? NaN : Number(e.target.value) })} /></label>
+    </div>
+    <p className="hint">31 日代表月底。較短的月份使用最後一天。</p>
+    <div className="sticky-form-actions"><button className="primary" disabled={api.busy || !changed} onClick={async () => {
+      if (await api.run(async (store) => { await store.saveReminderSettings(Number(loanDays), draft); return true; })) api.showToast({ kind: 'info', text: '已儲存提醒設定' });
+    }}>儲存提醒設定</button></div>
+  </section>;
 }
 
 function VoucherLossSettings({ api, snap }: { api: MoneyApi; snap: MoneySnapshot }) {
@@ -223,13 +247,14 @@ function GiftCategorySettings({ api, snap }: { api: MoneyApi; snap: MoneySnapsho
 }
 
 export type MoneySettingSection = 'people' | 'settings' | 'data';
-export function SettingsView({ api, snap, section, onBack }: { api: MoneyApi; snap: MoneySnapshot; section: MoneySettingSection; onBack: () => void }) {
+export function SettingsView({ api, snap, section, onBack, backLabel = '更多' }: { api: MoneyApi; snap: MoneySnapshot; section: MoneySettingSection; onBack: () => void; backLabel?: string }) {
   const url = api.fileUrl();
   return (
     <div className="settings">
-      <button type="button" className="link more-back" onClick={onBack}><Icon name="left" size={18} /> 返回更多</button>
+      <button type="button" className="link more-back" onClick={onBack}><Icon name="left" size={18} /> 返回{backLabel}</button>
       {section === 'settings' && <>
         <MoneySettingsCard api={api} snap={snap} />
+        <ReminderSettingsCard api={api} snap={snap} />
         <GiftCategorySettings api={api} snap={snap} />
         <VoucherLossSettings api={api} snap={snap} />
       </>}

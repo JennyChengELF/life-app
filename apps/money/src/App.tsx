@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { EntryForm, Txn } from '@life/db';
-import { canCopyTxn, copyTxnForm, emptyForm, parseEditHash, startOfDay, stocktakeStatus, todayKey, txnMissingCategory } from '@life/db';
+import { canCopyTxn, copyTxnForm, emptyForm, moneyReminderOverview, parseEditHash, startOfDay, todayKey, txnMissingCategory, type MoneyReminderTab } from '@life/db';
 import { useMoney } from './useMoney';
 import { EntryEditor } from './components/EntryEditor';
 import { StatsView } from './components/StatsView';
@@ -24,12 +24,13 @@ import { MoreMenu, type MoreKey } from './components/MoreMenu';
 import { InvestEntry, investUrl } from './components/InvestEntry';
 import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
 import { RecurringView } from './components/RecurringView';
+import { ReminderView } from './components/ReminderView';
 
 /** 綜合首頁：上線時在上一層路徑；開發時是另一個 port */
 const HOME_URL = import.meta.env.DEV ? `http://${location.hostname}:5172/` : '../';
 
 type MainTab = 'add' | 'calendar' | 'stats' | 'more';
-export type Tab = MainTab | 'budgets' | 'accounts' | 'monthlyReconcile' | 'recurring' | 'settings' | 'categories' | 'budgetsAdmin' | 'issues';
+export type Tab = MainTab | 'budgets' | 'accounts' | 'monthlyReconcile' | 'recurring' | 'settings' | 'categories' | 'budgetsAdmin' | 'issues' | 'reminders';
 
 const TABS: AppTabItem<MainTab>[] = [
   { key: 'add', icon: 'plus', label: '新增' },
@@ -91,7 +92,12 @@ export type AccPage =
 
 export function App() {
   const api = useMoney();
-  const [tab, setTabState] = useState<Tab>(() => location.hash === '#recurring' ? 'recurring' : 'calendar');
+  const [tab, setTabState] = useState<Tab>(() => location.hash === '#reminders/stocktake' ? 'reminders' : location.hash === '#recurring' ? 'recurring' : 'calendar');
+  const [reminderTab, setReminderTab] = useState<MoneyReminderTab>(() => location.hash === '#reminders/stocktake' ? '月底盤點' : '欠款追蹤');
+  const [reminderBack, setReminderBack] = useState<Tab>('calendar');
+  const [fromReminder, setFromReminder] = useState(false);
+  const today = todayKey();
+  const reminders = useMemo(() => api.snap ? moneyReminderOverview(api.snap, today) : null, [api.snap, today]);
   const [date, setDate] = useState(requestedDate);
   const [reconcileMonth, setReconcileMonth] = useState(() => todayKey().slice(0, 7));
   // 記帳後回到固定收支時保留選取的年月。
@@ -106,7 +112,7 @@ export function App() {
   };
   /** 網址 #new：一打開就記一筆；#edit/money/id：打開那一筆（綜合首頁） */
   const [pending] = useState(() =>
-    location.hash === '#new' ? { id: null } : location.hash === '#recurring' ? { id: null, recurring: true } : location.hash === '#stocktake' ? { id: null, stocktake: true } : location.hash.startsWith('#account/') ? { id: null, accountId: decodeURIComponent(location.hash.slice(9)) } : parseEditHash(location.hash)?.kind === 'money' ? { id: parseEditHash(location.hash)!.id } : null,
+    location.hash === '#new' ? { id: null } : location.hash === '#reminders/stocktake' ? { id: null, reminder: true } : location.hash === '#recurring' ? { id: null, recurring: true } : location.hash === '#stocktake' ? { id: null, stocktake: true } : location.hash.startsWith('#account/') ? { id: null, accountId: decodeURIComponent(location.hash.slice(9)) } : parseEditHash(location.hash)?.kind === 'money' ? { id: parseEditHash(location.hash)!.id } : null,
   );
   const [pendingDone, setPendingDone] = useState(false);
   /** 從綜合首頁來的：存好或取消後回首頁 */
@@ -114,6 +120,7 @@ export function App() {
   const [fromEvent, setFromEvent] = useState<string | null>(null);
 
   const setTab = (t: Tab) => {
+    setFromReminder(false);
     setFromHome(false);
     setFromEvent(null);
     setTabState(t);
@@ -126,6 +133,18 @@ export function App() {
     if (editing && t !== 'add') setEditing(null);
     setTab(t);
   };
+  const openReminders = () => {
+    if (tab === 'reminders') return;
+    if (editing && !window.confirm('這筆資料還沒儲存，確定要離開嗎？')) return;
+    if (editing) setEditing(null);
+    setFromHome(false);
+    setFromEvent(null);
+    setReminderBack(tab === 'add' && editing ? 'calendar' : tab);
+    setFromReminder(false);
+    setTabState('reminders');
+    window.scrollTo(0, 0);
+  };
+  const backToReminders = () => { setFromReminder(false); setTabState('reminders'); window.scrollTo(0, 0); };
   const edit = (e: Editing) => {
     setEditing(e);
     setTabState('add');
@@ -140,6 +159,7 @@ export function App() {
     rest.delete('event');
     rest.delete('tags');
     history.replaceState(null, '', location.pathname + (event ? `?${rest}` : location.search));
+    if ('reminder' in pending) { setReminderTab('月底盤點'); setTabState('reminders'); return; }
     if ('recurring' in pending) { setTabState('recurring'); return; }
     // 首頁的「月底盤點」提醒 → 直接打開盤點頁
     if ('stocktake' in pending) {
@@ -193,6 +213,9 @@ export function App() {
         <AppSwitcher current="money" homeUrl={HOME_URL} date={date} confirmLeave={editing !== null || tab === 'settings' || tab === 'budgetsAdmin'} />
         <h1>記帳</h1>
         <AppTabs items={TABS} current={tabOf(tab)} onChange={changeMainTab} placement="top" />
+        {api.status === 'ready' && reminders && <button type="button" className={`icon-btn money-reminder-button${tab === 'reminders' ? ' active' : ''}`} onClick={openReminders} aria-label={`提醒${reminders.total ? `，${reminders.total} 筆` : ''}`} title="提醒">
+          <Icon name="bell" />{reminders.total > 0 && <span className="money-reminder-badge">{reminders.total}</span>}
+        </button>}
         {api.status === 'ready' && (
           <button className="icon-btn" onClick={api.refresh} disabled={api.busy} title="重新整理（讀取試算表最新資料）" aria-label="重新整理">
             <span className={api.busy ? 'spin' : ''}>
@@ -219,14 +242,6 @@ export function App() {
         ) : api.snap ? (
           <>
             {api.snap.expirySyncIssues?.map((issue, index) => <p className="msg warn" role="alert" key={index}>{issue}</p>)}
-            {tab === 'calendar' && stocktakeStatus(api.snap, todayKey())?.pending.length ? (
-              <div className="messages">
-                <button className="msg warn with-icon" onClick={() => (setTabState('accounts'), setAccPage({ view: 'stocktake' }))}>
-                  <Icon name="calculator" size={18} className="inline-icon" />
-                  <span>月底盤點：還有 {stocktakeStatus(api.snap, todayKey())!.pending.length} 個帳戶沒盤點，點這裡</span>
-                </button>
-              </div>
-            ) : null}
             {/* 2026-11-19：整批補齊、試算表輸入時可以先不選分類 → 提醒回來補，點一下打開最早的那一筆 */}
             {tab === 'calendar' && api.snap.txns.some(txnMissingCategory) && (
               <div className="messages">
@@ -265,7 +280,13 @@ export function App() {
               openInvestment={() => { location.href = investUrl({ fromMoney: '1', date }); }} />)}
             {tab === 'calendar' && <CalendarView snap={api.snap} date={date} setDate={setDate} onEdit={(value) => edit(value)} />}
             {tab === 'stats' && <StatsView snap={api.snap} initialMonth={date.slice(0, 7)} />}
-            {tab === 'accounts' && <AccountsTab api={api} snap={api.snap} page={accPage} setPage={setAccPage} onEdit={edit} onBack={() => setTab('more')} onMonthlyBack={() => setTab('monthlyReconcile')} />}
+            {tab === 'reminders' && reminders && <ReminderView api={api} snap={api.snap} overview={reminders} today={today} tab={reminderTab} setTab={setReminderTab}
+              onBack={() => { setTabState(reminderBack); window.scrollTo(0, 0); }}
+              onSettings={() => { setFromReminder(true); setSettingSection('settings'); setTabState('settings'); window.scrollTo(0, 0); }}
+              onAccount={(account) => { setFromReminder(true); setTabState('accounts'); setAccPage({ view: 'detail', account }); }}
+              onCard={(account, closeDate) => { setFromReminder(true); setTabState('accounts'); setAccPage({ view: 'reconcile', account, closeDate }); }}
+              onRecurring={(month) => { setFromReminder(true); setRecurringMonth(month); setTabState('recurring'); window.scrollTo(0, 0); }} onEdit={edit} />}
+            {tab === 'accounts' && <AccountsTab api={api} snap={api.snap} page={accPage} setPage={setAccPage} onEdit={edit} onBack={() => setTab('more')} onMonthlyBack={() => setTab('monthlyReconcile')} onReminderBack={fromReminder ? backToReminders : undefined} />}
             {tab === 'monthlyReconcile' && <>
               <MoreBack onClick={() => setTab('more')} />
               <MonthlyReconcileView snap={api.snap} month={reconcileMonth} setMonth={setReconcileMonth}
@@ -280,9 +301,9 @@ export function App() {
               <><MoreBack onClick={() => setTab('more')} /><BudgetsView api={api} snap={api.snap} onEdit={edit} goAccounts={() => setTab('accounts')} goAdmin={() => setTab('budgetsAdmin')} /></>
             )}
             {tab === 'budgetsAdmin' && <BudgetsAdmin api={api} snap={api.snap} onBack={() => setTab('budgets')} />}
-            {tab === 'settings' && <SettingsView api={api} snap={api.snap} section={settingSection} onBack={() => setTab('more')} />}
+            {tab === 'settings' && <SettingsView api={api} snap={api.snap} section={settingSection} backLabel={fromReminder ? '提醒' : '更多'} onBack={fromReminder ? backToReminders : () => setTab('more')} />}
             {tab === 'categories' && <>{!categoryLog && <MoreBack onClick={() => setTab('more')} />}<CategoriesView api={api} snap={api.snap} log={categoryLog} setLog={setCategoryLog} onEdit={edit} /></>}
-            {tab === 'recurring' && <><MoreBack onClick={() => setTab('more')} /><RecurringView api={api} snap={api.snap} month={recurringMonth} setMonth={setRecurringMonth} onEdit={edit} /></>}
+            {tab === 'recurring' && <>{fromReminder ? <button type="button" className="link more-back" onClick={backToReminders}><Icon name="left" size={18} /> 返回提醒</button> : <MoreBack onClick={() => setTab('more')} />}<RecurringView api={api} snap={api.snap} month={recurringMonth} setMonth={setRecurringMonth} onEdit={edit} /></>}
             {tab === 'more' && <MoreMenu issues={api.snap.issues.length} open={openMore} />}
             {tab === 'issues' && (
               <IssuesView
@@ -323,6 +344,7 @@ function AccountsTab({
   onEdit,
   onBack,
   onMonthlyBack,
+  onReminderBack,
 }: {
   api: ReturnType<typeof useMoney>;
   snap: NonNullable<ReturnType<typeof useMoney>['snap']>;
@@ -331,6 +353,7 @@ function AccountsTab({
   onEdit: (e: Editing) => void;
   onBack: () => void;
   onMonthlyBack: () => void;
+  onReminderBack?: () => void;
 }) {
   const acc = page && page.view !== 'stocktake' ? snap.accounts.find((a) => a.name === page.account) : null;
   if (page?.view === 'stocktake') return <StocktakeView api={api} snap={snap} onBack={() => setPage(null)} onOpen={(name) => setPage({ view: 'detail', account: name })} />;
@@ -342,9 +365,9 @@ function AccountsTab({
         acc={acc}
         closeDate={page.closeDate}
         setCloseDate={(d) => setPage({ ...page, closeDate: d })}
-        backLabel={page.fromMonthly === 'list' ? '每月對帳清單' : undefined}
-        onBack={page.fromMonthly === 'list' ? onMonthlyBack : () => setPage({ view: 'detail', account: acc.name,
-          fromMonthly: page.fromMonthly === 'detail', month: page.month, reconcileCloseDate: page.closeDate })}
+        backLabel={onReminderBack ? '提醒' : page.fromMonthly === 'list' ? '每月對帳清單' : undefined}
+        onBack={onReminderBack ?? (page.fromMonthly === 'list' ? onMonthlyBack : () => setPage({ view: 'detail', account: acc.name,
+          fromMonthly: page.fromMonthly === 'detail', month: page.month, reconcileCloseDate: page.closeDate }))}
         onEdit={onEdit}
       />
     );
@@ -356,8 +379,8 @@ function AccountsTab({
         api={api}
         snap={snap}
         acc={acc}
-        backLabel={page.fromMonthly ? '每月對帳清單' : undefined}
-        onBack={page.fromMonthly ? onMonthlyBack : () => setPage(null)}
+        backLabel={onReminderBack ? '提醒' : page.fromMonthly ? '每月對帳清單' : undefined}
+        onBack={onReminderBack ?? (page.fromMonthly ? onMonthlyBack : () => setPage(null))}
         onEdit={onEdit}
         month={page.month ?? todayKey().slice(0, 7)}
         setMonth={(month) => setPage({ ...page, month, reconcileCloseDate: undefined })}

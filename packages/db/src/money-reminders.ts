@@ -7,6 +7,8 @@ import { accountBalance, dueDateFor, roundMoney } from './money';
 import { isStatementPaid, monthlyCloseDate, periodStart, statementPaid, stmtAmount } from './statement';
 import { addDays } from './time';
 import { vouchersOf } from './money-vouchers';
+import { moneyReminderSettings } from './money-reminder-settings';
+import { depositsDue } from './money';
 
 export const CARD_DUE_LEAD_DAYS = 3;
 export const VOUCHER_EXPIRY_LEAD_DAYS = 30;
@@ -34,7 +36,7 @@ export interface VoucherExpiryReminder {
   expired: boolean;
 }
 
-const inWindow = (date: string, today: string, lead: number) => date <= addDays(today, lead) && date >= addDays(today, -OVERDUE_KEEP_DAYS);
+const inWindow = (date: string, today: string, lead: number, keep = OVERDUE_KEEP_DAYS) => date <= addDays(today, lead) && date >= addDays(today, -keep);
 
 /** 結帳日後有沒有記過繳這張卡的轉帳；已指定繳其他期帳單的不算 */
 const paidAfterClose = (txns: Txn[], account: string, closeDate: string) => txns.some((t) => t.direction === '轉帳' && t.date > closeDate &&
@@ -47,7 +49,7 @@ const hasSpending = (txns: Txn[], account: Account, start: string, closeDate: st
   return stmtAmount(t, account) > 0 || (t.direction === '出' && t.account === account.name && !t.payments?.length && !!t.origCurrency && t.twdAmount == null && !!t.amount);
 });
 
-type CardSnapshot = Pick<MoneySnapshot, 'accounts' | 'statements' | 'statementItems' | 'txns'>;
+type CardSnapshot = Pick<MoneySnapshot, 'accounts' | 'statements' | 'statementItems' | 'txns'> & Partial<Pick<MoneySnapshot, 'settings'>>;
 
 interface OpenPeriod {
   closeDate: string;
@@ -85,7 +87,9 @@ function openPeriods({ statements, statementItems, txns }: Omit<CardSnapshot, 'a
   // （2026-12-23 使用者決定：還沒建立帳單也提醒；那期沒有刷卡，或結帳後已記繳款就不提醒。）
   if (!account.closingDay) return out;
   // 繳款期限最晚在結帳日後一個月，加上過期後保留 30 天，往前看 3 個月就夠
-  for (let back = 0; back <= 3; back++) {
+  const earliest = txns.reduce((first, txn) => (stmtAmount(txn, account) > 0 || (txn.account === account.name && txn.origCurrency)) && txn.date < first ? txn.date : first, today);
+  const monthsBack = Math.max(3, (Number(today.slice(0, 4)) - Number(earliest.slice(0, 4))) * 12 + Number(today.slice(5, 7)) - Number(earliest.slice(5, 7)) + 1);
+  for (let back = 0; back <= monthsBack; back++) {
     const closeDate = estimatedClose(account, today, back);
     if (closeDate >= today || bills.some((s) => samePeriod(s.closeDate, closeDate))) continue;
     // 上一期有實際帳單就從它的結帳日算起，沒有就用推估的上期結帳日
@@ -99,10 +103,19 @@ function openPeriods({ statements, statementItems, txns }: Omit<CardSnapshot, 'a
 
 /** 快到繳款期限（或已過期限）還沒繳清的信用卡，期限早的在前 */
 export function cardDueReminders(snap: CardSnapshot, today: string): CardDueReminder[] {
+  const settings = moneyReminderSettings(snap.settings);
+  return cardTracking(snap, today).flatMap((item) => item.dueDate && cardReminderActive(item.dueDate, today, settings) ? [{ ...item, dueDate: item.dueDate }] : []);
+}
+
+export function cardReminderActive(date: string | null, today: string, settings: ReturnType<typeof moneyReminderSettings>) {
+  return settings.cardEnabled && !!date && inWindow(date, today, settings.cardDays, settings.cardOverdueDays);
+}
+
+export function cardTracking(snap: CardSnapshot, today: string): (Omit<CardDueReminder, 'dueDate'> & { dueDate: string | null })[] {
   return snap.accounts.filter((account) => account.type === '信用卡' && !account.archived)
-    .flatMap((account) => openPeriods(snap, account, today).flatMap(({ closeDate, dueDate, bill, amount }) =>
-      dueDate && inWindow(dueDate, today, CARD_DUE_LEAD_DAYS) ? [{ account, closeDate, dueDate, amount, hasStatement: !!bill, overdue: dueDate < today }] : []))
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+    .flatMap((account) => openPeriods(snap, account, today).map(({ closeDate, dueDate, bill, amount }) =>
+      ({ account, closeDate, dueDate, amount, hasStatement: !!bill, overdue: !!dueDate && dueDate < today })))
+    .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'));
 }
 
 // ───────────── 信用卡自動扣款餘額檢查（#67） ─────────────
@@ -189,6 +202,11 @@ export function autoPayCheck(snap: CardSnapshot, account: Account, today: string
 
 /** 餘額不夠扣信用卡的銀行帳戶，繳款日早的在前 */
 export function autoPayShortages(snap: CardSnapshot, today: string): AutoPayCheck[] {
+  if (!moneyReminderSettings(snap.settings).cardEnabled) return [];
+  return autoPayTracking(snap, today);
+}
+
+export function autoPayTracking(snap: CardSnapshot, today: string): AutoPayCheck[] {
   return snap.accounts.filter((account) => !account.archived)
     .flatMap((account) => autoPayCheck(snap, account, today) ?? [])
     .filter((check) => check.shortage > 0)
@@ -196,19 +214,35 @@ export function autoPayShortages(snap: CardSnapshot, today: string): AutoPayChec
 }
 
 /** 快到期（或剛過期）還有餘額的禮券、儲值卡，到期早的在前 */
-export function voucherExpiryReminders({ accounts, txns }: Pick<MoneySnapshot, 'accounts' | 'txns'>, today: string): VoucherExpiryReminder[] {
+type VoucherSnapshot = Pick<MoneySnapshot, 'accounts' | 'txns'> & Partial<Pick<MoneySnapshot, 'settings'>>;
+
+export function voucherTracking({ accounts, txns }: VoucherSnapshot, today: string): (Omit<VoucherExpiryReminder, 'expiryDate'> & { expiryDate: string | null })[] {
   const vouchers = vouchersOf(txns, accounts, today);
   const tracked = new Set(vouchers.map((v) => v.accountId));
-  const individual: VoucherExpiryReminder[] = vouchers.flatMap((v) => {
+  const individual = vouchers.flatMap((v) => {
     const account = accounts.find((a) => a.id === v.accountId);
-    if (!account || account.archived || !v.expiryDate || v.expiryDate < today || v.balance <= 0 || !inWindow(v.expiryDate, today, VOUCHER_EXPIRY_LEAD_DAYS)) return [];
+    if (!account || account.archived || (v.expiryDate && v.expiryDate < today) || v.balance <= 0) return [];
     return [{ account, voucherId: v.id, label: v.label, expiryDate: v.expiryDate, balance: v.balance, expired: false }];
   });
   return [...individual, ...accounts.flatMap((account) => {
     if (tracked.has(account.id)) return [];
     const expiryDate = account.expiryDate;
-    if (account.archived || (account.type !== '禮券' && account.type !== '儲值卡') || !expiryDate || !inWindow(expiryDate, today, VOUCHER_EXPIRY_LEAD_DAYS)) return [];
+    if (account.archived || (account.type !== '禮券' && account.type !== '儲值卡') || !expiryDate) return [];
     const balance = accountBalance(account, txns);
     return balance != null && balance <= 0 ? [] : [{ account, expiryDate, balance, expired: expiryDate < today }];
-  })].sort((a, b) => a.expiryDate.localeCompare(b.expiryDate));
+  })].sort((a, b) => (a.expiryDate ?? '9999').localeCompare(b.expiryDate ?? '9999'));
+}
+
+export function voucherExpiryReminders(snap: VoucherSnapshot, today: string): VoucherExpiryReminder[] {
+  const settings = moneyReminderSettings(snap.settings);
+  return voucherTracking(snap, today).flatMap((item) => item.expiryDate && voucherReminderActive(item.expiryDate, today, settings) ? [{ ...item, expiryDate: item.expiryDate }] : []);
+}
+
+export function voucherReminderActive(date: string | null, today: string, settings: ReturnType<typeof moneyReminderSettings>) {
+  return settings.voucherEnabled && !!date && inWindow(date, today, settings.voucherDays);
+}
+
+export function depositReminders(snap: Pick<MoneySnapshot, 'deposits'> & Partial<Pick<MoneySnapshot, 'settings'>>, today: string) {
+  const settings = moneyReminderSettings(snap.settings);
+  return settings.depositEnabled ? depositsDue(snap.deposits, today, settings.depositDays).sort((a, b) => a.maturityDate.localeCompare(b.maturityDate)) : [];
 }

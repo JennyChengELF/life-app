@@ -45,7 +45,7 @@
 // 46：共用人物可記認識日期（2026-12-30）
 // 47：生活隨記可記時間與情緒，新增情緒清單（2026-12-30）
 // 48：生活隨記可記地點、自訂快捷符號；店家／機構新增「地點」類別（2026-12-30）
-export const SCHEMA_VERSION = 50;
+export const SCHEMA_VERSION = 51;
 
 export type ColType = 'datetime' | 'date' | 'number' | 'text' | 'bool' | 'any';
 
@@ -1097,6 +1097,8 @@ export const TABLES = {
       { name: 'note', type: 'text', label: '備註' },
       { name: 'archived', type: 'bool', label: '停用' },
       ...systemCols,
+      { name: 'reminderEnabled', type: 'bool', label: '是否提醒（空白預設是）' },
+      { name: 'reminderDays', type: 'number', label: '提前提醒天數（空白沿用記帳設定）' },
     ],
   },
   moneyRecurringPeriods: {

@@ -1,6 +1,7 @@
 import type { TableRow } from './backend';
 import type { MoneySnapshot, Txn } from './money';
 import { addDays, parseDateText, todayKey } from './time';
+import { moneyReminderSettings, validReminderDays } from './money-reminder-settings';
 
 export const RECURRING_CYCLES = { weekly: '每週', monthly: '每月', bimonthly: '每兩個月', quarterly: '每季', halfyear: '每半年', yearly: '每年', custom: '自訂' } as const;
 export type RecurringCycle = keyof typeof RECURRING_CYCLES;
@@ -19,6 +20,8 @@ export interface RecurringInput {
   endDate: string;
   note: string;
   archived: boolean;
+  reminderEnabled?: boolean;
+  reminderDays?: number | null;
 }
 export interface RecurringRule extends RecurringInput {
   id: string;
@@ -54,6 +57,7 @@ export function validateRecurring(input: RecurringInput) {
   if (!input.name.trim() || !['支出', '收入'].includes(input.kind) || !Number.isFinite(input.amount) || input.amount < 0) throw new Error('請填寫名稱、收支類型及有效金額');
   if (!Object.hasOwn(RECURRING_CYCLES, input.cycle) || (input.cycle === 'custom' && (!Number.isSafeInteger(input.everyDays) || input.everyDays! < 1))) throw new Error('自訂週期請填大於 0 的整數天數');
   if (!dateValid(input.startDate) || (input.endDate && (!dateValid(input.endDate) || input.endDate < input.startDate))) throw new Error('請填寫正確的開始及結束日期');
+  if (input.reminderDays != null && !validReminderDays(input.reminderDays)) throw new Error('提醒天數請填 0–365');
 }
 
 export function readRecurringRule(row: TableRow): RecurringRule | null {
@@ -64,6 +68,7 @@ export function readRecurringRule(row: TableRow): RecurringRule | null {
     estimated: v.estimated === true, accountId: text(v.accountId), categoryId: text(v.categoryId), budgetId: text(v.budgetId), storeId: text(v.storeId),
     cycle: text(v.cycle) as RecurringCycle, everyDays: typeof v.everyDays === 'number' ? v.everyDays : null,
     startDate: text(v.startDate), endDate: text(v.endDate), note: text(v.note), archived: v.archived === true,
+    reminderEnabled: v.reminderEnabled !== false, reminderDays: typeof v.reminderDays === 'number' ? v.reminderDays : null,
   };
   try { validateRecurring(input); } catch { return null; }
   return input.id && dateValid(input.effectiveDate) && !row.errors.length ? input : null;
@@ -102,12 +107,15 @@ export function latestRecurringRules(rules: RecurringRule[]) {
   return [...ruleGroups(rules).values()].map((group) => group[group.length - 1]);
 }
 
-type RecurringSnapshot = Pick<MoneySnapshot, 'recurringRules' | 'recurringPeriods' | 'txns'>;
+type RecurringSnapshot = Pick<MoneySnapshot, 'recurringRules' | 'recurringPeriods' | 'txns'> & Partial<Pick<MoneySnapshot, 'settings'>>;
 
 /** 固定收支只展開已載入資料；過往各期保留，未來列到提醒範圍及下一個預定日。 */
 export function recurringItems(snap: RecurringSnapshot, today = todayKey()): RecurringItem[] {
   const rules = snap.recurringRules ?? [], periods = snap.recurringPeriods ?? [];
-  const horizon = addDays(today, 7);
+  const defaults = moneyReminderSettings(snap.settings);
+  // 提醒開關依目前這筆固定支出的設定；歷史期別仍保留原金額與日期。
+  const latest = new Map(latestRecurringRules(rules).map((rule) => [rule.seriesId, rule]));
+  const horizonFor = (rule: RecurringRule) => addDays(today, rule.kind === '收入' ? 7 : latest.get(rule.seriesId)?.reminderDays ?? defaults.recurringDays);
   const byRule = new Map(rules.map((rule) => [rule.id, rule]));
   const byPeriod = new Map(periods.map((period) => [period.id, period]));
   const paid = new Map(snap.txns.filter((txn) => txn.recurringPeriodId).map((txn) => [txn.recurringPeriodId!, txn]));
@@ -115,7 +123,7 @@ export function recurringItems(snap: RecurringSnapshot, today = todayKey()): Rec
   const add = (rule: RecurringRule, dueDate: string, period?: RecurringPeriod) => {
     const id = `${rule.seriesId}:${dueDate}`;
     const txn = paid.get(id);
-    const status = txn ? 'completed' : period?.skipped ? 'skipped' : dueDate < today ? 'overdue' : dueDate === today ? 'due' : dueDate <= horizon ? 'upcoming' : 'future';
+    const status = txn ? 'completed' : period?.skipped ? 'skipped' : dueDate < today ? 'overdue' : dueDate === today ? 'due' : dueDate <= horizonFor(rule) ? 'upcoming' : 'future';
     const item: RecurringItem = { id, rule, dueDate, status, txn, period };
     items.set(id, item);
     return item;
@@ -135,7 +143,7 @@ export function recurringItems(snap: RecurringSnapshot, today = todayKey()): Rec
         const id = `${rule.seriesId}:${day}`;
         const period = byPeriod.get(id);
         const item = items.get(id) ?? add(rule, day, period);
-        if (day > horizon && item.status === 'future') break;
+        if (day > horizonFor(rule) && item.status === 'future') break;
       }
     }
   }
@@ -166,5 +174,10 @@ export function recurringLinkCandidates({ rule }: RecurringItem, snap: Pick<Mone
 }
 
 export function recurringReminders(snap: RecurringSnapshot, today = todayKey()) {
-  return recurringItems(snap, today).filter((item) => ['overdue', 'due', 'upcoming'].includes(item.status));
+  return recurringReminderItems(recurringItems(snap, today), snap);
+}
+
+export function recurringReminderItems(items: RecurringItem[], snap: RecurringSnapshot) {
+  const latest = new Map(latestRecurringRules(snap.recurringRules ?? []).map((rule) => [rule.seriesId, rule]));
+  return items.filter((item) => (item.rule.kind === '收入' || latest.get(item.rule.seriesId)?.reminderEnabled !== false) && ['overdue', 'due', 'upcoming'].includes(item.status));
 }

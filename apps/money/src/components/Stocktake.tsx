@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Icon } from '@life/ui/icon';
 import type { Account, MoneySnapshot } from '@life/db';
-import { bookBalance, checkDiff, fmtMoney, stocktakeAccounts, stocktakeStatus, todayKey } from '@life/db';
+import { bookBalance, checkDiff, fmtMoney, monthEnd, stocktakeAccounts, stocktakeStatus, todayKey } from '@life/db';
 import type { MoneyApi } from '../useMoney';
 import { AmountInput } from './EntryEditor';
 
@@ -17,7 +17,12 @@ export function DiffText({ diff, currency }: { diff: number | null; currency: st
 }
 
 /** 盤點預設哪一天：在提醒期間 = 那個月的最後一天；不然 = 今天 */
-export const defaultCheckDate = (snap: MoneySnapshot) => stocktakeStatus(snap, todayKey())?.from ?? todayKey();
+export const defaultCheckDate = (snap: MoneySnapshot) => {
+  const today = todayKey(), period = stocktakeStatus(snap, today);
+  if (!period) return today;
+  const end = monthEnd(`${period.month}-01`);
+  return today < end ? today : end;
+};
 
 /** 盤點一個帳戶：只輸入實際餘額（2026-11-18 確認），有差額也可以先存 */
 export function CheckForm({ api, snap, acc, date, onDone }: { api: MoneyApi; snap: MoneySnapshot; acc: Account; date: string; onDone?: () => void }) {

@@ -261,6 +261,25 @@ button.bt-row:hover, .bt-row.open { background: var(--bg); }
 
 /* ── 2026-11-19 改版：藍色系、線條圖示 ── */
 .topbar h1 { font-size: 1.25rem; font-weight: 700; }
+.money-reminder-button { position: relative; flex: 0 0 44px; padding-inline: 8px; }
+.money-reminder-button.active { color: var(--accent-strong); }
+.money-reminder-badge { position: absolute; top: 0; right: 0; min-width: 18px; padding: 2px 4px; border-radius: 999px; background: #bf3434; color: #fff; font-size: .7rem; line-height: 1.15; font-weight: 700; }
+.money-reminder-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.money-reminder-heading h2 { margin: 0; }
+.money-reminder-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 12px 0; }
+.money-reminder-tabs button { min-width: 0; min-height: 44px; padding: 9px 4px; font-size: .95rem; white-space: normal; overflow-wrap: anywhere; }
+.money-reminder-tabs button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.money-reminder-tab-count { font-weight: 700; }
+.money-reminder-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.money-reminder-row:last-child { border-bottom: 0; }
+.money-reminder-info { flex: 1 1 145px; min-width: 0; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+.money-reminder-action { display: flex; flex: 0 1 auto; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.money-reminder-action button { min-height: 44px; }
+.money-reminder-extra { flex-basis: 100%; min-width: 0; }
+@media (max-width: 520px) {
+  .money-reminder-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .money-reminder-action { flex: 1 1 auto; }
+}
 .ledger-head-wrap { margin-bottom: 10px; }
 .ledger-head .seg { border: 0; background: var(--line); border-radius: 999px; padding: 3px; }
 .ledger-head .seg button { border-radius: 999px; padding: 5px 16px; background: none; color: var(--muted); }

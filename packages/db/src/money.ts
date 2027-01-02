@@ -25,6 +25,7 @@ import { canRestoreStatementFx, cardOriginal, readStatementFxHistory, readStatem
 import { MAX_WRITE_ITEMS, MAX_WRITE_BODY_CHARS, WRITE_BATCH_DELAY_MS } from './sheets-backend';
 import { statementPaymentRemaining } from './statement';
 import { checkVoucherHistory, isVoucherAccount, readVoucherDetails, validateVouchers, voucherGeneratedEntries, vouchersOf, type VoucherDetails } from './money-vouchers';
+import { readMoneyReminderSettings, validReminderDays, type MoneyReminderSettings } from './money-reminder-settings';
 
 // ───────────── 選項 ─────────────
 
@@ -402,6 +403,7 @@ export type InvestmentCategoryKey = (typeof INVESTMENT_CATEGORY_FIELDS)[number][
 export type InvestmentCategoryDefaults = Record<InvestmentCategoryKey, string>;
 
 export interface MoneySettings extends Partial<InvestmentCategoryDefaults> {
+  reminders?: MoneyReminderSettings;
   voucherLossCategoryId?: string;
   giftIncomeCategoryId?: string;
   giftExpenseCategoryId?: string;
@@ -793,6 +795,7 @@ function parseMoneySettings(rows: TableRow[]): MoneySettings {
   return {
     incomeCompare: cmp === '本月' ? '本月' : DEFAULT_MONEY_SETTINGS.incomeCompare,
     loanRemindDays: Number.isInteger(days) && days >= 1 && days <= 365 ? days : DEFAULT_MONEY_SETTINGS.loanRemindDays,
+    reminders: readMoneyReminderSettings(kv.get('money.reminders')),
     ...Object.fromEntries(INVESTMENT_CATEGORY_FIELDS.map(({ key }) => [key, str(kv.get(`invest.${key}`)) ?? ''])),
     giftIncomeCategoryId: str(kv.get('money.giftIncomeCategoryId')) ?? '',
     giftExpenseCategoryId: str(kv.get('money.giftExpenseCategoryId')) ?? '',
@@ -1236,6 +1239,18 @@ function settlementProblem(settles: AdvanceSettlement[], person: string | null |
  */
 export function personBalances(txns: Txn[], accounts: Pick<Account, 'name' | 'currency'>[]): PersonBalance[] {
   const map = new Map<string, PersonBalance>();
+  for (const contribution of personBalanceContributions(txns, accounts)) {
+    const key = `${contribution.person}\u0000${contribution.currency}`;
+    const b = map.get(key) ?? { person: contribution.person, currency: contribution.currency, net: 0 };
+    b.net += contribution.amount;
+    map.set(key, b);
+  }
+  return [...map.values()].map((b) => ({ ...b, net: roundMoney(b.net, b.currency) }));
+}
+
+/** 欠款餘額及提醒共用已結清、部分還款與約定匯率的計算。 */
+export function personBalanceContributions(txns: Txn[], accounts: Pick<Account, 'name' | 'currency'>[]) {
+  const contributions: { person: string; currency: string; date: string; amount: number }[] = [];
   const linked = settlementsByAdvance(txns);
   const allocated = debtAllocatedAmounts(txns);
   for (const t of txns) {
@@ -1250,14 +1265,11 @@ export function personBalances(txns: Txn[], accounts: Pick<Account, 'name' | 'cu
       if (!remaining) continue;
       const converted = l === debt && !allocated.has(l.id) ? advancePaymentAmount(remaining, original, 'TWD', t.agreedRate ?? null) : null;
       const cur = converted != null ? 'TWD' : original;
-      const key = `${l.person}\u0000${cur}`;
-      const b = map.get(key) ?? { person: l.person, currency: cur, net: 0 };
       const sign = l.kind === '他欠我' || l.kind === '我還他' ? 1 : -1;
-      b.net += sign * (converted ?? remaining);
-      map.set(key, b);
+      contributions.push({ person: l.person, currency: cur, date: t.date, amount: sign * (converted ?? remaining) });
     }
   }
-  return [...map.values()].map((b) => ({ ...b, net: roundMoney(b.net, b.currency) }));
+  return contributions;
 }
 
 export interface MonthStats {
@@ -2543,6 +2555,7 @@ export class MoneyStore {
         accountId: input.accountId || null, categoryId: input.categoryId || null, budgetId: input.budgetId || null, storeId: input.storeId || null,
         cycle: input.cycle, everyDays: input.cycle === 'custom' ? input.everyDays : null,
         startDate: input.startDate, endDate: input.endDate || null, note: input.note.trim() || null, archived: input.archived,
+        reminderEnabled: input.reminderEnabled === false ? false : null, reminderDays: input.reminderDays ?? null,
         createdAt: now, updatedAt: now,
       };
       await this.b.append('moneyRecurring', [values]);
@@ -3477,6 +3490,13 @@ export class MoneyStore {
   async saveMoneySettings(s: MoneySettings) {
     if (!Number.isInteger(s.loanRemindDays) || s.loanRemindDays < 1 || s.loanRemindDays > 365) throw new Error('提醒天數請填 1–365');
     await this.saveSettingsValues({ 'money.incomeCompare': s.incomeCompare, 'money.loanRemindDays': s.loanRemindDays });
+  }
+
+  async saveReminderSettings(loanDays: number, settings: MoneyReminderSettings) {
+    if (!validReminderDays(loanDays, 1)) throw new Error('欠款提醒天數請填 1–365');
+    const normalized = readMoneyReminderSettings(JSON.stringify(settings));
+    if (Object.entries(normalized).some(([key, value]) => settings[key as keyof MoneyReminderSettings] !== value)) throw new Error('請填有效的提醒天數與盤點日期');
+    await this.saveSettingsValues({ 'money.loanRemindDays': loanDays, 'money.reminders': JSON.stringify(normalized) });
   }
 
   async saveGiftCategories(income: string, expense: string) {

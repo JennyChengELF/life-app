@@ -6,7 +6,7 @@
  * - 第一版只算新台幣（外幣換算之後再做）
  */
 import type { Allocation, Budget, Line, MoneySnapshot, Txn, TxnInput } from './money';
-import { isRecordOnlyTxn, personBalances, txnCurrency, txnReportCurrency, txnReportLines } from './money';
+import { isRecordOnlyTxn, personBalanceContributions, personBalances, roundMoney, txnReportCurrency, txnReportLines } from './money';
 import { addDays, startOfDay, toDateKey } from './time';
 
 const monthStart = (m: string) => `${m}-01`;
@@ -209,31 +209,30 @@ export function loansOutstanding(snap: MoneySnapshot): { total: number; people: 
  * 首頁提醒：有人欠我、而且從「開始欠」到現在超過 N 天（N 在設定）。
  * 開始欠 = 這個人的淨額最近一次從 ≤ 0 變成 > 0 的那天
  */
-export function loanReminders(snap: MoneySnapshot, now = Date.now()): { person: string; currency: string; amount: number; days: number }[] {
+export function loanTracking(snap: MoneySnapshot, now = Date.now()): { person: string; currency: string; amount: number; days: number }[] {
   const running = new Map<string, { net: number; since: string | null }>();
-  const asc = [...snap.txns].sort((a, b) => a.time - b.time);
-  for (const t of asc) {
-    const cur = txnCurrency(t, snap.accounts);
-    for (const l of t.lines) {
-      if (!l.person) continue;
-      const sign = l.kind === '他欠我' || l.kind === '我還他' ? 1 : l.kind === '我欠他' || l.kind === '他還我' ? -1 : 0;
-      if (!sign) continue;
-      const key = `${l.person}\u0000${cur}`;
+  const asc = snap.txns.filter((txn) => txn.date <= toDateKey(now)).sort((a, b) => a.time - b.time);
+  for (const contribution of personBalanceContributions(asc, snap.accounts)) {
+      const key = `${contribution.person}\u0000${contribution.currency}`;
       const r = running.get(key) ?? { net: 0, since: null };
       const before = r.net;
-      r.net += sign * l.amount;
-      if (before <= 0.004 && r.net > 0.004) r.since = t.date;
+      r.net += contribution.amount;
+      if (before <= 0.004 && r.net > 0.004) r.since = contribution.date;
       if (r.net <= 0.004) r.since = null;
       running.set(key, r);
-    }
   }
   const out: { person: string; currency: string; amount: number; days: number }[] = [];
-  for (const [key, r] of running) {
-    if (!r.since || r.net <= 0.004) continue;
-    const days = Math.floor((now - startOfDay(r.since)) / 86400000);
-    if (days < snap.settings.loanRemindDays) continue;
+  for (const [key, { net, since }] of running) {
     const [person, currency] = key.split('\u0000');
-    out.push({ person, currency, amount: r.net, days });
+    const amount = roundMoney(net, currency);
+    if (!since || amount <= 0) continue;
+    const days = Math.floor((startOfDay(toDateKey(now)) - startOfDay(since)) / 86400000);
+    out.push({ person, currency, amount, days });
   }
   return out.sort((a, b) => b.days - a.days);
+}
+
+export function loanReminders(snap: MoneySnapshot, now = Date.now()) {
+  if (snap.settings.reminders?.loanEnabled === false) return [];
+  return loanTracking(snap, now).filter((loan) => loan.days >= snap.settings.loanRemindDays);
 }
