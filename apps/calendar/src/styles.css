@@ -82,6 +82,8 @@
 .agenda-content summary { padding: 10px 0; cursor: pointer; }
 .agenda-content summary small { margin-inline-start: 4px; color: var(--muted); }
 .agenda-checklist { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 0 12px; padding-bottom: 8px; }
+.agenda-checklist label { min-width: 0; overflow-wrap: anywhere; }
+.agenda-controls > .agenda-options:last-child { margin-top: 10px; }
 .show-cancelled { display: flex; align-items: center; gap: 6px; width: fit-content; margin-top: 10px; color: var(--muted); font-size: .85rem; }
 .show-cancelled input { width: auto; }
 .agenda-month-title { margin: 18px 2px 7px; font-size: 1rem; }

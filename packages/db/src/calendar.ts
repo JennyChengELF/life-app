@@ -30,6 +30,8 @@ export const DEFAULT_CALENDAR_TIME_ZONE = 'Asia/Taipei';
 export const DEFAULT_CALENDAR_COLOR = '#1f6fd1';
 export const PERSON_ANNIVERSARY_SOURCE = 'personAnniversary';
 const DEFAULT_GROUP_KEY = 'calendar.defaultGroupId';
+const DEFAULT_VIEW_KEY = 'calendar.defaultView';
+export type CalendarViewMode = 'month' | 'week' | 'day';
 const HOME_TIME_ZONE_KEY = 'calendar.homeTimeZone';
 const CURRENT_TIME_ZONE_KEY = 'calendar.currentTimeZone';
 const LAST_DETECTED_TIME_ZONE_KEY = 'calendar.lastDetectedTimeZone';
@@ -147,6 +149,7 @@ export interface CalendarSnapshot {
   organizations: SharedOrganization[];
   sharedTags: SharedTag[];
   defaultGroupId: string;
+  defaultView: CalendarViewMode;
   homeTimeZone: string;
   currentTimeZone: string;
   lastDetectedTimeZone: string | null;
@@ -510,6 +513,8 @@ export class CalendarStore {
     const findSetting = (key: string) => settingRows.find((r) => !r.empty && str(r.values.key) === key) ?? null;
     const setting = findSetting(DEFAULT_GROUP_KEY);
     const configured = setting ? str(setting.values.value) : null;
+    const storedView = str(findSetting(DEFAULT_VIEW_KEY)?.values.value);
+    const defaultView: CalendarViewMode = storedView === 'week' || storedView === 'day' ? storedView : 'month';
     const defaultGroupId = groups.some((g) => g.id === configured && !g.archived && g.kind === 'user') ? configured! : groups.find((g) => !g.archived && g.kind === 'user')?.id ?? groups[0].id;
     if (configured !== defaultGroupId) await this.saveSetting(setting ?? null, DEFAULT_GROUP_KEY, defaultGroupId);
 
@@ -808,7 +813,7 @@ export class CalendarStore {
         });
       }
     }
-    return { loadedAt: now, groups, events: sortCalendarEvents(events), recurrenceMasters, people, organizations, sharedTags, defaultGroupId, homeTimeZone, currentTimeZone, lastDetectedTimeZone, recentTimeZones, timeZoneRulesUpdated, issues };
+    return { loadedAt: now, groups, events: sortCalendarEvents(events), recurrenceMasters, people, organizations, sharedTags, defaultGroupId, defaultView, homeTimeZone, currentTimeZone, lastDetectedTimeZone, recentTimeZones, timeZoneRulesUpdated, issues };
   }
 
   async addGroup(name: string, color = DEFAULT_CALENDAR_COLOR) {
@@ -851,6 +856,13 @@ export class CalendarStore {
     if (!isValidTimeZone(timeZone)) throw new Error('請選擇正確的主要時區');
     const rows = await this.b.read('calendarSettings');
     await this.saveSetting(rows.find((r) => !r.empty && str(r.values.key) === HOME_TIME_ZONE_KEY) ?? null, HOME_TIME_ZONE_KEY, timeZone);
+  }
+
+  /** （2027-01-02 使用者決定：可設定日曆預設月、週、日檢視。） */
+  async setDefaultView(view: CalendarViewMode) {
+    if (!['month', 'week', 'day'].includes(view)) throw new Error('請選擇正確的預設檢視');
+    const rows = await this.b.read('calendarSettings');
+    await this.saveSetting(rows.find((r) => !r.empty && str(r.values.key) === DEFAULT_VIEW_KEY) ?? null, DEFAULT_VIEW_KEY, view);
   }
 
   async setCurrentTimeZone(timeZone: string) {

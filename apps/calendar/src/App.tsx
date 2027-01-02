@@ -20,6 +20,9 @@ import {
   addDateDays,
   agendaContentOptions,
   agendaResults,
+  agendaSource,
+  emptyAgendaFilters,
+  type AgendaFilters,
   analyzeCalendarLocalTime,
   calendarParentKey,
   canParentCalendarEvent,
@@ -63,7 +66,7 @@ import { GoogleConnectPrompt } from '@life/ui/google-connect-prompt';
 
 const HOME_URL = import.meta.env.DEV ? `http://${location.hostname}:5172/` : '../';
 type MainTab = 'add' | 'calendar' | 'stats' | 'more';
-type Tab = MainTab | 'agenda' | 'groups' | 'timezones' | 'data' | 'issues';
+type Tab = MainTab | 'agenda' | 'groups' | 'timezones' | 'settings' | 'data' | 'issues';
 type CalendarView = 'month' | 'week' | 'day';
 const CALENDAR_VIEWS = [['month', '月'], ['week', '週'], ['day', '日']] as const;
 const TABS: AppTabItem<MainTab>[] = [
@@ -170,10 +173,9 @@ export function App() {
   const [selectedDate, setSelectedDate] = useState(initialDate);
   const [agendaRange, setAgendaRange] = useState(() => defaultAgendaRange(todayKey()));
   const [agendaUnlimited, setAgendaUnlimited] = useState(false);
-  const [agendaCancelled, setAgendaCancelled] = useState(false);
+  const [agendaFilters, setAgendaFilters] = useState(emptyAgendaFilters);
   const [agendaContent, setAgendaContent] = useState(readAgendaContent);
-  // （2026-11-25 使用者確認：每次開啟行事曆先顯示月曆。）
-  const [calendarView, setCalendarView] = useState<CalendarView>('month');
+  const [calendarView, setCalendarView] = useState<CalendarView | null>(null);
   const [open, setOpen] = useState<Open | null>(() => {
     if (location.hash === '#new') return { kind: 'form', eventId: null, date: initialDate, parentId: null };
     if (location.hash.startsWith('#event/')) return { kind: 'detail', id: decodeURIComponent(location.hash.slice(7)) };
@@ -292,7 +294,7 @@ export function App() {
         <>
           {tab === 'calendar' && (
             <CalendarDateView
-              view={calendarView}
+              view={calendarView ?? snap.defaultView}
               setView={setCalendarView}
               snap={snap}
               events={visibleEvents}
@@ -306,7 +308,7 @@ export function App() {
           {tab === 'agenda' && <>
             <MoreBack onClick={() => setTab('more')} />
             <AgendaView snap={snap} range={agendaRange} setRange={setAgendaRange} unlimited={agendaUnlimited}
-              setUnlimited={setAgendaUnlimited} showCancelled={agendaCancelled} setShowCancelled={setAgendaCancelled}
+              setUnlimited={setAgendaUnlimited} filters={agendaFilters} setFilters={setAgendaFilters}
               content={agendaContent} setContent={(keys) => {
                 setAgendaContent(keys);
                 try { localStorage.setItem(AGENDA_CONTENT_KEY, JSON.stringify(keys)); }
@@ -314,6 +316,7 @@ export function App() {
               }} openEvent={(id) => setOpen({ kind: 'detail', id })} />
           </>}
           {tab === 'groups' && <><MoreBack onClick={() => setTab('more')} /><GroupsView api={api} snap={snap} /></>}
+          {tab === 'settings' && <><MoreBack onClick={() => setTab('more')} /><section className="card"><h2>行事曆設定</h2><label className="field">預設檢視<select value={snap.defaultView} disabled={api.busy} onChange={async (event) => { const view = event.target.value as CalendarView; if (await api.run(async (store) => { await store.setDefaultView(view); return true; })) setCalendarView(null); }}>{CALENDAR_VIEWS.map(([value, label]) => <option key={value} value={value}>{label}檢視</option>)}</select></label></section></>}
           {tab === 'timezones' && <><MoreBack onClick={() => setTab('more')} /><TimeZoneSettingsView api={api} snap={snap} /></>}
           {tab === 'data' && <><MoreBack onClick={() => setTab('more')} /><DataView api={api} /></>}
           {tab === 'issues' && <><MoreBack onClick={() => setTab('more')} /><IssuesView snap={snap} /></>}
@@ -478,7 +481,8 @@ function MoreBack({ onClick }: { onClick: () => void }) {
 
 function MoreView({ issues, open }: { issues: number; open: (tab: Exclude<Tab, MainTab>) => void }) {
   const rows: { tab: Exclude<Tab, MainTab>; icon: 'clipboard' | 'settings'; label: string; note: string }[] = [
-    { tab: 'agenda', icon: 'clipboard', label: '行程表', note: '依日期與顯示內容篩選' },
+    { tab: 'agenda', icon: 'clipboard', label: '行程表', note: '搜尋及篩選行程' },
+    { tab: 'settings', icon: 'settings', label: '行事曆設定', note: '預設檢視' },
     { tab: 'groups', icon: 'settings', label: '群組設定', note: '名稱、顏色、排序、隱藏與停用' },
     { tab: 'timezones', icon: 'settings', label: '時區設定', note: '主要時區、目前所在地與最近使用' },
   ];
@@ -568,14 +572,14 @@ type AgendaProps = {
   setRange: (range: ReturnType<typeof defaultAgendaRange>) => void;
   unlimited: boolean;
   setUnlimited: (unlimited: boolean) => void;
-  showCancelled: boolean;
-  setShowCancelled: (show: boolean) => void;
+  filters: AgendaFilters;
+  setFilters: (filters: AgendaFilters) => void;
   content: string[] | null;
   setContent: (keys: string[] | null) => void;
   openEvent: (id: string) => void;
 };
 
-function AgendaView({ snap, range, setRange, unlimited, setUnlimited, showCancelled, setShowCancelled, content, setContent, openEvent }: AgendaProps) {
+function AgendaView({ snap, range, setRange, unlimited, setUnlimited, filters, setFilters, content, setContent, openEvent }: AgendaProps) {
   const today = todayKey();
   const [visibleCount, setVisibleCount] = useState(100);
   // （2026-11-20 使用者決定：有細項的主行程在行程表預設收合。）
@@ -583,9 +587,15 @@ function AgendaView({ snap, range, setRange, unlimited, setUnlimited, showCancel
   const options = useMemo(() => agendaContentOptions(snap), [snap]);
   const selected = useMemo(() => new Set(options.filter(({ key }) => !content || content.includes(key)).map(({ key }) => key)), [options, content]);
   const { roots, children } = useMemo(
-    () => agendaResults(snap, selected, unlimited ? null : range, today, showCancelled),
-    [snap, selected, unlimited, range, today, showCancelled],
+    () => agendaResults(snap, selected, unlimited ? null : range, today, true, filters),
+    [snap, selected, unlimited, range, today, filters],
   );
+  const updateFilters = (patch: Partial<AgendaFilters>) => {
+    setVisibleCount(100);
+    setFilters({ ...filters, ...patch });
+  };
+  const sourceLabels: Record<string, string> = { calendar: '行事曆 APP', app: 'APP', sheet: '試算表', birthday: '生日', memorial: '忌日', taiwanOfficeCalendar: '台灣休假與補班', personAnniversary: '人物紀念日' };
+  const sourceKeys = [...new Set([...snap.events, ...snap.recurrenceMasters].map(agendaSource).concat('birthday', 'memorial'))];
   const monthGroups = new Map<string, CalendarEvent[]>();
   for (const event of roots.slice(0, visibleCount)) {
     const month = event.startDate.slice(0, 7);
@@ -613,6 +623,7 @@ function AgendaView({ snap, range, setRange, unlimited, setUnlimited, showCancel
   return <section className="agenda">
     <div className="view-head"><h2>行程表</h2></div>
     <div className="agenda-controls card">
+      <label className="field">搜尋行程<input type="search" value={filters.query} placeholder="標題、地點、人物、標籤、備註" onChange={(event) => updateFilters({ query: event.target.value })} /></label>
       <div className="agenda-dates">
         <label className="field">開始日期<input type="date" value={range.start} disabled={unlimited} onChange={(e) => updateDate('start', e.target.value)} /></label>
         <label className="field">結束日期<input type="date" value={range.end} disabled={unlimited} onChange={(e) => updateDate('end', e.target.value)} /></label>
@@ -627,7 +638,7 @@ function AgendaView({ snap, range, setRange, unlimited, setUnlimited, showCancel
       </div>
       {unlimited && <p className="muted small">不限期間會列出所有符合的已存行程。若要查預設結束日之後的無限重複行程，請指定日期。</p>}
       <details className="agenda-content">
-        <summary>顯示內容 <small>{selected.size && selected.size === options.length ? '全部' : `已選 ${selected.size} 項`}</small></summary>
+        <summary>顯示內容／群組 <small>{selected.size && selected.size === options.length ? '全部' : `已選 ${selected.size} 項`}</small></summary>
         <div className="agenda-options">
           <button type="button" className="link" onClick={() => updateContent(null)}>全選</button>
           <button type="button" className="link" onClick={() => updateContent([])}>全部取消</button>
@@ -643,10 +654,11 @@ function AgendaView({ snap, range, setRange, unlimited, setUnlimited, showCancel
           </label>)}
         </div>
       </details>
-      <label className="show-cancelled"><input type="checkbox" checked={showCancelled} onChange={(e) => {
-        setVisibleCount(100);
-        setShowCancelled(e.target.checked);
-      }} />顯示已取消行程</label>
+      <AgendaFilterChoices label="來源" options={sourceKeys.map((id) => ({ id, label: sourceLabels[id] ?? id }))} selected={filters.sources} onChange={(sources) => updateFilters({ sources })} />
+      <AgendaFilterChoices label="人物" options={snap.people.map((person) => ({ id: person.id, label: personLabel(person) }))} selected={filters.peopleIds} onChange={(peopleIds) => updateFilters({ peopleIds })} />
+      <AgendaFilterChoices label="標籤" options={snap.sharedTags.map((tag) => ({ id: tag.id, label: tag.name }))} selected={filters.tagIds} onChange={(tagIds) => updateFilters({ tagIds })} />
+      <AgendaFilterChoices label="過去／未來" options={[{ id: 'past', label: '過去' }, { id: 'today', label: '今天（含跨日）' }, { id: 'future', label: '未來' }]} selected={filters.periods} onChange={(periods) => updateFilters({ periods })} />
+      <div className="agenda-options"><label className="field">取消狀態<select value={filters.statuses.length !== 1 ? 'all' : filters.statuses[0]} onChange={(event) => updateFilters({ statuses: event.target.value === 'all' ? [] : [event.target.value] })}><option value="scheduled">未取消</option><option value="cancelled">已取消</option><option value="all">全部</option></select></label><button type="button" className="link" onClick={() => { setVisibleCount(100); setFilters(emptyAgendaFilters()); }}>清除搜尋與其他篩選</button></div>
     </div>
     {monthGroups.size ? [...monthGroups].map(([month, list]) => <div className="agenda-month-group" key={month}>
       <h3 className="agenda-month-title">{monthTitle(month)}</h3>
@@ -659,6 +671,13 @@ function AgendaView({ snap, range, setRange, unlimited, setUnlimited, showCancel
       ? '目前沒有選擇要顯示的行程' : '這個範圍沒有符合篩選條件的行程')}</div>}
     {roots.length > visibleCount && <button type="button" onClick={() => setVisibleCount((count) => count + 100)}>顯示更多行程</button>}
   </section>;
+}
+
+function AgendaFilterChoices({ label, options, selected, onChange }: { label: string; options: { id: string; label: string }[]; selected: string[]; onChange: (ids: string[]) => void }) {
+  return <details className="agenda-content"><summary>{label} <small>{selected.length ? `已選 ${selected.length} 項` : '不限'}</small></summary>
+    <div className="agenda-options"><button type="button" className="link" onClick={() => onChange([])}>不限</button></div>
+    <div className="agenda-checklist">{options.map(({ id, label }) => <label key={id}><input type="checkbox" checked={selected.includes(id)} onChange={(event) => onChange(event.target.checked ? [...selected, id] : selected.filter((item) => item !== id))} />{label}</label>)}</div>
+  </details>;
 }
 
 function AgendaItem({ snap, children, event, collapsed, toggle, openEvent }: { snap: CalendarSnapshot; children: CalendarEvent[]; event: CalendarEvent; collapsed: boolean; toggle: () => void; openEvent: (id: string) => void }) {

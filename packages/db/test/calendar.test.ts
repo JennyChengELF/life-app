@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agendaContentOptions, agendaResults, calendarParentKey, CalendarStore, defaultAgendaRange, dueCalendarReminders, emptyForm, expandCalendarEvents, findCalendarParent, formToTxn, HubStore, LocalBackend, memoryStorage, MoneyStore, readPersonAnniversaries, taiwanDayInfo } from '../src';
+import { agendaContentOptions, agendaResults, calendarParentKey, CalendarStore, defaultAgendaRange, dueCalendarReminders, emptyAgendaFilters, emptyForm, expandCalendarEvents, findCalendarParent, formToTxn, HubStore, LocalBackend, memoryStorage, MoneyStore, readPersonAnniversaries, taiwanDayInfo } from '../src';
 
 const base = (groupId: string) => ({
   title: '台南旅遊',
@@ -22,6 +22,38 @@ const base = (groupId: string) => ({
 });
 
 describe('行事曆資料', () => {
+  it('行程表搜尋各欄位，且各類篩選交集內符合任一選項', async () => {
+    const backend = new LocalBackend(memoryStorage());
+    const store = new CalendarStore(backend);
+    const { defaultGroupId } = await store.load();
+    const person = await store.addPerson('小明', '王明');
+    const other = await store.addPerson('小華');
+    const tag = await store.addTag('旅行');
+    const second = await store.addTag('聚餐');
+    await store.addEvent({ ...base(defaultGroupId), title: '晚餐', startPlace: 'ABC 餐廳', note: '先訂位', peopleIds: [person], tagIds: [tag] }, 'A');
+    await store.addEvent({ ...base(defaultGroupId), title: '晚餐', peopleIds: [other], tagIds: [second], status: 'cancelled' }, 'B');
+    await new CalendarStore(backend, 'sheet').addEvent({ ...base(defaultGroupId), title: '晚餐', peopleIds: [person], tagIds: [second], startDate: '2027-01-01', endDate: '2027-01-01' }, 'C');
+    const snapshot = await store.load();
+    const query = (filters: Partial<ReturnType<typeof emptyAgendaFilters>>) => agendaResults(snapshot, new Set([`group:${defaultGroupId}`]), null, '2026-12-11', true, { ...emptyAgendaFilters(), ...filters }).roots.map((event) => event.id);
+    for (const term of ['abc', '旅行', '先訂位']) expect(query({ query: term })).toEqual(['A']);
+    expect(query({ query: '王明' })).toEqual(['A', 'C']);
+    expect(query({ peopleIds: [person, other], tagIds: [tag, second], statuses: [], sources: ['calendar'] })).toEqual(['A', 'B']);
+    expect(query({ peopleIds: [person], tagIds: [second], periods: ['future'] })).toEqual(['C']);
+    expect(query({ statuses: ['cancelled'], periods: ['past'] })).toEqual(['B']);
+    expect(query({ query: '晚餐', sources: ['sheet'], periods: ['past'] })).toEqual([]);
+  });
+
+  it('預設月檢視，設定週或日檢視後重新載入仍保留', async () => {
+    const backend = new LocalBackend(memoryStorage());
+    const store = new CalendarStore(backend);
+    expect((await store.load()).defaultView).toBe('month');
+    await store.setDefaultView('week');
+    expect((await new CalendarStore(backend).load()).defaultView).toBe('week');
+    await store.setDefaultView('day');
+    expect((await store.load()).defaultView).toBe('day');
+    await store.setDefaultView('month');
+    expect((await store.load()).defaultView).toBe('month');
+  });
   it('行程表從今天前後各取半年，目標月份沒有同日就取月底', () => {
     expect(defaultAgendaRange('2026-12-11')).toEqual({ start: '2026-06-11', end: '2027-06-11' });
     expect(defaultAgendaRange('2023-08-31')).toEqual({ start: '2023-02-28', end: '2024-02-29' });
